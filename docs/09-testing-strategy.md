@@ -1,0 +1,85 @@
+# 09 — Testing Strategy
+
+The riskiest parts of this platform are **money** (pricing, offers, mixed cartons, tax), **access** (who sees prices,
+who can order, who can change statuses) and **stock** (reservations and holds). Testing effort goes there first.
+
+## 1. Test layers
+
+| Layer | Tool | Scope | Runs |
+|---|---|---|---|
+| Unit | PHPUnit | `Domain/Pricing`, `Money`, `BusinessCalendar`, quick-order parser, offer status, state machine guards | Every push |
+| Feature | PHPUnit + Laravel HTTP testing (`assertInertia`) | Controllers, policies, actions, jobs, notifications, webhooks | Every push |
+| Frontend unit | Vitest + Testing Library | `QtyStepper`, `ColorMatrix`, `MixedCartonBuilder`, `Price`, money formatting | Every push |
+| E2E | Playwright against a seeded app | The critical user journeys (§4) on desktop and 390 px mobile, with axe checks | PRs to `main` + nightly |
+| Static | Larastan, Pint, `tsc --noEmit`, ESLint | Types and style | Every push |
+
+## 2. Pricing fixtures (unit)
+
+Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-fixtures) becomes a data-driven test. At a minimum:
+
+| Test | Expected |
+|---|---|
+| Design cart (MX488 ×6 buy-5-get-1, #321 ×60 at 20%, #238 ×48 at 20%, 2 mixed cartons at $48) | subtotal **28704**, discount **4176**, regular **32880** |
+| + ground, below free shipping | shipping **2500**, total **31204** |
+| + express | total **33204** |
+| + pickup | total **28704** |
+| Buy-5-get-1 at q = 4, 5, 6, 12 | 9600, 12000, 12000, 24000 cents + correct hints |
+| Percent rounding: 83¢ at 20% | unit **66** (half-up) |
+| Offers do not combine: 20% category + $0.10 product offer on a $1.00 pack | the best one (20%) only |
+| Unit scope mismatch (display offer on a pack line) | no discount |
+| `min_qty` not met | no discount |
+| Scheduled / paused / ended offer | no discount; status computed correctly |
+| Mixed carton `sum` mode: 4 blocks × 6 at $2.00 per piece | **4800** |
+| Mixed carton `fixed` mode with 10% extra discount, fixed 4800 | **4320** |
+| Mixed carton validation: 5 distinct products with M = 4; 18/24 pieces; cross-category off with gloss + beads; perfume | each rejected with the right message |
+| Minimum order: subtotal 18000 vs 25000 | checkout blocked; "Add $70.00 more" |
+| Free shipping at exactly 50000 | ground = 0 |
+| Tax: certificate current → 0; expired + setting on + 8.25% state rate on 28704 | 0; **2368** |
+
+## 3. Access and leakage (feature)
+
+- **Price gating:** for guests, pending and declined buyers, assert that the Inertia props of home, catalog, product, sales and
+  search-suggest contain **no** `price`/`wasPrice` keys (walk the props recursively). Approved and on-hold buyers do get them.
+- **Ordering:** pending, declined, on-hold and unverified buyers get 403 on cart and checkout routes.
+- **Tenant isolation:** a buyer cannot view or reorder another company's order, document or address (404/403).
+- **Staff roles:** packing-only can reach orders, transitions and packing slips; it gets 403 on applications, payments, settings,
+  customers and content. Admin gets 403 on super-admin content routes.
+- **Certificates:** file URLs are signed, expire, and are only issued after a policy check.
+- **Every route** in `routes/web.php` is covered by an authorization matrix test (role × route → expected status).
+
+## 4. Critical journeys (E2E)
+
+1. Guest → Apply (with certificate) → admin approves → buyer verifies email → prices visible.
+2. Buyer builds the design cart (color matrix + mixed carton) → cart totals match → checkout by **card** (Stripe test card)
+   → webhook → order paid → admin packs → ships with tracking → buyer sees *Shipped*.
+3. Buyer checks out with **Zelle** → confirmation shows the amount and memo → admin marks paid → order to pack.
+4. Buyer checks out with **check** → mailed → received → cleared → paid.
+5. Zelle hold expires (time travel) → stock released, order flagged → admin extends the hold.
+6. Super admin creates an offer (category 20%) → it appears on Sales and on cards → the cart applies it → pause → it disappears.
+7. Super admin changes the palette → storefront recolors (visual snapshot of Home in all 8 palettes).
+8. Quick order with a mix of valid and invalid lines → per-line errors, valid lines added.
+9. Reorder a delivered order after a price change → new prices are used and skipped items are listed.
+10. Mobile (390 px): home menu, catalog filters, product color matrix, cart, checkout.
+
+## 5. Jobs, webhooks and time
+
+- Use `Carbon::setTestNow()` / `travelTo()` for holds, offer windows, "New" expiry and best-seller periods. `BusinessCalendar` is
+  tested across weekends and holidays.
+- Stripe webhooks: signed fixtures for `payment_intent.succeeded` (twice, so idempotency is tested), `payment_failed`, `charge.refunded`.
+- `RefreshBestSellers`: seeded orders produce the expected ranking and ties.
+- Notifications: `Notification::fake()` asserts each email in [01 §4](01-product-requirements.md#4-notifications-email).
+
+## 6. Design fidelity
+
+- Playwright screenshots of each buyer page at 1440 px and 390 px in the default palette, compared to approved baselines.
+- A **palette contrast test** reads `config/themes.php` and asserts WCAG ratios for `ink/canvas`, `muted/canvas`, `muted/surface`,
+  `onac/ac`, `ondk/dk` in all 8 palettes. A failure blocks the merge.
+- axe-core runs in every E2E journey. Zero serious or critical violations are allowed.
+
+## 7. Quality gates (CI)
+
+A PR can merge only when:
+
+- Pint, Larastan (level agreed in M0), `tsc` and Prettier are clean.
+- PHPUnit passes, with **100% line coverage on `app/Domain/Pricing`** and the authorization matrix complete.
+- The build succeeds. E2E is green on PRs to `main`.

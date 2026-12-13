@@ -1,0 +1,124 @@
+import { Link, router, usePage } from '@inertiajs/react';
+import { Menu, X } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
+import { useState } from 'react';
+import { Wordmark } from '@/components/lw/ui';
+import { cn } from '@/lib/utils';
+
+/** The back office keeps one neutral skin whatever storefront theme is active (docs/07 §2.4). */
+const NEUTRAL: Record<string, string> = {
+    '--lw-canvas': '#FFFFFF',
+    '--lw-surface': '#F3F1EC',
+    '--lw-ink': '#111111',
+    '--lw-muted': '#5E5E5A',
+    '--lw-accent': '#111111',
+    '--lw-on-accent': '#FFFFFF',
+    '--lw-line': '#E6E6E2',
+    '--lw-dark': '#111111',
+    '--lw-on-dark': '#FFFFFF',
+};
+
+type Item = { href: string; label: string; count?: number; tint?: string; exact?: boolean };
+
+export default function AdminLayout({ children }: { children: ReactNode }) {
+    const { auth, can, adminCounts } = usePage().props;
+    const url = usePage().url;
+    const [open, setOpen] = useState(false);
+
+    const operations: Item[] = can.admin
+        ? [
+              { href: '/admin', label: 'Overview', exact: true },
+              { href: '/admin/orders', label: 'Orders', count: adminCounts?.orders },
+              { href: '/admin/applications', label: 'Applications', count: adminCounts?.applications, tint: '#F9D3DF' },
+              { href: '/admin/payments', label: 'Payments', count: adminCounts?.payments, tint: '#FCDCC5' },
+              { href: '/admin/mixed-cartons', label: 'Mixed carton rules' },
+              { href: '/admin/customers', label: 'Customers' },
+              { href: '/admin/settings', label: 'Settings' },
+          ]
+        : [{ href: '/admin/orders', label: 'Orders', count: adminCounts?.orders }];
+
+    const content: Item[] = [
+        { href: '/admin/products', label: 'Products' },
+        { href: '/admin/categories', label: 'Categories' },
+        { href: '/admin/brands', label: 'Brands' },
+        { href: '/admin/offers', label: 'Offers' },
+        { href: '/admin/top-bar', label: 'Home top bar' },
+        { href: '/admin/appearance', label: 'Appearance' },
+    ];
+
+    const isActive = (i: Item) => (i.exact ? url === i.href || url.startsWith(i.href + '?') : url.startsWith(i.href));
+
+    const renderItem = (i: Item) => (
+        <Link
+            key={i.href}
+            href={i.href}
+            onClick={() => setOpen(false)}
+            aria-current={isActive(i) ? 'page' : undefined}
+            className={cn('flex min-h-[42px] items-center justify-between rounded-xl px-3.5 text-sm font-medium text-white hover:bg-white/10', isActive(i) && 'bg-white/15')}
+        >
+            {i.label}
+            {i.count !== undefined && i.count > 0 && (
+                i.tint ? (
+                    <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-xs font-semibold text-[#111]" style={{ background: i.tint }}>
+                        {i.count}
+                    </span>
+                ) : (
+                    <span className="text-xs opacity-70">{i.count}</span>
+                )
+            )}
+        </Link>
+    );
+
+    return (
+        <div className="flex min-h-screen flex-col bg-surface text-ink md:flex-row" style={NEUTRAL as CSSProperties}>
+            <aside className={cn('flex shrink-0 flex-col gap-1 bg-[#111111] px-3.5 py-5 text-white md:w-[240px]', !open && 'max-md:pb-3')}>
+                <div className="flex items-center justify-between px-3.5 pb-4">
+                    <Link href={can.admin ? '/admin' : '/admin/orders'}>
+                        <Wordmark size={26} tag={can.superAdmin ? 'Super admin' : 'Admin'} tagClass={can.superAdmin ? 'text-blush opacity-100 font-semibold' : 'opacity-100 font-semibold'} />
+                    </Link>
+                    <button type="button" className="md:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
+                        {open ? <X className="size-5" /> : <Menu className="size-5" />}
+                    </button>
+                </div>
+                <nav aria-label="Admin" className={cn('flex-col gap-1', open ? 'flex' : 'hidden md:flex')}>
+                    {operations.map(renderItem)}
+                    {can.superAdmin && (
+                        <>
+                            <div className="mt-4 px-3.5 pb-1 text-[11px] font-semibold tracking-[1.2px] text-[#D9D8D3] uppercase">Store content</div>
+                            {content.map(renderItem)}
+                        </>
+                    )}
+                    <div className="mt-6 border-t border-white/15 px-3.5 pt-3.5 text-[13px] text-[#D9D8D3]">
+                        {auth.user?.name} · {auth.user?.roleLabel}
+                    </div>
+                    <Link href="/" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        View the store
+                    </Link>
+                    <Link href="/settings/profile" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        My profile
+                    </Link>
+                    <button type="button" onClick={() => router.post('/logout')} className="flex min-h-9 items-center rounded-xl px-3.5 text-left text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        Sign out
+                    </button>
+                </nav>
+            </aside>
+            <main className="min-w-0 flex-1 px-4 pt-7 pb-16 md:px-9">{children}</main>
+        </div>
+    );
+}
+
+export function AdminTitle({ title, sub, action }: { title: ReactNode; sub?: ReactNode; action?: ReactNode }) {
+    return (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+                <h1 className="font-display text-[40px] leading-tight tracking-tight md:text-[46px]">{title}</h1>
+                {sub && <p className="mt-1.5 text-[15px] text-mute">{sub}</p>}
+            </div>
+            {action}
+        </div>
+    );
+}
+
+export function Card({ children, className }: { children: ReactNode; className?: string }) {
+    return <section className={cn('rounded-[22px] bg-white p-5 md:p-[22px]', className)}>{children}</section>;
+}

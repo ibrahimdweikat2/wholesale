@@ -1,0 +1,148 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\BusinessType;
+use App\Enums\CompanyStatus;
+use App\Enums\DocumentStatus;
+use App\Enums\OrderStatus;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
+use Laravel\Cashier\Billable;
+
+/**
+ * @property int $id
+ * @property string $legal_name
+ * @property string $display_name
+ * @property BusinessType $business_type
+ * @property string|null $website
+ * @property string|null $ein
+ * @property string|null $ein_last4
+ * @property string|null $phone
+ * @property CompanyStatus $status
+ * @property Carbon|null $approved_at
+ * @property string|null $hold_reason
+ * @property string|null $private_note
+ */
+class Company extends Model
+{
+    use Billable;
+
+    protected $guarded = [];
+
+    protected $hidden = ['ein'];
+
+    protected function casts(): array
+    {
+        return [
+            'business_type' => BusinessType::class,
+            'status' => CompanyStatus::class,
+            'ein' => 'encrypted',
+            'approved_at' => 'datetime',
+            'trial_ends_at' => 'datetime',
+        ];
+    }
+
+    /** @return HasMany<User, $this> */
+    public function users(): HasMany
+    {
+        return $this->hasMany(User::class);
+    }
+
+    /** @return HasOne<User, $this> */
+    public function owner(): HasOne
+    {
+        return $this->hasOne(User::class)->where('company_role', 'owner');
+    }
+
+    /** @return HasMany<AccountApplication, $this> */
+    public function applications(): HasMany
+    {
+        return $this->hasMany(AccountApplication::class);
+    }
+
+    /** @return HasOne<AccountApplication, $this> */
+    public function latestApplication(): HasOne
+    {
+        return $this->hasOne(AccountApplication::class)->latestOfMany();
+    }
+
+    /** @return HasMany<BusinessDocument, $this> */
+    public function documents(): HasMany
+    {
+        return $this->hasMany(BusinessDocument::class);
+    }
+
+    /** @return HasMany<Address, $this> */
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(Address::class);
+    }
+
+    /** @return HasMany<Order, $this> */
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
+    /** The latest accepted resale certificate that has not expired. */
+    public function currentCertificate(): ?BusinessDocument
+    {
+        return $this->documents()
+            ->where('type', 'resale_certificate')
+            ->where('status', DocumentStatus::Accepted)
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhereDate('expires_at', '>=', now()->toDateString()))
+            ->latest('id')
+            ->first();
+    }
+
+    /** The newest certificate in any status. */
+    public function latestCertificate(): ?BusinessDocument
+    {
+        return $this->documents()->where('type', 'resale_certificate')->latest('id')->first();
+    }
+
+    public function isTaxExempt(): bool
+    {
+        return $this->currentCertificate() !== null;
+    }
+
+    /** Customer list status (derived): active, expiring or hold. */
+    public function customerStatus(): string
+    {
+        if ($this->status === CompanyStatus::OnHold) {
+            return 'hold';
+        }
+
+        $cert = $this->currentCertificate();
+        if ($cert === null || ($cert->expires_at !== null && $cert->expires_at->lte(now()->addDays(60)))) {
+            return 'expiring';
+        }
+
+        return 'active';
+    }
+
+    public function initial(): string
+    {
+        return mb_strtoupper(mb_substr($this->display_name, 0, 1));
+    }
+
+    public function spentCents(): int
+    {
+        return (int) $this->orders()
+            ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::AwaitingPayment->value])
+            ->sum('total_cents');
+    }
+
+    public function stripeName(): ?string
+    {
+        return $this->display_name;
+    }
+
+    public function stripeEmail(): ?string
+    {
+        return $this->owner?->email;
+    }
+}

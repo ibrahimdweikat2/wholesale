@@ -1,0 +1,74 @@
+import type { Auth } from '@/types/auth';
+
+export type * from './auth';
+export type * from './navigation';
+export type * from './ui';
+
+export type Can = {
+    seePrices: boolean;
+    order: boolean;
+    staff: boolean;
+    admin: boolean;
+    superAdmin: boolean;
+};
+
+export type TopBar = {
+    text: string;
+    mobile: string;
+    link: string | null;
+    linkText: string | null;
+    bg: string;
+    fg: string;
+} | null;
+
+export type SharedProps = {
+    name: string;
+    auth: Auth;
+    can: Can;
+    cartCount: number;
+    cartQty: Record<string, number>;
+    topBar: TopBar;
+    theme: { key: string; vars: Record<string, string> };
+    store: { minimum: number; freeShipping: number; approvalSla: string; siteName: string };
+    adminCounts: { orders: number; applications: number; payments: number } | null;
+    errors: Record<string, string>;
+};
+
+export type UnitInfo = {
+    id: number;
+    type: 'single' | 'display' | 'carton';
+    label: string;
+    word: string;
+    wordPlural: string;
+    baseQty: number;
+    step: number;
+    min: number;
+    onePerVariant: boolean;
+    sub: string;
+    price?: number;
+    effective?: number;
+    was?: number | null;
+    offer?: { id: number; type: string; value: number; badge: string; minQty: number | null } | null;
+};
+
+export type ProductCardData = {
+    id: number;
+    slug: string;
+    name: string;
+    brand: string;
+    itemNumber: string;
+    image: string | null;
+    category: string;
+    categorySlug: string;
+    badge: { text: string; color: string } | null;
+    deal: string | null;
+    packText: string;
+    variantsText: string | null;
+    inStock: boolean;
+    fitsMixed: boolean;
+    groundOnly: boolean;
+    defaultUnitId: number | null;
+    defaultVariantId: number | null;
+    units: UnitInfo[];
+};
+

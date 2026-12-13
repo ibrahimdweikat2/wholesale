@@ -1,0 +1,154 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\ShippingMethod;
+use App\Support\Money;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property string $number
+ * @property int $company_id
+ * @property int|null $placed_by
+ * @property OrderStatus $status
+ * @property PaymentMethod $payment_method
+ * @property ShippingMethod $shipping_method
+ * @property int $regular_subtotal_cents
+ * @property int $discount_cents
+ * @property int $subtotal_cents
+ * @property int $shipping_cents
+ * @property int $tax_rate_bp
+ * @property int $tax_cents
+ * @property bool $tax_exempt
+ * @property int $total_cents
+ * @property array<string, mixed> $ship_to
+ * @property string|null $po_number
+ * @property string|null $warehouse_note
+ * @property string|null $carrier
+ * @property string|null $tracking_number
+ * @property Carbon|null $hold_expires_at
+ * @property Carbon|null $hold_expired_at
+ * @property Carbon $placed_at
+ * @property Carbon|null $paid_at
+ * @property Carbon|null $packing_at
+ * @property Carbon|null $shipped_at
+ * @property Carbon|null $delivered_at
+ * @property Carbon|null $cancelled_at
+ * @property string|null $cancel_reason
+ * @property-read Company $company
+ * @property-read Collection<int, OrderLine> $lines
+ * @property-read Payment|null $payment
+ */
+class Order extends Model
+{
+    protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'status' => OrderStatus::class,
+            'payment_method' => PaymentMethod::class,
+            'shipping_method' => ShippingMethod::class,
+            'ship_to' => 'array',
+            'tax_exempt' => 'boolean',
+            'hold_expires_at' => 'datetime',
+            'hold_expired_at' => 'datetime',
+            'placed_at' => 'datetime',
+            'paid_at' => 'datetime',
+            'packing_at' => 'datetime',
+            'shipped_at' => 'datetime',
+            'delivered_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+        ];
+    }
+
+    public function getRouteKeyName(): string
+    {
+        return 'number';
+    }
+
+    /** @return BelongsTo<Company, $this> */
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function placedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'placed_by');
+    }
+
+    /** @return HasMany<OrderLine, $this> */
+    public function lines(): HasMany
+    {
+        return $this->hasMany(OrderLine::class)->orderBy('sort');
+    }
+
+    /** @return HasMany<OrderEvent, $this> */
+    public function events(): HasMany
+    {
+        return $this->hasMany(OrderEvent::class)->orderBy('id');
+    }
+
+    /** @return HasMany<Payment, $this> */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    /** @return HasOne<Payment, $this> */
+    public function payment(): HasOne
+    {
+        return $this->hasOne(Payment::class)->latestOfMany();
+    }
+
+    /** @return HasMany<StockReservation, $this> */
+    public function reservations(): HasMany
+    {
+        return $this->hasMany(StockReservation::class);
+    }
+
+    public function isPickup(): bool
+    {
+        return $this->shipping_method === ShippingMethod::Pickup;
+    }
+
+    public function shipToLabel(): string
+    {
+        if ($this->isPickup()) {
+            return 'Pickup at the warehouse';
+        }
+        $a = $this->ship_to;
+
+        return ($a['line1'] ?? '').(empty($a['line2']) ? '' : ', '.$a['line2']).', '.($a['city'] ?? '').', '.($a['state'] ?? '').' '.($a['zip'] ?? '');
+    }
+
+    public function shippingDescription(): string
+    {
+        return match ($this->shipping_method) {
+            ShippingMethod::Ground => $this->shipping_cents === 0
+                ? 'Ground · free over '.Money::format((int) settings('order_rules.free_shipping_cents'))
+                : 'Ground, 3–5 business days',
+            ShippingMethod::Express => 'Express, 1–2 business days',
+            ShippingMethod::Pickup => 'Pickup at the warehouse',
+        };
+    }
+
+    /** Line count and unit summary, for example "4 lines · 116 units". */
+    public function itemsSummary(): string
+    {
+        $lines = $this->lines;
+        $units = (int) $lines->sum('quantity');
+
+        return $lines->count().' '.($lines->count() === 1 ? 'line' : 'lines').' · '.$units.' '.($units === 1 ? 'unit' : 'units');
+    }
+}
