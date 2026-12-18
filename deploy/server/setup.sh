@@ -139,7 +139,7 @@ if [[ ! -s $SHARED/.env ]]; then
     socket=
     password=
     if [[ $INSTALL_DATABASE == yes ]]; then
-        password=$(random 24)
+        password="A-$(random 24)-z9"
         socket=$(sql -e 'SELECT @@socket')
         if [[ $(sql -e 'SELECT VERSION()') == *MariaDB* ]]; then connection=mariadb; fi
         sql <<SQL
