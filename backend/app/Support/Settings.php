@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Setting;
+use App\Models\User;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * Typed, cached key/value settings grouped by area. Defaults mirror the design; values in
+ * square brackets are placeholders the owner still has to fill in (docs/10, part B).
+ */
+final class Settings
+{
+    private const CACHE_KEY = 'settings.all';
+
+    /** @return array<string, array<string, mixed>> */
+    public static function defaults(): array
+    {
+        return [
+            'store' => [
+                'legal_name' => '[Company legal name]',
+                'site_name' => 'AMANA',
+                'support_email' => '[support@amana.example]',
+                'support_phone' => '[Phone]',
+                'warehouse_location' => '[Warehouse district, city]',
+                'warehouse_state' => 'TX',
+                'timezone' => 'America/Chicago',
+                'approval_sla' => '1 business day',
+            ],
+            'order_rules' => [
+                'minimum_cents' => 25000,
+                'free_shipping_cents' => 50000,
+                'ground_cents' => 2500,
+                'express_cents' => 4500,
+                'hold_business_days' => 5,
+                'pickup_enabled' => true,
+                'handling_text' => '1–2 business days',
+            ],
+            'payments' => [
+                'card_enabled' => true,
+                'payout_account' => '[bank account name]',
+                'zelle_enabled' => true,
+                'zelle_handle' => '[payments@amana.example]',
+                'zelle_name' => '[Company legal name]',
+                'check_enabled' => true,
+                'check_payable_to' => '[Company legal name]',
+            ],
+            'tax' => [
+                'require_certificate_to_approve' => true,
+                'charge_tax_without_certificate' => true,
+            ],
+            'alerts' => [
+                'new_order' => true,
+                'new_application' => true,
+                'offline_payment_paid' => false,
+            ],
+            'appearance' => [
+                'palette' => 'category_pastels',
+            ],
+            'calendar' => [
+                'holidays' => [
+                    '2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-05-31', '2027-06-18',
+                    '2027-07-05', '2027-09-06', '2027-10-11', '2027-11-11', '2027-11-25', '2027-12-24', '2027-12-31',
+                ],
+            ],
+        ];
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public static function all(): array
+    {
+        /** @var array<string, array<string, mixed>> $stored */
+        $stored = Cache::rememberForever(self::CACHE_KEY, function (): array {
+            $out = [];
+            foreach (Setting::query()->get(['group', 'key', 'value']) as $row) {
+                $out[$row->group][$row->key] = $row->value;
+            }
+
+            return $out;
+        });
+
+        return array_replace_recursive(self::defaults(), $stored);
+    }
+
+    public static function get(string $key, mixed $default = null): mixed
+    {
+        return Arr::get(self::all(), $key, $default);
+    }
+
+    /** @return array<string, mixed> */
+    public static function group(string $group): array
+    {
+        return self::all()[$group] ?? [];
+    }
+
+    /** @param array<string, mixed> $values */
+    public static function set(string $group, array $values, ?User $by = null): void
+    {
+        $defaults = self::defaults()[$group] ?? [];
+        foreach ($values as $key => $value) {
+            if (! array_key_exists($key, $defaults)) {
+                continue;
+            }
+            Setting::updateOrCreate(
+                ['group' => $group, 'key' => $key],
+                ['value' => $value, 'updated_by' => $by?->id],
+            );
+        }
+        self::flush();
+    }
+
+    public static function flush(): void
+    {
+        Cache::forget(self::CACHE_KEY);
+    }
+}

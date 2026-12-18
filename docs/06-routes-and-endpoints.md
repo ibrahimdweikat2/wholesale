@@ -1,20 +1,36 @@
 # 06 — Routes and Endpoints
 
-All routes are in `routes/web.php`, grouped by area. Pages return `Inertia::render(...)`. Mutations follow the Inertia
-pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation errors. The few JSON endpoints are marked
-**JSON**.
+All endpoints are JSON, in `backend/routes/api.php`, served under **`/api`** and grouped by area. The paths in the tables
+below are written **without** the `/api` prefix, because they are also the paths of the React screens: the screen
+`/account/orders` loads `GET /api/account/orders`. Exceptions: the home screen `/` loads `GET /api/home`, the admin overview
+`/admin` loads `GET /api/admin/overview`, and Fortify's endpoints are under `/api/auth/*` (§3).
+
+- **Reads** return the data of the screen (what used to be the Inertia page props).
+- **Changes** (`POST/PUT/PATCH/DELETE`) return `{"ok": true}`, optionally with `"redirect": "/path"` (the app opens that
+  screen), `"toast": {"type", "message"}`, and for cart changes `cartCount` + `cartQty`. Validation errors are 422
+  `{"message", "errors": {field: [..]}}`; a business-rule failure is 422 with a `toast`.
+- **Access** failures are 401 (not signed in), 403 with an optional `redirect`, 409 (already signed in, on apply/invitation
+  screens), 423 (confirm the password first).
+- Files opened in a browser tab stay in `routes/web.php` without the prefix: `GET /documents/{document}/file` (signed) and
+  `GET /admin/orders/{order}/packing-slip`. Any other page visited on the API host redirects to the React app.
 
 ## 1. Middleware groups
 
 | Alias | Class | Rule |
 |---|---|---|
-| `auth`, `verified`, `guest` | Laravel / Fortify | Standard |
+| `auth:sanctum`, `verified` | Sanctum / Laravel | Session cookie of the React app (SPA authentication) |
+| `guest-only` | `EnsureGuest` | 409 with `redirect` when already signed in. `guest-only:reapply` lets in the owner of a declined store |
 | `buyer` | `EnsureBuyer` | `role = buyer` |
 | `can-order` | `EnsureCanOrder` | Buyer, company `approved`, email verified |
-| `admin` | `EnsureAdmin` | `role ∈ {admin, super_admin}` |
-| `fulfilment` | `EnsureFulfilmentAccess` | Admin, super admin, or admin with `packing` scope |
-| `super-admin` | `EnsureSuperAdmin` | `role = super_admin` |
+| `staff:admin` | `EnsureStaff` | Super admin, or admin without the `packing` scope |
+| `staff:super` | `EnsureStaff` | `role = super_admin` |
+| `staff:fulfilment` | `EnsureStaff` | Admin, super admin, or admin with `packing` scope |
 | `throttle:apply` | RateLimiter | 5 per hour per IP |
+| `throttle:login` | RateLimiter | 5 per minute per email and IP; 20 per minute and 100 per hour per IP |
+| `throttle:password-reset` | RateLimiter | Forgot and reset password together: 6 per minute, 30 per hour per IP |
+| `throttle:team-invitations`, `throttle:certificates` | RateLimiter | 20 and 10 per hour per store |
+
+A reached limit answers **429**; the app shows "Too many attempts".
 
 ## 2. Public storefront
 
@@ -30,11 +46,15 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 
 | Method | URI | Controller | Notes |
 |---|---|---|---|
-| GET/POST | `/login`, `/logout`, `/forgot-password`, `/reset-password/{token}`, `/email/verify…` | Fortify (starter kit) | Restyled to the design |
-| GET | `/apply` | `Auth\ApplyController@create` | `auth/apply`; `guest` |
-| POST | `/apply` | `Auth\ApplyController@store` | `guest`, `throttle:apply`; multipart (certificate); creates the company, owner user, application and document; logs the user in; redirects to `/account` |
+| GET | `/sanctum/csrf-cookie` | Sanctum | 204; sets the `XSRF-TOKEN` cookie. Called at start-up and after sign-in |
+| GET | `/session` | `SessionController` | Shared data of every screen (user, `can`, cart badge, top bar, theme, store rules) |
+| POST | `/auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/email/verification-notification`, `/auth/user/confirm-password` | Fortify (headless) | Login answers `{"redirect"}` (`App\Http\Responses\LoginResponse`). The screens `/login`, `/forgot-password`, `/reset-password/{token}`, `/verify-email`, `/confirm-password` are React only. `forgot-password` answers the same for every address |
+| GET | `/auth/email/verify/{id}/{hash}` | Fortify | Signed link from the email (a browser visit); redirects to `FRONTEND_URL/account?verified=1` |
+| GET | `/apply` | `Auth\ApplyController@create` | `auth/apply`; `guest-only:reapply`; `reapply` = the last details of a declined store |
+| POST | `/apply` | `Auth\ApplyController@store` | `guest-only:reapply`, `throttle:apply`; multipart (certificate); a declined store gets a new application on the same account; otherwise creates the company, owner user, application and document; logs the user in; `redirect: /account` |
 | GET | `/invitations/{token}` | `Auth\InvitationController@show` | Accept a team invite and set a password |
-| POST | `/invitations/{token}` | `Auth\InvitationController@store` | |
+| POST | `/invitations/{token}` | `Auth\InvitationController@store` | A removed buyer with a verified address gets the same account back |
+| PATCH | `/settings/profile` | `Settings\ProfileController@update` | Any signed-in user, 10 per hour. Body `name`, `email`; a new `email` needs `current_password` |
 
 ## 4. Buyer account (`auth`, `buyer`)
 
@@ -46,9 +66,10 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 | POST | `/account/orders/{order}/reorder` | `Account\ReorderController` | `can-order`; flash lists skipped or capped items |
 | GET/POST/PUT/DELETE | `/account/addresses[/{address}]` | `Account\AddressController` | resource |
 | GET | `/account/documents` | `Account\DocumentController@index` | |
-| POST | `/account/documents` | `Account\DocumentController@store` | Upload a certificate; moves `info_requested` → `pending` |
+| POST | `/account/documents` | `Account\DocumentController@store` | `throttle:certificates`; upload a certificate; moves `info_requested` → `pending`. 422 with 5 waiting |
 | GET | `/account/documents/{document}/file` | `Account\DocumentController@file` | Redirects to a 5-minute signed URL |
-| GET/POST/DELETE | `/account/team[/{user}]` | `Account\TeamController` | Owner only (policy) |
+| GET/POST/DELETE | `/account/team[/{user}]` | `Account\TeamController` | Owner only (policy). POST: `throttle:team-invitations`, approved store and verified email (`canInvite`) |
+| DELETE | `/account/team/invitations/{invitation}` | `Account\TeamController@cancelInvitation` | Owner only; own store, not accepted yet |
 
 ## 5. Cart and checkout (`auth`, `buyer`, `can-order`)
 
@@ -58,12 +79,13 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 | POST | `/cart/lines` | `Cart\CartLineController@store` | Body: `product_id`, `selling_unit_id`, `items: [{variant_id, quantity}]`. Merges with an identical line |
 | PATCH | `/cart/lines/{line}` | `Cart\CartLineController@update` | Body: `quantity` or `items[]`; step and stock validated |
 | DELETE | `/cart/lines/{line}` | `Cart\CartLineController@destroy` | |
-| POST | `/cart/mixed-cartons` | `Cart\MixedCartonController@store` | Body: `blocks: [{product_id, variant_id}]`; validates §4 rules |
-| POST | `/cart/quick-order` | `Cart\QuickOrderController@store` | Body: `lines` (text) **or** `file` (CSV). Returns per-line errors in the `quickOrder` error bag |
+| POST | `/cart/quick-order` | `Cart\QuickOrderController@store` | Body: `lines` (text) **or** `file` (CSV). Returns per-line results in `quickOrder` |
 | GET | `/checkout` | `Checkout\CheckoutController@show` | Redirects to `/cart` below the minimum |
-| POST | `/checkout` | `Checkout\CheckoutController@store` | Body: `address_id` or `new_address{}`, `shipping_method`, `payment_method`, `po_number`, `warehouse_note`. Zelle/check: redirects to the confirmation. Card: returns to the page with `clientSecret` (Inertia prop) |
-| POST | `/checkout/orders/{order}/payment-intent` | `Checkout\PaymentIntentController` | **JSON**: recreates the client secret if the page was reloaded (card orders still `processing`) |
-| GET | `/orders/{order}/placed` | `Checkout\ConfirmationController` | `checkout/confirmation`; policy `view`; also the Stripe `return_url` |
+| POST | `/checkout` | `Checkout\CheckoutController@store` | Body: `address_id` or `new_address{}`, `shipping_method`, `payment_method`, `po_number`, `warehouse_note`, `check_photo` (image, required for checks). Zelle/check: `redirect` to the confirmation. Card: `redirect` to `/checkout/orders/{order}/pay`, whose JSON holds `clientSecret` |
+| POST | `/account/orders/{order}/check-photo` | `Account\OrderController@checkPhoto` | `check_photo` (image): add or replace it until the check is deposited |
+| GET | `/payments/{payment}/check-photo` | `CheckPhotoController` | Web route: the private photo, for full admins and the store that paid |
+| GET | `/checkout/orders/{order}/pay` | `Checkout\CardPaymentController` | `checkout/pay`: `clientSecret`, `publishableKey`, `returnUrl`, `payBy`, `declined` (why the last card failed), `error`. Same PaymentIntent after a reload; `redirect` when the order is already paid or cancelled |
+| GET | `/orders/{order}/placed` | `Checkout\ConfirmationController` | `checkout/confirmation`; policy `view`; also the Stripe `return_url`. An unpaid card order gets `redirect` to the pay screen, a cancelled one to the order |
 
 ## 6. Admin (`auth`, `admin` unless noted)
 
@@ -72,7 +94,7 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 | GET | `/admin` | `Admin\OverviewController` | |
 | GET | `/admin/orders` | `Admin\OrderController@index` | `fulfilment`; query `status`, `q`, `selected` |
 | GET | `/admin/orders/{order}` | `Admin\OrderController@show` | `fulfilment`; partial reload into the detail panel |
-| POST | `/admin/orders/{order}/transition` | `Admin\OrderTransitionController` | `fulfilment`; body `to`, `carrier`, `tracking_number`, `note`. Cancelling needs `admin` |
+| POST | `/admin/orders/{order}/transition` | `Admin\OrderController@transition` | `fulfilment`; body `expected_status` (required: the status on the screen), `carrier`, `tracking`. Marking paid needs `admin` |
 | POST | `/admin/orders/{order}/extend-hold` | `Admin\OrderHoldController` | Re-reserves stock |
 | GET | `/admin/orders/{order}/packing-slip` | `Admin\PackingSlipController` | `fulfilment`; PDF stream |
 | GET | `/admin/applications` | `Admin\ApplicationController@index` | query `tab`, `selected` |
@@ -81,18 +103,18 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 | POST | `/admin/applications/{application}/decline` | `…@decline` | body `note` (required) |
 | GET | `/admin/documents/{document}/file` | `Admin\DocumentFileController` | 5-minute signed URL |
 | GET | `/admin/payments` | `Admin\PaymentController@index` | query `tab` |
-| POST | `/admin/payments/{payment}/advance` | `Admin\PaymentAdvanceController` | body `reference`; Zelle waiting→paid; check mailed→received→cleared |
-| GET | `/admin/mixed-cartons` | `Admin\MixedCartonRulesController@edit` | |
-| PUT | `/admin/mixed-cartons` | `…@update` | Saves settings + category and product switches |
-| GET | `/admin/customers` | `Admin\CustomerController@index` | query `status`, `q`, `selected` |
+| POST | `/admin/payments/{payment}/advance` | `Admin\PaymentAdvanceController` | body `expected_status` (required: the status on the screen), `reference`; Zelle waiting→paid; check waiting→received (deposited)→cleared |
+| GET | `/admin/customers` | `Admin\CustomerController@index` | query `status` (`review` = a renewed certificate waits), `q`, `selected` |
+| POST | `/admin/certificates/{document}/accept` · `/reject` | `Admin\CustomerController` | Certificates sent after approval; body `expires_at` · `note` (required) |
 | PATCH | `/admin/customers/{company}` | `Admin\CustomerController@update` | private note |
 | POST | `/admin/customers/{company}/hold` · `/reactivate` | `Admin\CustomerHoldController` | body `reason` (hold) |
 | GET | `/admin/settings` | `Admin\SettingsController@edit` | |
-| PUT | `/admin/settings` | `Admin\SettingsController@update` | Validated per group; busts the cache |
-| POST | `/admin/team/invitations` | `Admin\TeamInvitationController@store` | `super-admin` |
-| PATCH/DELETE | `/admin/team/{user}` | `Admin\TeamController` | `super-admin`; change role or remove |
+| PUT | `/admin/settings` | `Admin\SettingsController@update` | Validated per group; busts the cache. `tax_rates`: `{state: percent}`, null removes a rate |
+| POST | `/admin/team/invitations` | `Admin\SettingsController@invite` | Role `super_admin`: only by a super admin |
+| DELETE | `/admin/team/invitations/{invitation}` | `Admin\SettingsController@cancelInvitation` | Staff invitations only; role `super_admin`: only by a super admin |
+| PATCH | `/admin/team/{member}` | `Admin\SettingsController@updateMember` | Change role, or `remove`. Not your own account; a super admin's account only by a super admin |
 
-## 7. Super admin (`auth`, `super-admin`)
+## 7. Store content (`auth:sanctum`, `staff:admin`)
 
 | Method | URI | Controller | Notes |
 |---|---|---|---|
@@ -106,7 +128,7 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 | POST | `/admin/offers/{offer}/toggle` | `Admin\OfferToggleController` | Pause or resume |
 | GET | `/admin/top-bar` | `Admin\TopBarController@edit` | |
 | POST | `/admin/top-bar` | `Admin\TopBarController@publish` | Creates a new message row; earlier rows become history |
-| GET/PUT | `/admin/appearance` | `Admin\AppearanceController` | body `palette` ∈ the 8 keys |
+| GET/PUT | `/admin/appearance` | `Admin\AppearanceController` | `staff:super`; body `palette` ∈ the 9 keys |
 | GET | `/horizon` | Horizon | gate `viewHorizon` = super admin |
 
 ## 8. Webhooks
@@ -115,8 +137,8 @@ pattern: `POST/PUT/PATCH/DELETE` → redirect back with flash and validation err
 |---|---|---|---|
 | POST | `/stripe/webhook` | Cashier webhook controller, plus a `WebhookReceived` listener (`HandleStripeEvent`) | `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded` |
 
-CSRF is excluded for this route only. The signature is verified with the webhook secret. Processing is idempotent by event id
-(`processed_webhooks`).
+CSRF is excluded for this route only. The signature is verified with the webhook secret; without `STRIPE_WEBHOOK_SECRET` the answer is
+403. The payment is read from Stripe again instead of trusting the payload. Processing is idempotent by event id (`processed_webhooks`).
 
 ## 9. Policies (summary)
 
@@ -127,15 +149,17 @@ CSRF is excluded for this route only. The signature is verified with the webhook
 | `ApplicationPolicy` | Admin: `decide` (not packing-only) |
 | `BusinessDocumentPolicy` | Owner/member of the same company or admin: `view`; owner: `create` |
 | `PaymentPolicy` | Admin (not packing-only): `advance` |
-| `ProductPolicy`, `CategoryPolicy`, `BrandPolicy`, `OfferPolicy` | Super admin: all writes. Everyone: `view` active items |
-| `SettingsPolicy` | Admin: `update` (team section: super admin) |
+| `ProductPolicy`, `CategoryPolicy`, `BrandPolicy`, `OfferPolicy` | Admin (not packing-only): all writes. Everyone: `view` active items |
+| `SettingsPolicy` | Admin: `update` and the team; the super admin role: super admin only |
 
-## 10. Inertia conventions
+## 10. React app conventions
 
-- **Shared props:** see [02 §5](02-screen-inventory.md#5-shared-ui-every-buyer-page). Admin layout counters are **deferred props**,
-  so they never slow the main response.
-- **Partial reloads** for list + detail screens (Admin orders, applications, customers): selecting a row requests
-  `only: ['selected']`.
-- **Prefetch** catalog and product links on hover. **Infinite scroll** in the catalog grid.
-- **Forms** use `useForm` with typed data. Server validation errors appear inline next to fields, matching the design's labels.
-- Route helpers are typed and generated for TypeScript (whatever the starter kit ships with), so no URLs are hard-coded in components.
+- **Shared data:** `GET /api/session` (see [02 §5](02-screen-inventory.md#5-shared-ui-every-buyer-page)), loaded once at
+  start-up and after sign-in/out. Admin sidebar counters come from `GET /api/admin/counts`, so they never slow a screen.
+- **List + detail screens** (Admin orders, applications, customers): selecting a row changes `?selected=` and keeps the page
+  mounted while the new data loads.
+- **Thunks:** one API function per endpoint in `frontend/src/features/<area>/<area>Api.ts`, one `createAsyncThunk` per
+  function in `<area>Thunks.ts`. Screens load through `createScreenThunk`, changes through `createApiThunk`.
+- **Forms** use `useThunkForm`. Server validation errors (from `rejectWithValue`) appear inline next to fields, matching the
+  design's labels.
+- Endpoint paths are written once, in the `*Api.ts` files.

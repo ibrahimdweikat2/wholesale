@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# The "amana" command of the server: releases and everyday work. setup.sh installs it as /usr/local/bin/amana.
+set -euo pipefail
+
+usage() {
+    cat <<'TEXT'
+sudo amana artisan <command>   Run an artisan command, for example: sudo amana artisan queue:failed
+sudo amana reload              Apply changes made in the .env file
+sudo amana rollback            Go back to the previous release (the database stays as it is)
+sudo amana backup              Back up the database and the uploaded files now
+sudo amana release <file>      Install an upload (deploy/deploy.mjs calls this)
+TEXT
+}
+
+say() { printf '\n==> %s\n' "$*"; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "Run it with sudo."
+# shellcheck source=/dev/null
+source /etc/amana.conf # SITE_DOMAIN, API_DOMAIN, APP_DIR, BACKUP_DIR, BACKUP_S3, INSTALL_DATABASE
+
+RELEASES=$APP_DIR/releases
+SHARED=$APP_DIR/shared
+KEEP_RELEASES=5
+KEEP_BACKUP_DAYS=14
+
+as_app() { runuser -u amana -- env HOME=/var/lib/amana "$@"; }
+
+# The folder a link points to; nothing when there is no such link yet (readlink -f would give the link's own path).
+target() { if [[ -e $APP_DIR/$1 ]]; then readlink -f "$APP_DIR/$1"; fi; }
+
+# Replaces a link in one step, so no request ever finds it missing.
+point() {
+    ln -sfn "$2" "$APP_DIR/$1.new"
+    mv -Tf "$APP_DIR/$1.new" "$APP_DIR/$1"
+}
+
+restart_services() {
+    systemctl reload php-fpm
+    systemctl restart amana-queue
+}
+
+has_certificate() { [[ -e /etc/letsencrypt/live/amana/fullchain.pem ]]; }
+
+# The API answers (with the database) and the React app is there.
+healthy() {
+    local try
+    for try in 1 2 3 4 5; do
+        if curl -fsS -m 15 -o /dev/null --resolve "$API_DOMAIN:443:127.0.0.1" "https://$API_DOMAIN/api/session" &&
+            curl -fsS -m 15 -o /dev/null --resolve "$SITE_DOMAIN:443:127.0.0.1" "https://$SITE_DOMAIN/"; then
+            return 0
+        fi
+        echo "No good answer yet (try $try of 5)"
+        sleep 2
+    done
+    return 1
+}
+
+# A subshell: the umask stays in here.
+backup() (
+    local stamp part
+    stamp=$(date -u +%Y%m%d-%H%M%S)
+    umask 077
+    mkdir -p "$BACKUP_DIR"
+
+    # Written under another name first: a file without .part is always complete.
+    if [[ $INSTALL_DATABASE == yes ]]; then
+        part=$BACKUP_DIR/database-$stamp.sql.gz
+        mariadb-dump --single-transaction --quick amana | gzip >"$part.part"
+        mv "$part.part" "$part"
+    fi
+    if [[ ${1:-} != database ]]; then
+        part=$BACKUP_DIR/files-$stamp.tar.gz
+        tar -czf "$part.part" -C "$SHARED/storage" app
+        mv "$part.part" "$part"
+        if [[ -n $BACKUP_S3 ]]; then
+            aws s3 cp "$BACKUP_DIR" "$BACKUP_S3" --recursive --exclude '*' --include "*-$stamp.*" --only-show-errors
+        fi
+    fi
+    find "$BACKUP_DIR" -type f -mtime "+$KEEP_BACKUP_DAYS" -delete
+    echo "Backup $stamp is in $BACKUP_DIR"
+)
+
+release() {
+    local archive=$1 id new old
+    [[ -f $archive ]] || die "There is no file $archive."
+    [[ -s $SHARED/.env ]] || die "$SHARED/.env is missing. Run the setup first."
+
+    exec 9>/run/lock/amana-release
+    flock -n 9 || die "Another release is running."
+
+    id=$(date -u +%Y%m%d-%H%M%S)
+    new=$RELEASES/$id
+    old=$(target current)
+
+    # Until the switch the visitors still use the old release: a failure only leaves a folder to remove.
+    trap 'rm -rf "'"$new"'"; echo "The release was NOT installed. The site was not switched." >&2' EXIT
+
+    say "Unpacking $id"
+    mkdir -p "$new"
+    tar -xzf "$archive" -C "$new" --no-same-owner
+    [[ -f $new/backend/artisan && -f $new/frontend/index.html ]] || die "This is not an upload of deploy.mjs."
+
+    rm -rf "$new/backend/storage"
+    ln -s "$SHARED/storage" "$new/backend/storage"
+    ln -s "$SHARED/.env" "$new/backend/.env"
+    ln -sfn "$SHARED/storage/app/public" "$new/backend/public/storage"
+    mkdir -p "$new/backend/bootstrap/cache"
+    chmod -R u=rwX,go=rX "$new"
+    chown -R amana:amana "$new/backend"
+
+    say "Installing the PHP packages"
+    (cd "$new/backend" && as_app composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress)
+
+    say "Caching the configuration, routes and views"
+    (cd "$new/backend" && as_app php artisan optimize)
+
+    # The home page picture comes with the code, not from the admin screens.
+    if [[ ! -e $SHARED/storage/app/public/content/home-hero.jpg ]]; then
+        as_app install -D -m 644 "$new/backend/database/seeders/images/home-hero.jpg" "$SHARED/storage/app/public/content/home-hero.jpg"
+    fi
+
+    # From here on the web server may read the code but not change it.
+    chown -R root:root "$new"
+    chown -R amana:amana "$new/backend/bootstrap/cache"
+
+    say "Updating the database"
+    if [[ -n $old ]]; then backup database; fi
+    (cd "$new/backend" && as_app php artisan migrate --force)
+
+    say "Switching to the new release"
+    trap - EXIT
+    point current "$new"
+    restart_services
+
+    if ! has_certificate; then
+        echo "Installed, but there is no HTTPS certificate yet, so the site cannot be opened."
+        echo "Point the DNS records here and run the setup again."
+    elif healthy; then
+        say "Release $id is live: https://$SITE_DOMAIN"
+    elif [[ -n $old ]]; then
+        point current "$old"
+        restart_services
+        die "The new release does not answer, so the old one is back. The new one is still in $new; its errors are in $SHARED/storage/logs."
+    else
+        die "The site does not answer. Look in $SHARED/storage/logs and /var/log/nginx/error.log."
+    fi
+
+    if [[ -n $old ]]; then point previous "$old"; fi
+    prune
+}
+
+# Keeps the newest releases, and always the two that are in use.
+prune() {
+    local dir
+    find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n "+$((KEEP_RELEASES + 1))" | while read -r dir; do
+        if [[ $dir != "$(target current)" && $dir != "$(target previous)" ]]; then rm -rf "$dir"; fi
+    done
+}
+
+rollback() {
+    local from to
+    from=$(target current)
+    to=$(target previous)
+    [[ -n $to && -d $to && $to != "$from" ]] || die "There is no previous release."
+    point current "$to"
+    point previous "$from"
+    restart_services
+    healthy || die "$(basename "$to") is back, but the site does not answer. Look in $SHARED/storage/logs."
+    say "$(basename "$to") is live again. Run the same command to undo this."
+}
+
+artisan() {
+    [[ -e $APP_DIR/current/backend/artisan ]] || die "There is no release yet."
+    cd "$APP_DIR/current/backend"
+    as_app php artisan "$@"
+}
+
+case ${1:-} in
+    artisan) shift; artisan "$@" ;;
+    reload) artisan optimize; restart_services; healthy || die "The site does not answer. Check $SHARED/.env." ;;
+    rollback) rollback ;;
+    backup) backup ;;
+    release) [[ $# -eq 2 ]] || { usage; exit 1; }; release "$2" ;;
+    *) usage; exit 1 ;;
+esac

@@ -1,0 +1,310 @@
+@import 'tailwindcss';
+
+@import 'tw-animate-css';
+
+@source './';
+
+/*
+| AMANA design tokens (docs/07). The --lw-* variables hold the active palette:
+| they come from GET /api/session and the store layout applies them, so switching
+| the theme in Admin → Appearance recolors every buyer page. Defaults = Category pastels.
+*/
+:root {
+    --lw-canvas: #ffffff;
+    --lw-surface: #f3f1ec;
+    --lw-ink: #111111;
+    --lw-muted: #5e5e5a;
+    --lw-accent: #111111;
+    --lw-on-accent: #ffffff;
+    --lw-line: #e6e6e2;
+    --lw-dark: #111111;
+    --lw-on-dark: #ffffff;
+    --lw-tile-1: #cdefe3;
+    --lw-tile-2: #fcdcc5;
+    --lw-tile-3: #f6ebb5;
+    --lw-tile-4: #d3e6f7;
+    --lw-tile-5: #f9d3df;
+    --lw-tile-6: #e3e8d0;
+
+    /* shadcn variables used by the starter-kit primitives, mapped onto the palette */
+    --background: var(--lw-canvas);
+    --foreground: var(--lw-ink);
+    --card: var(--lw-canvas);
+    --card-foreground: var(--lw-ink);
+    --popover: var(--lw-canvas);
+    --popover-foreground: var(--lw-ink);
+    --primary: var(--lw-ink);
+    --primary-foreground: var(--lw-canvas);
+    --secondary: var(--lw-surface);
+    --secondary-foreground: var(--lw-ink);
+    --muted: var(--lw-surface);
+    --muted-foreground: var(--lw-muted);
+    --accent: var(--lw-surface);
+    --accent-foreground: var(--lw-ink);
+    --destructive: #b3261e;
+    --destructive-foreground: #b3261e;
+    --border: var(--lw-line);
+    --input: #d9d8d3;
+    --ring: var(--lw-ink);
+    --radius: 0.75rem;
+    --sidebar: var(--lw-canvas);
+    --sidebar-foreground: var(--lw-ink);
+    --sidebar-primary: var(--lw-ink);
+    --sidebar-primary-foreground: var(--lw-canvas);
+    --sidebar-accent: var(--lw-surface);
+    --sidebar-accent-foreground: var(--lw-ink);
+    --sidebar-border: var(--lw-line);
+    --sidebar-ring: var(--lw-ink);
+}
+
+@theme inline {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+
+    --color-canvas: var(--lw-canvas);
+    --color-surface: var(--lw-surface);
+    --color-ink: var(--lw-ink);
+    --color-mute: var(--lw-muted);
+    --color-acc: var(--lw-accent);
+    --color-on-acc: var(--lw-on-accent);
+    --color-line: var(--lw-line);
+    --color-line-strong: color-mix(in srgb, var(--lw-line) 82%, var(--lw-ink) 18%);
+    --color-dark: var(--lw-dark);
+    --color-on-dark: var(--lw-on-dark);
+    --color-tile-1: var(--lw-tile-1);
+    --color-tile-2: var(--lw-tile-2);
+    --color-tile-3: var(--lw-tile-3);
+    --color-tile-4: var(--lw-tile-4);
+    --color-tile-5: var(--lw-tile-5);
+    --color-tile-6: var(--lw-tile-6);
+
+    /* Fixed semantic colors (same in every theme) */
+    --color-mint: #cdeFe3;
+    --color-peach: #fcdcc5;
+    --color-butter: #f6ebb5;
+    --color-sky: #d3e6f7;
+    --color-blush: #f9d3df;
+    --color-sage: #e3e8d0;
+    --color-done: #7fcfb3;
+    --color-danger: #b3261e;
+
+    --radius-lg: var(--radius);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-sm: calc(var(--radius) - 4px);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+
+    --animate-rise: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    --animate-pop: pop 0.3s ease both;
+    --animate-fade: fade 0.35s ease both;
+    --animate-marquee: marquee 28s linear infinite;
+    --animate-cover: cover 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+    --animate-float: float 4.5s ease-in-out infinite alternate;
+    --animate-sheen: sheen 9s cubic-bezier(0.4, 0.2, 0.6, 0.8) infinite both;
+}
+
+@keyframes rise {
+    from {
+        opacity: 0;
+        transform: translateY(18px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes pop {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes marquee {
+    to {
+        transform: translateX(-50%);
+    }
+}
+
+/* Home cover picture: comes in, then floats slowly while a gold light crosses it. */
+@keyframes cover {
+    from {
+        opacity: 0;
+        transform: translateY(32px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes float {
+    from {
+        transform: translateY(5px);
+    }
+    to {
+        transform: translateY(-7px);
+    }
+}
+
+/* Crosses in the first third, then waits off the picture. */
+@keyframes sheen {
+    from {
+        transform: translateX(-160%) skewX(-16deg);
+    }
+    36%,
+    to {
+        transform: translateX(360%) skewX(-16deg);
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+
+    html {
+        -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+        @apply bg-canvas text-ink;
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    input[type='checkbox'],
+    input[type='radio'] {
+        accent-color: var(--lw-ink);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--lw-ink);
+        outline-offset: 2px;
+    }
+}
+
+@layer components {
+    .font-display {
+        font-family: var(--font-serif);
+        font-weight: 400;
+    }
+
+    .btn {
+        transition:
+            transform 0.15s ease,
+            filter 0.2s ease,
+            background-color 0.15s ease;
+        cursor: pointer;
+    }
+    .btn:hover:not(:disabled) {
+        transform: translateY(-1px);
+    }
+    .btn:active:not(:disabled) {
+        transform: scale(0.97);
+    }
+    .btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+    }
+
+    .lift {
+        transition: transform 0.2s ease;
+    }
+    .lift:hover {
+        transform: translateY(-3px);
+    }
+    .zoom {
+        transition: transform 0.35s ease;
+    }
+    .lift:hover .zoom {
+        transform: scale(1.04);
+    }
+
+    .field {
+        @apply h-11 w-full rounded-xl border border-[#d9d8d3] bg-white px-3 text-sm text-ink outline-none focus:ring-2 focus:ring-ink;
+    }
+    textarea.field {
+        @apply h-24 py-2.5 leading-relaxed;
+    }
+
+    .label {
+        @apply flex flex-col gap-1.5 text-[13px] font-semibold text-ink;
+    }
+    .label .hint {
+        @apply font-normal text-mute;
+    }
+
+    .marquee-wrap:hover .animate-marquee {
+        animation-play-state: paused;
+    }
+
+    .blur-price {
+        filter: blur(7px);
+        opacity: 0.55;
+        user-select: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-rise,
+    .animate-pop,
+    .animate-fade,
+    .animate-marquee,
+    .animate-cover,
+    .animate-float,
+    .animate-sheen {
+        animation: none !important;
+    }
+    .animate-sheen {
+        display: none;
+    }
+    .btn,
+    .lift,
+    .zoom {
+        transition: none !important;
+    }
+}

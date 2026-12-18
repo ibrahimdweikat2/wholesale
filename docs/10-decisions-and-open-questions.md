@@ -7,7 +7,7 @@ gets the status *Superseded by ADR-xxx*.
 
 ### ADR-001 — Laravel 13 + Inertia v3 + React/TypeScript monolith
 
-- **Status:** Accepted (chosen by the project owner).
+- **Status:** Superseded by ADR-016 (December 2026). Was: accepted (chosen by the project owner).
 - **Context:** A B2B shop with a large admin back office, background jobs, emails, file uploads and Stripe. There is one team and
   no mobile app in v1.
 - **Decision:** One Laravel 13 application (PHP ≥ 8.3) started from the official React starter kit: Inertia v3, React,
@@ -35,7 +35,7 @@ gets the status *Superseded by ADR-xxx*.
 - **Decision:** The 8 palettes become token sets (CSS variables). The super admin picks one in **Admin → Appearance** (a
   screen added beyond the design). The default is *Category pastels*. Themes apply to the buyer storefront only; admin keeps its
   fixed neutral skin.
-- **Consequences:** Components must never hard-code colors. A contrast test guards all 8 palettes. Visual regression
+- **Consequences:** Components must never hard-code colors. A contrast test guards all palettes. Visual regression
   baselines are taken in the default palette, plus a Home snapshot per palette.
 
 ### ADR-005 — Money as integer cents; per-unit rounding
@@ -45,17 +45,16 @@ gets the status *Superseded by ADR-xxx*.
   multiplying by quantity (this matches the design: $0.83 at 20% → $0.66).
 - **Consequences:** No float errors. A line total is always unit × quantity, so buyers can check it.
 
-### ADR-006 — Offers never combine; the best one wins; mixed cartons excluded
+### ADR-006 — Offers never combine; the best one wins
 
 - **Status:** Accepted (the design states "Offers do not combine").
-- **Decision:** Per line, only the eligible offer with the largest saving applies. Mixed cartons have their own price and take
-  no offers.
+- **Decision:** Per line, only the eligible offer with the largest saving applies.
 
 ### ADR-007 — One admin area for admin and super admin
 
 - **Status:** Accepted (deviation from the design, which draws two separate sidebars).
-- **Decision:** A single `/admin` layout with an *Operations* group and a *Store content* group; the second is visible only to
-  super admins.
+- **Decision:** A single `/admin` layout with an *Operations* group and a *Store content* group; the second was visible only to
+  super admins until ADR-024.
 - **Why:** The owner does both jobs. Two shells would duplicate navigation and force switching between them.
 
 ### ADR-008 — Card checkout creates the order first, then the PaymentIntent
@@ -65,6 +64,7 @@ gets the status *Superseded by ADR-xxx*.
   `pay()` creates a PaymentIntent with the order id in its metadata. The Stripe webhook marks it paid. Unconfirmed card orders
   are cancelled after 60 minutes.
 - **Why:** Stock is protected while the buyer pays. The webhook is the single source of truth for payment success.
+- **Refined by:** ADR-021.
 
 ### ADR-009 — MySQL 8
 
@@ -111,7 +111,141 @@ gets the status *Superseded by ADR-xxx*.
   of 24 bottles, demo item numbers `QX-PF01`, `EM-BLO12`, `AF-9PM-100`, `KY-YBM81-100`. Replace them in Super admin →
   Products before launch.
 
+### ADR-016 — Separate React SPA and Laravel JSON API (replaces ADR-001)
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Replaces ADR-001 and the Inertia parts of ADR-011.
+- **Context:** The owner wants the frontend and the backend as two apps: React on its own, Laravel as an API, with Redux
+  Toolkit thunks (`createAsyncThunk`) for every API call and CORS set up between the two origins.
+- **Decision:**
+  - `backend/`: Laravel 13 serves JSON only under `/api`. Sanctum **SPA authentication** (session cookie + CSRF), Fortify
+    headless under `/api/auth`. CORS allows the React origin with credentials (`config/cors.php`).
+  - `frontend/`: Vite 8 + React 19 + React Router + Redux Toolkit + axios. One API function per call
+    (`features/<area>/<area>Api.ts`), one thunk per function (`<area>Thunks.ts`). Screen data lives in the `screens`
+    slice, the shared data (user, permissions, cart badge, theme) in the `session` slice.
+  - Converted in one step (no period with both versions).
+- **Consequences:**
+  - Two apps to run and deploy. Both must share a site: `localhost` for both in development (never `127.0.0.1`),
+    `shop.com` + `api.shop.com` with `SESSION_DOMAIN=.shop.com` in production.
+  - Storefront pages are rendered in the browser only (no SSR). SSR was configured for Inertia but never ran.
+  - A future mobile app can use Sanctum API tokens on the same endpoints (`User` has `HasApiTokens`).
+  - The JSON of each endpoint is the old Inertia page props, so the pages and presenters are unchanged.
+
+### ADR-017 — The platform is called AMANA
+
+- **Status:** Accepted (December 2026, chosen by the project owner).
+- **Decision:** The name is **AMANA**, with the owner's "AMANA Trading & Wholesale" logo (replaced in ADR-023). It
+  replaces the design's working name, "Lumière Wholesale", on every screen, in emails and on the packing slip.
+- **Consequences:** The design canvas still shows the old name. Order numbers keep the `LW-` prefix and the demo accounts keep
+  `@lumiere.test`. Code names that nobody sees (`--lw-*` variables, `components/lw`) are unchanged.
+
+### ADR-018 — No mixed cartons; hair beads by the dozen
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Replaces the mixed carton parts of the design.
+- **Decision:**
+  - Mixed cartons are removed everywhere: builder, rules screen, cart, pricing, settings, filters, badges and theme colors.
+  - Hair beads are sold by the dozen only, 12 packs per color ([05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads)). The rule is a
+    category switch, so new bead products follow it without extra setup.
+- **Consequences:**
+  - Orders placed before keep their mixed carton lines (`order_lines.kind = mixed`), so their totals, packing slips and stock
+    stay right. Reordering them skips those lines with a note.
+  - Bead carton units stay in the database, turned off.
+  - The design canvas still shows mixed cartons and beads in steps of 6.
+
+### ADR-019 — Lip gloss and lip oil by the dozen too
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Extends ADR-018.
+- **Decision:** Lip gloss and lip oil follow the hair beads rule: 12 pieces at a time, no displays and no cartons. "Buy X, get 1 free"
+  counts dozens on these products. How they are priced changed in ADR-020.
+- **Consequences:**
+  - A display was 12 pieces at the same price per piece, so carts and offers on displays moved to dozens at the same value.
+  - Carton offers on these products were paused. The Sales page only advertises offers at least one product can use.
+  - Perfume is the only category sold by the single unit and the carton. The display unit stays available in the product form.
+  - The design canvas still shows displays and cartons of lip gloss.
+
+### ADR-020 — Lip products have one price for the dozen
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Refines ADR-019.
+- **Decision:** For lip gloss and lip oil the dozen is the thing sold: one price covers its 12 pieces, and + adds one whole dozen.
+  Hair beads stay priced per pack and go up 12 packs of a color at a time.
+- **Consequences:** `categories.dozen_only` became `categories.dozen_mode` (`off`, `whole`, `each`). Prices were converted
+  ($2.00 a piece → $24.00 a dozen), so nothing costs more or less than before.
+
+### ADR-021 — Stripe's own record decides whether a card order is paid
+
+- **Status:** Accepted (December 2026). Refines ADR-008.
+- **Decision:** Nothing in the app marks a card order paid from what a browser or a webhook body says. `CardPayments` reads the
+  PaymentIntent from Stripe and records it. The app creates the PaymentIntent itself (not with Cashier's `pay()`), to allow cards only
+  and to send an idempotency key.
+- **Why:** A late, lost, repeated or forged webhook cannot leave a paid order unpaid, or an unpaid one paid. It also does not matter
+  which API version the Stripe account uses for events.
+- **Consequences:**
+  - An order is cancelled only after its PaymentIntent is closed in Stripe.
+  - PaymentIntents were kept instead of Checkout Sessions, because the app already works out totals, tax, shipping and stock.
+  - To accept bank payments (ACH) later, the 60-minute limit must first change for payments that take days to clear.
+
+### ADR-022 — Checks are paid with a photo
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Differs from the design, which asks for the check by mail.
+- **Decision:** Choosing *Check* at checkout asks for a photo of the check, and the order cannot be placed without it. There is no
+  mailing address and no memo. Orders still ship only after an admin marks the check deposited and then cleared.
+- **Consequences:**
+  - The `mailed` status and the "Mail checks to" setting are gone. Open check orders moved to `waiting` and can add a photo.
+  - The photo shows a bank account number, so packing-only staff cannot open it.
+  - How the photo is turned into a deposit depends on the owner's bank; the app only records the steps.
+
+### ADR-023 — The A&W logo, and a theme made for it
+
+- **Status:** Accepted (December 2026, chosen by the project owner). Replaces the logo of ADR-017 and adds to ADR-004.
+- **Decision:** The logo is the owner's purple and gold A&W artwork ([07 §1.1](07-design-system.md#11-logo)). A ninth palette,
+  *Royal purple and gold*, takes its colors from it. The super admin turns it on in **Admin → Appearance** like any other.
+- **Consequences:**
+  - The logo is an image, not SVG: its gold is a gradient. Dark surfaces use a second file with a brighter purple and a gold tagline.
+  - The *Ink* top bar now takes the dark color of the active theme, as the Appearance preview always showed, instead of `#111111`.
+
+### ADR-024 — Admins have the super admin's permissions, except appearance
+
+- **Status:** Accepted (18 December 2026, asked for by the project owner). Changes ADR-007.
+- **Decision:** A full admin can do what only the super admin could: products, categories, brands, offers, the home top bar,
+  and inviting, changing and removing team members. Packing-only staff keep fulfilment only.
+- **Kept for the super admin:**
+  - Appearance (theme), by the owner's choice.
+  - Giving the super admin role, and changing or removing a super admin. Otherwise any admin could lock the owner out of the store.
+
 ---
+
+### ADR-025 — Fixes from the code review of 2026-12-18
+
+- **Decision:** Four rules were open and are now set as follows. Each can be changed in one place.
+  - **Deposited checks** hold their stock for at least 5 business days from the deposit (`OrderWorkflow::CHECK_CLEARING_DAYS`).
+  - **A state without a tax rate** blocks the order of a store without a current certificate. Before, it was charged $0.
+  - **Stock typed in the product form** is applied as a difference, not as a new total.
+  - **Renewed certificates** are reviewed under Customers; accepting one does not lift a hold.
+- **Consequences:** The owner must enter the sales tax rates (Q-13) and the real Zelle and check payee before launch. No rates are shipped with
+  the code; the 7 in the demo seeder are examples.
+
+---
+
+### ADR-026 — Fixes from the security review of 2026-12-18
+
+- **Decision:** The measures are listed in [03 §9](03-architecture.md#9-security). These are choices that can be changed:
+  - **No two-factor sign-in**, asked for by the project owner. Staff accounts rely on a strong password and the sign-in limits.
+  - **Only approved stores invite team members.** Before, anybody who filled in the application could send emails in our name.
+  - **Limits** are in `AppServiceProvider` and `FortifyServiceProvider`: sign-in, password reset, invitations, certificates.
+  - **Exact stock** is shown only to people who see prices.
+- **Still visible on purpose:** the application form says when an email already has an account, so a store knows to sign in. It is limited to 5 tries
+  an hour.
+- **Consequences:** A real server needs the settings in [03 §10.1](03-architecture.md#101-settings-of-a-real-server), above all `TRUSTED_PROXIES` when a
+  load balancer or CDN stands in front of the API.
+
+### ADR-027 — One Amazon Linux 2023 server, without Docker
+
+- **Status:** Accepted (18 December 2026; AWS Linux without Docker asked for by the project owner). Answers Q-28.
+- **Decision:** One EC2 server runs nginx, PHP-FPM 8.4, MariaDB 11.4, the queue worker and the scheduler. The scripts are in
+  [`deploy/`](../deploy/README.md) and upload over SSH from the owner's computer.
+- **MariaDB instead of MySQL 8 (ADR-009):** Amazon Linux 2023 has no MySQL server package. All migrations and tests also pass on MariaDB (checked on 10.4).
+  RDS MySQL stays possible.
+- **No Redis or Horizon yet:** sessions, cache and queue use the database, as in development. One server does not need more.
+- **Consequences:** If that server fails, the site is down until it is restored from a backup, so copies must be kept outside it.
 
 ## Part B — Open questions
 
@@ -126,10 +260,10 @@ until the owner decides.
 | Q-02 | Free shipping threshold | Top bar, cart, checkout: `[$500]` | $500 |
 | Q-03 | Ground and Express rates | Checkout, settings: `[$25.00]`, `[$45.00]` | $25 / $45 |
 | Q-04 | Approval time promise | Home, apply: `[1 business day]` | 1 business day |
-| Q-05 | Real wholesale prices | `[$2.00]` piece, `[$24.00]` display, `[$20.40]`, `[$48.00]` mixed carton, `[$1,440.00]` / `[$1,296.00]` MX488 carton, `[$0.00]` perfume bottle and carton prices, `[$0.00]` bead cartons | Seed the placeholders; the owner enters real prices |
+| Q-05 | Real wholesale prices | `[$2.00]` piece, `[$24.00]` display, `[$20.40]`, `[$1,440.00]` / `[$1,296.00]` MX488 carton, `[$0.00]` perfume bottle and carton prices, `[$0.00]` bead cartons | Seed the placeholders; the owner enters real prices |
 | Q-06 | Pack and carton contents | `[qty]` packs per bead carton, `[qty]` boxed bottles per perfume carton, `[pcs]` beads per pack, "Display of `[12]`" (SH188-02, QIAO XI) | — |
 | Q-07 | Missing item numbers and barcodes | `[Item no.]` for Afnan, Kayali, emilie, QIAO XI; `[UPC]` | — |
-| Q-08 | Business identity | `[Company legal name]`, `[Company mailing address]`, support email and phone, `[payments@lumiere-wholesale.example]` Zelle handle and display name, `[bank account name]` for Stripe payouts | — |
+| Q-08 | Business identity | `[Company legal name]`, `[Company mailing address]`, support email and phone, `[payments@amana.example]` Zelle handle and display name, `[bank account name]` for Stripe payouts | — |
 | Q-09 | Warehouse | `[Warehouse district, city]`, `[Warehouse city, state]` (ships from), warehouse time zone, pickup hours | — |
 | Q-10 | Order number start | `LW-10482` in the design | Sequence starts at 10000 |
 
@@ -137,8 +271,6 @@ until the owner decides.
 
 | ID | Question | Assumed for now |
 |---|---|---|
-| Q-11 | Mixed carton colors: does the buyer pick a color for each block, or does the warehouse pack assorted colors? | Buyer picks per block, defaulting to the in-stock color with the most stock |
-| Q-12 | Mixed carton "sum of piece prices": is the per-piece price the **carton-tier** price ("carton price on every piece") or the single-piece price? | Carton-tier per piece (fallback: display, then single) |
 | Q-13 | Sales tax: which states have nexus, which rates, is shipping taxable, and should Stripe Tax be used from day one? | Manual state rate table; merchandise only; charge only without a current certificate |
 | Q-14 | When a Zelle/check hold expires: auto-cancel, or let an admin decide? | Admin decides (the order is flagged *Hold expired*) |
 | Q-15 | Cart scope: one cart per user, or one shared cart per store? | Per user |
@@ -147,7 +279,7 @@ until the owner decides.
 | Q-18 | Are online-only shops accepted? (the design shows one declined) | Declined by policy; the admin decides case by case |
 | Q-19 | Business types list (Apply shows 5; admin shows more: nail salon, braiding salon, boutique, convenience store, online only) | Union of both lists |
 | Q-20 | States offered in Apply (the design shows 5 examples) | All 50 states + DC |
-| Q-21 | Order steps and minimums per product (beads step by 6 or 12 in the cart) | Set per selling unit by the super admin; default 1 |
+| Q-21 | Order steps and minimums per product (lip products and hair beads: answered, see ADR-018 to ADR-020) | Set per selling unit by the super admin; default 1 |
 | Q-22 | Best sellers definition | Distinct companies reordering in the previous month, ties broken by units sold |
 | Q-23 | Can buyer team members see every order of their store and place orders? | Yes, both |
 | Q-24 | Can staff place orders on behalf of a store (phone orders)? | Not in v1 |
@@ -159,10 +291,10 @@ until the owner decides.
 
 | ID | Question | Options |
 |---|---|---|
-| Q-28 | Hosting | Laravel Cloud · Forge + VPS + managed MySQL/Redis |
+| Q-28 | Hosting: answered on 2026-12-18, see ADR-027 | — |
 | Q-29 | Transactional email provider | Postmark · Amazon SES |
 | Q-30 | Error tracking | Sentry · Flare |
-| Q-31 | Domain, final logo/wordmark, favicon, email sender name | — |
+| Q-31 | Domain and email sender address. Name, logo and favicon: answered, see ADR-017 and ADR-023 | — |
 | Q-32 | Product photography: confirm the rights to the images used in the design (brand photos for Afnan, Kayali and others) | — |
 | Q-33 | Stripe account owner and payout bank; does the business already have one? | — |
 

@@ -62,16 +62,16 @@ M6 can run in parallel with M3–M5 once the catalog exists.
 
 ## M3 — Cart & pricing (L)
 
-- [ ] `Domain/Pricing`: `PriceCalculator`, `OfferResolver`, `MixedCartonPricer`, `CartTotals`, fully unit-tested with [05 §10](05-business-rules.md#10-worked-examples-use-as-test-fixtures)
-- [ ] Migrations: `offers`, `offer_targets`, `carts`, `cart_lines`, `cart_line_items`, settings group `mixed_carton`
+- [ ] `Domain/Pricing`: `PriceCalculator`, `OfferResolver`, `CartTotals`, fully unit-tested with [05 §10](05-business-rules.md#10-worked-examples-use-as-test-fixtures)
+- [ ] Migrations: `offers`, `offer_targets`, `carts`, `cart_lines`, `cart_line_items`
 - [ ] **Super admin → Offers** with live preview and pause ([SuperOffers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperOffers))
 - [ ] **Sales** page ([Sales](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Sales))
 - [ ] Cart actions: add (with color split), update, remove, steps, stock caps
-- [ ] **Admin → Mixed carton rules** ([AdminMixRules](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminMixRules)) and the **Home mixed carton builder**
+- [ ] Lip gloss, lip oil and hair beads by the dozen ([05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads))
 - [ ] **Cart** page with minimum and free-shipping progress, savings, hints ([Cart](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Cart))
 - [ ] Quick order (text + CSV) with per-line errors
 
-**Done when:** the design's cart (MX488 ×6, #321 ×60, #238 ×48, 2 mixed cartons) totals exactly **$287.04 / −$41.76**.
+**Done when:** the example cart (MX488 ×6 dozen, #321 ×60, #238 ×48, MX471 ×4 dozen) totals exactly **$287.04 / −$41.76**.
 
 ## M4 — Checkout & payments (L)
 
@@ -119,7 +119,7 @@ M6 can run in parallel with M3–M5 once the catalog exists.
 - [ ] Security review: authorization tests per role, price-gating leak tests, upload checks, webhook replay tests
 - [ ] Backups, monitoring, error tracking, uptime checks; Horizon alerts
 - [ ] Legal pages (terms of sale, privacy, shipping and returns, payment terms) with content from the business
-- [ ] Production Stripe keys and webhook, live domain, email DNS (SPF/DKIM/DMARC)
+- [ ] Production Stripe keys and webhook (checklist in the [README](../README.md#card-payments)), live domain, email DNS (SPF/DKIM/DMARC)
 - [ ] UAT on staging with the owner and real catalog data. Replace every `[placeholder]` ([10](10-decisions-and-open-questions.md))
 - [ ] Launch checklist and rollback plan
 

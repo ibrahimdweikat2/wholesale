@@ -1,6 +1,6 @@
 # 09 — Testing Strategy
 
-The riskiest parts of this platform are **money** (pricing, offers, mixed cartons, tax), **access** (who sees prices,
+The riskiest parts of this platform are **money** (pricing, offers, tax), **access** (who sees prices,
 who can order, who can change statuses) and **stock** (reservations and holds). Testing effort goes there first.
 
 ## 1. Test layers
@@ -8,8 +8,8 @@ who can order, who can change statuses) and **stock** (reservations and holds). 
 | Layer | Tool | Scope | Runs |
 |---|---|---|---|
 | Unit | PHPUnit | `Domain/Pricing`, `Money`, `BusinessCalendar`, quick-order parser, offer status, state machine guards | Every push |
-| Feature | PHPUnit + Laravel HTTP testing (`assertInertia`) | Controllers, policies, actions, jobs, notifications, webhooks | Every push |
-| Frontend unit | Vitest + Testing Library | `QtyStepper`, `ColorMatrix`, `MixedCartonBuilder`, `Price`, money formatting | Every push |
+| Feature | PHPUnit + Laravel HTTP testing (`getJson`, `assertJsonPath`) | API endpoints, CORS, Sanctum sign-in, policies, actions, jobs, notifications, webhooks | Every push |
+| Frontend unit | Vitest + Testing Library | `QtyStepper`, `ColorMatrix`, `Price`, money formatting | Every push |
 | E2E | Playwright against a seeded app | The critical user journeys (§4) on desktop and 390 px mobile, with axe checks | PRs to `main` + nightly |
 | Static | Larastan, Pint, `tsc --noEmit`, ESLint | Types and style | Every push |
 
@@ -19,7 +19,7 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 
 | Test | Expected |
 |---|---|
-| Design cart (MX488 ×6 buy-5-get-1, #321 ×60 at 20%, #238 ×48 at 20%, 2 mixed cartons at $48) | subtotal **28704**, discount **4176**, regular **32880** |
+| Example cart (MX488 ×6 dozen buy-5-get-1, #321 ×60 at 20%, #238 ×48 at 20%, MX471 ×4 dozen) | subtotal **28704**, discount **4176**, regular **32880** |
 | + ground, below free shipping | shipping **2500**, total **31204** |
 | + express | total **33204** |
 | + pickup | total **28704** |
@@ -29,34 +29,32 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 | Unit scope mismatch (display offer on a pack line) | no discount |
 | `min_qty` not met | no discount |
 | Scheduled / paused / ended offer | no discount; status computed correctly |
-| Mixed carton `sum` mode: 4 blocks × 6 at $2.00 per piece | **4800** |
-| Mixed carton `fixed` mode with 10% extra discount, fixed 4800 | **4320** |
-| Mixed carton validation: 5 distinct products with M = 4; 18/24 pieces; cross-category off with gloss + beads; perfume | each rejected with the right message |
+| Dozens: 12 + 24 of two colors; 6 + 6; a carton; quick order "4 dozen" | accepted; refused; refused; 48 packs (`SoldByTheDozenTest`) |
 | Minimum order: subtotal 18000 vs 25000 | checkout blocked; "Add $70.00 more" |
 | Free shipping at exactly 50000 | ground = 0 |
 | Tax: certificate current → 0; expired + setting on + 8.25% state rate on 28704 | 0; **2368** |
 
 ## 3. Access and leakage (feature)
 
-- **Price gating:** for guests, pending and declined buyers, assert that the Inertia props of home, catalog, product, sales and
-  search-suggest contain **no** `price`/`wasPrice` keys (walk the props recursively). Approved and on-hold buyers do get them.
+- **Price gating:** for guests, pending and declined buyers, assert that the JSON of `/api/home`, `/api/catalog`, `/api/products/{slug}`, `/api/sales` and
+  `/api/session` contains **no** `price`/`wasPrice` keys (walk the JSON recursively). Approved and on-hold buyers do get them.
 - **Ordering:** pending, declined, on-hold and unverified buyers get 403 on cart and checkout routes.
 - **Tenant isolation:** a buyer cannot view or reorder another company's order, document or address (404/403).
 - **Staff roles:** packing-only can reach orders, transitions and packing slips; it gets 403 on applications, payments, settings,
-  customers and content. Admin gets 403 on super-admin content routes.
+  customers and content. Admin reaches every back office screen except appearance (403), and cannot give the super admin role or change a super admin's account.
 - **Certificates:** file URLs are signed, expire, and are only issued after a policy check.
 - **Every route** in `routes/web.php` is covered by an authorization matrix test (role × route → expected status).
 
 ## 4. Critical journeys (E2E)
 
 1. Guest → Apply (with certificate) → admin approves → buyer verifies email → prices visible.
-2. Buyer builds the design cart (color matrix + mixed carton) → cart totals match → checkout by **card** (Stripe test card)
+2. Buyer builds the example cart (color matrix, beads by the dozen) → cart totals match → checkout by **card** (Stripe test card)
    → webhook → order paid → admin packs → ships with tracking → buyer sees *Shipped*.
 3. Buyer checks out with **Zelle** → confirmation shows the amount and memo → admin marks paid → order to pack.
-4. Buyer checks out with **check** → mailed → received → cleared → paid.
+4. Buyer checks out with **check** and a photo of it → admin opens the photo → deposited → cleared → paid.
 5. Zelle hold expires (time travel) → stock released, order flagged → admin extends the hold.
 6. Super admin creates an offer (category 20%) → it appears on Sales and on cards → the cart applies it → pause → it disappears.
-7. Super admin changes the palette → storefront recolors (visual snapshot of Home in all 8 palettes).
+7. Super admin changes the palette → storefront recolors (visual snapshot of Home in all 9 palettes).
 8. Quick order with a mix of valid and invalid lines → per-line errors, valid lines added.
 9. Reorder a delivered order after a price change → new prices are used and skipped items are listed.
 10. Mobile (390 px): home menu, catalog filters, product color matrix, cart, checkout.
@@ -65,21 +63,28 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 
 - Use `Carbon::setTestNow()` / `travelTo()` for holds, offer windows, "New" expiry and best-seller periods. `BusinessCalendar` is
   tested across weekends and holidays.
-- Stripe webhooks: signed fixtures for `payment_intent.succeeded` (twice, so idempotency is tested), `payment_failed`, `charge.refunded`.
+- Card payments: `CardPaymentTest` runs the real Stripe SDK against an in-memory Stripe (`Tests\Concerns\FakesStripe`): paying, reloads,
+  declined cards, signed, repeated, late and forged webhooks, refunds, abandoned orders and Stripe being down.
 - `RefreshBestSellers`: seeded orders produce the expected ranking and ties.
 - Notifications: `Notification::fake()` asserts each email in [01 §4](01-product-requirements.md#4-notifications-email).
+
+- `OrderSafetyTest`: double clicks, two people at once, late payments, holds, checkout of a cart that changed, order numbers, missing tax rates.
+- `ProductFormTest`: prices, stock edited while orders ship, color names, low-stock paging, offer dates at the store, guests and price sorting.
+- `AccountLifecycleTest`: renewed, rejected and expired certificates, applying again, invitations, settings.
+- `AbuseTest`: squatting an email address, old sessions after a new password, links in emails, guessing, flooding, data for the wrong people, headers.
+- `DemoDataTest`: the demo accounts stay off staging and production.
 
 ## 6. Design fidelity
 
 - Playwright screenshots of each buyer page at 1440 px and 390 px in the default palette, compared to approved baselines.
 - A **palette contrast test** reads `config/themes.php` and asserts WCAG ratios for `ink/canvas`, `muted/canvas`, `muted/surface`,
-  `onac/ac`, `ondk/dk` in all 8 palettes. A failure blocks the merge.
+  `onac/ac`, `ondk/dk` in all palettes (`ThemeTest`). A failure blocks the merge.
 - axe-core runs in every E2E journey. Zero serious or critical violations are allowed.
 
 ## 7. Quality gates (CI)
 
 A PR can merge only when:
 
-- Pint, Larastan (level agreed in M0), `tsc` and Prettier are clean.
+- Pint, Larastan (level 7) and `tsc` are clean (`composer ci:check` in `backend/`, `npm run build` in `frontend/`).
 - PHPUnit passes, with **100% line coverage on `app/Domain/Pricing`** and the authorization matrix complete.
 - The build succeeds. E2E is green on PRs to `main`.

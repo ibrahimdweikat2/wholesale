@@ -3,7 +3,7 @@
 ## 1. Vision
 
 Give independent US beauty supply stores, salons, boutiques and pharmacies one place to restock wholesale cosmetics
-fast. They can order exactly the unit that fits their shelf (piece, display, carton or a mixed carton), see
+fast. They can order exactly the unit that fits their shelf (dozen, bottle or carton), see
 wholesale prices only after verification, and pay the way small businesses actually pay (card, Zelle, check).
 Give the wholesaler's team a simple back office that turns orders into packed, shipped boxes.
 
@@ -30,9 +30,9 @@ Give the wholesaler's team a simple back office that turns orders into packed, s
 | **Pending buyer** | Has applied, not approved yet | Sign in, see application status, browse. Prices stay hidden. Cannot order. |
 | **Buyer — owner** | Store owner (`[Buyer name] · Owner`) | Everything a buyer can do, plus manage team members, addresses and business documents. |
 | **Buyer — member** | Store staff invited by the owner | Browse with prices, build carts, place orders, see the store's orders. |
-| **Admin** | Wholesaler staff | Overview, orders, applications, payments, mixed carton rules, customers, settings. |
+| **Admin** | Wholesaler staff | Overview, orders, applications, payments, customers, settings, products, categories, brands, offers, the home top bar, and the team (admins and packing-only). |
 | **Admin — packing only** | Warehouse lead | Packing queue and order fulfilment steps only (paid → packing → shipped → delivered, tracking, packing slip). |
-| **Super admin** | Business owner | Everything an admin can do, plus products, categories, brands, offers, the home top bar and appearance (theme). |
+| **Super admin** | Business owner | Everything an admin can do, plus appearance (theme) and giving, changing or removing the super admin role ([ADR-024](10-decisions-and-open-questions.md)). |
 
 > The design shows team roles in *Admin — settings → Team*: "Super admin", "Admin", "Admin · packing only".
 
@@ -46,13 +46,12 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 [HomeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-HomeMobile))
 
 - As a guest, I see what the business sells and how to get access, so I can decide to apply.
-  - AC: A top bar shows the current announcement (editable by the super admin).
+  - AC: A top bar shows the current announcement (editable by an admin).
   - AC: The hero has "Apply for a wholesale account" and "Sign in to see prices". Highlights: approval time `[1 business day]`, minimum order `[$250]`, and "Pay by card, Zelle or check".
-  - AC: "Three ways to order" explains piece, display/carton and mixed carton.
+  - AC: "Three ways to order" explains bottle and carton (perfume) and dozen (lip gloss, lip oil, hair beads).
   - AC: The category tiles come from categories flagged *show on home*.
   - AC: "Best sellers this month" shows a #1 feature card plus ranks #2–#6, from the monthly ranking job.
-  - AC: "New in the catalog" shows products flagged *new* (30 days after publishing). Each card has a unit toggle (piece ↔ display/carton) and an add/stepper control.
-  - AC: The mixed carton builder works as in [05-business-rules.md §4](05-business-rules.md#4-mixed-cartons).
+  - AC: "New in the catalog" shows products flagged *new* (30 days after publishing). Products with two selling units get a toggle (bottle ↔ carton). Each card has an add/stepper control.
   - AC: "Reorder in two clicks" lists the signed-in buyer's last orders. "Quick order by SKU" accepts pasted lines or a CSV.
   - AC: A brand marquee lists brands flagged *show in brand strip*, pauses on hover, and respects reduced motion.
   - AC: The apply CTA band and the footer links are present.
@@ -65,8 +64,8 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - As a buyer, I filter and sort the catalog to find what to restock.
   - AC: Category tabs show counts (All products, Perfume, Lip gloss, Lip oil, Hair beads, …).
   - AC: Sort options: Best selling, Newest, Price low→high, Item number.
-  - AC: Filters: Brand (with counts), Sold as (single piece or pack / display box / carton / fits a mixed carton), Bead size, Color swatches, In stock only, On sale (with count).
-  - AC: Cards show image, a badge (New / Best seller / Mix OK), a deal badge, brand · item number, name, pack text, price and the struck "was" price. Before an item is added the card shows "Add {unit}"; after, a quantity stepper.
+  - AC: Filters: Brand (with counts), Sold as (only the ways in use: single bottle / dozen / carton), Bead size, Color swatches, In stock only, On sale (with count).
+  - AC: Cards show image, a badge (New / Best seller), a deal badge, brand · item number, name, pack text, price and the struck "was" price. Before an item is added the card shows "Add {unit}"; after, a quantity stepper.
   - AC: The search box matches product name, brand and item number (SKU).
 
 **Product page** ([Product](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Product),
@@ -76,10 +75,10 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - As a buyer, I choose the selling unit and order each color in its own quantity.
   - AC: A gallery with thumbnails (and prev/next with a counter for galleries of 5 or more).
   - AC: A "Sold as" radio group of the product's enabled selling units, each with its price and was-price.
-  - AC: **Order by color** grid: every variant has a swatch, its stock state (In stock / Low stock) and a stepper. The total updates live ("N packs · M colors", total price). The note reads "Mix any colors" for packs and "One color per carton" for cartons.
+  - AC: **Order by color** grid: every variant has a swatch, its stock state (In stock / Low stock) and a stepper. The total updates live ("N packs · M colors", total price). The note reads "Each color by the dozen" for products sold by the dozen, "Mix any colors" for other packs and "One color per carton" for cartons. Hair beads step by 12 per color ([05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads)).
   - AC: The add button is disabled until at least one color has a quantity ("Pick at least one color"). After adding it reads "Added · update order".
   - AC: A link to the active offer for the product (for example "20% off all hair beads until Dec 31").
-  - AC: Info chips: handling time, minimum order, free shipping threshold. Perfume also shows "Ground shipping only" and "Not part of mixed cartons".
+  - AC: Info chips: handling time, minimum order, free shipping threshold. Perfume also shows "Ground shipping only".
   - AC: Tabs: Details / Packaging / Shipping, driven by product attributes. Perfume adds a "How it smells" block (top/heart/base or descriptive notes).
   - AC: Related products ("Stock it with" / "More new arrivals").
 
@@ -120,22 +119,22 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 **Cart** ([Cart](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Cart),
 [CartMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CartMobile))
 
-- AC: Lines show product (or a mini 6×4 grid for a mixed carton), brand · item, color breakdown, sold-as pill, each price, deal pill, stepper (honours the unit's order step), line total and struck regular total. "Remove" is on every line.
+- AC: Lines show product, brand · item, color breakdown, sold-as pill, each price, deal pill, stepper (honours the unit's order step), line total and struck regular total. "Remove" is on every line.
   - AC: Buy-N-get-1 lines show a hint ("1 display free · every 6th display is free" / "add 1 more and it is free").
   - AC: The summary card shows a progress bar to the **minimum order**, then to **free shipping**, plus offers savings, subtotal, shipping, sales tax ("Exempt with your resale certificate") and total.
   - AC: "Go to checkout" is enabled only when subtotal ≥ minimum order. Otherwise it reads "Reach the minimum to check out".
-  - AC: A "Build another mixed carton" shortcut.
 
 **Checkout** ([Checkout](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Checkout),
 [CheckoutMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CheckoutMobile))
 
 - AC: Step 1, *Ship to*: pick a saved address or add a new one.
 - AC: Step 2, *Delivery*: Ground (3–5 business days, `[$25.00]`, free over `[$500]`), Express (1–2 business days, `[$45.00]`), Pick up at the warehouse (free, ready next business day; only when pickup is enabled). Perfume in the cart forces ground or pickup.
-- AC: Step 3, *Payment*: Card (Stripe Payment Element; "Card details are handled by Stripe and never stored on our servers"), Zelle (instructions with the amount and payee), Check (payable to, mailing address). Only the methods enabled in settings appear.
+- AC: Step 3, *Payment*: Card (Stripe Payment Element; "Card details are handled by Stripe and never stored on our servers"), Zelle (instructions with the amount and payee), Check (payable to, amount, and a required photo of the check; nothing is mailed). Only the methods enabled in settings appear.
 - AC: Optional PO number and warehouse note.
 - AC: The order review shows offers, subtotal, shipping, sales tax and total. The button reads "Pay $X and place order" (card) or "Place order" (Zelle/check). It also shows the resale statement.
-- AC: The confirmation page has "Order LW-xxxxx placed" and a 4-step timeline. Zelle/check orders get a **Next step** box with the amount and the order number as memo, plus "We are holding your stock for `[5 business days]`".
-- AC: Emails: order confirmation (all methods) and payment instructions (Zelle/check).
+- AC: The confirmation page has "Order LW-xxxxx placed" and a 4-step timeline. Check orders say that the photo was received. Zelle orders get a **Next step** box with the amount and the order number as memo, plus "We are holding your stock for `[5 business days]`".
+- AC: Emails: order confirmation (all methods) and payment instructions (Zelle).
+- AC: The buyer can add or replace the check photo on the order page until the check is marked deposited.
 
 **Quick order and reorder** (Home `#reorder`)
 
@@ -167,13 +166,8 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - AC: Stat cards: To confirm (amount + count), Zelle waiting, Checks in progress, Card this week.
 - AC: Tabs: To confirm / Confirmed / Card · Stripe.
 - AC: Zelle row: memo to look for, a "Zelle confirmation" reference input, **Mark as paid**.
-- AC: Check row: check number input, stage pill, **Mark received** → **Mark cleared**.
+- AC: Check row: photo of the check (opens full size), check number input, stage pill, **Mark deposited** → **Mark cleared**.
 - AC: Confirming a payment moves the order to *Paid · to pack*. Card refunds and disputes are handled in the Stripe dashboard (as noted in the design).
-
-**Mixed carton rules** ([AdminMixRules](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminMixRules))
-
-- AC: Carton size (12/24/36/48), products per carton (2/3/4/6), and the computed "each product fills N pieces".
-- AC: A cross-category switch and per-category switches. A pricing mode (sum of piece prices / fixed carton price) plus an extra discount. Per-product "fits" switches with an eligible count. A live "What buyers see" preview. Save.
 
 **Customers** ([AdminCustomers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminCustomers))
 
@@ -183,22 +177,22 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Settings** ([AdminSettings](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminSettings))
 
-- AC: Sections: Store; Order rules (minimum, free shipping threshold, ground rate, express rate, stock hold for unpaid Zelle/check, pickup switch); Payments (Stripe card, Zelle with payee details, business check with payable-to and mailing address; Net 30 shown as *Phase 2*); Tax (require certificate to approve, charge sales tax when the certificate is missing or expired); Team email alerts (new order, new application, Zelle/check marked paid); Team (invite, roles).
+- AC: Sections: Store; Order rules (minimum, free shipping threshold, ground rate, express rate, stock hold for unpaid Zelle/check, pickup switch); Payments (Stripe card, Zelle with payee details, business check with payable-to; Net 30 shown as *Phase 2*); Tax (require certificate to approve, charge sales tax when the certificate is missing or expired); Team email alerts (new order, new application, Zelle/check marked paid); Team (invite, roles).
 - AC: Values set here drive the cart, checkout, emails and the home top bar defaults.
 
-### 3.5 Super admin
+### 3.5 Store content (admin and super admin)
 
 **Products** ([SuperProducts](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperProducts))
 
 - AC: Photos (the first is the cover, reorderable, removable). Basics: name, item number (unique), brand, category, description.
 - AC: How it is sold: enable piece/pack, display box and carton, each with contents and price.
-- AC: Colors and variants (name + hex). Stock on hand, low-stock warning level. "Fits a mixed carton". "Show under New in the catalog" (30 days).
+- AC: Colors and variants (name + hex). Stock on hand and low-stock warning level, in dozens for products sold by the dozen. "Show under New in the catalog" (30 days).
 - AC: **Publish** or **Save as draft**. A live catalog-card preview and a "Recently added" list.
 - AC: Also needed (not drawn): a product list with search/filter and edit/archive, built from the same form.
 
 **Categories** ([SuperCategories](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperCategories))
 
-- AC: Name, parent category (optional), tile color (Mint, Peach, Butter, Sky, Blush, Sage), cover photo, "Show as a tile on the home page", "Products can go in a mixed carton". A live home-tiles preview.
+- AC: Name, parent category (optional), tile color (Mint, Peach, Butter, Sky, Blush, Sage), cover photo, "Show as a tile on the home page", "How its products are sold" (any unit / dozen at one price / 12 at a time). A live home-tiles preview.
 
 **Brands** ([SuperBrands](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperBrands))
 
@@ -215,7 +209,7 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Appearance — theme** *(added; not in the design)*
 
-- AC: The super admin picks one of the 8 color directions (Stone and lime, Ink and rose, Category pastels, Off-white and fuchsia, Clay and cream, Forest and mist, Cobalt and butter, Coral and charcoal), with a preview like the [Palettes](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Palettes) artboard. The choice applies to every buyer-facing page immediately (cached).
+- AC: Only the super admin picks one of the 9 color directions (Royal purple and gold, made for the logo; Stone and lime, Ink and rose, Category pastels, Off-white and fuchsia, Clay and cream, Forest and mist, Cobalt and butter, Coral and charcoal), with a preview like the [Palettes](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Palettes) artboard. The choice applies to every buyer-facing page immediately (cached).
 
 ## 4. Notifications (email)
 
@@ -231,6 +225,7 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 | Order shipped | Buyer | Carrier + tracking number |
 | Certificate expiring | Buyer + admins | 30 days before expiry (configurable) |
 | Team invitation | Invitee | Admin team or buyer team |
+| Email address of an account changed | The old address | The new address gets the verification email |
 
 ## 5. Non-functional requirements
 

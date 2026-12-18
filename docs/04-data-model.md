@@ -121,7 +121,7 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 | tile_color | enum | `mint` #CDEFE3, `peach` #FCDCC5, `butter` #F6EBB5, `sky` #D3E6F7, `blush` #F9D3DF, `sage` #E3E8D0 |
 | cover_path | string null | |
 | show_on_home | bool | Home tile |
-| mix_allowed | bool | "Products can go in a mixed carton" (also toggled from Admin → Mixed carton rules) |
+| dozen_mode | enum | `off`, `whole` (one price for 12: Lip gloss, Lip oil), `each` (12 at a time, priced each: Hair beads), see [05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads) |
 | is_active, sort | | |
 
 ### `products`
@@ -132,9 +132,8 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 | name, slug | string | slug unique |
 | item_number | string unique | "Item number" / SKU (for example `MX488`, `321`, `SH188-02`) |
 | description | text | |
-| base_unit | enum | `piece`, `pack`, `bottle`: the smallest thing stock is counted in |
+| base_unit | enum | `piece`, `pack`, `bottle`, `dozen`: the smallest thing stock is counted in. `dozen` is a box of 12 that is never split; it is refused in a category sold by the dozen, where `base_unit` names what one dozen is made of |
 | status | enum | `draft`, `active`, `archived` |
-| fits_mixed_carton | bool | |
 | ground_only | bool | Perfume (flammable). Blocks Express |
 | new_until | date null | "Show under New in the catalog" = published_at + 30 days |
 | low_stock_threshold | int | In base units ("Warn me when stock is under") |
@@ -173,7 +172,7 @@ Unique `(product_id, name)`. Available = `stock_on_hand − stock_reserved`. *Lo
 | label | string | "Pack", "Piece", "Bottle", "Display of 12", "Carton of 60 displays" |
 | base_qty | int | Base units in one selling unit (display of 12 = 12; carton of 60 displays = 720) |
 | price_cents | int | Regular wholesale price per selling unit |
-| order_step | int | Quantity increments in the cart (for example packs in 6s or 12s). Default 1 |
+| order_step | int | Quantity increments in the cart (12 for hair beads). Default 1 |
 | min_qty | int | Default 1 |
 | one_variant_per_unit | bool | `true` for cartons ("One color per carton") |
 | is_enabled, sort | | |
@@ -215,10 +214,6 @@ Status is computed: `paused_at` → Paused; `now < starts_at` → Scheduled; `en
 
 `offer_id`, `target_id` (a product, category or brand id, depending on `offers.target_type`). Unique `(offer_id, target_id)`.
 
-### Mixed carton rules
-
-These are stored in `settings` (group `mixed_carton`, §6) plus `categories.mix_allowed` and `products.fits_mixed_carton`.
-
 ## 5. Cart and orders
 
 ### `carts`
@@ -230,10 +225,9 @@ These are stored in `settings` (group `mixed_carton`, §6) plus `categories.mix_
 | Column | Type | Notes |
 |---|---|---|
 | cart_id | fk | |
-| kind | enum | `single`, `mixed` |
-| product_id | fk null | Null for `mixed` |
-| selling_unit_id | fk null | Null for `mixed` |
-| quantity | int | Selling units (single) or number of identical mixed cartons (mixed) |
+| product_id | fk | |
+| selling_unit_id | fk | |
+| quantity | int | Selling units, all colors together |
 
 ### `cart_line_items`
 
@@ -242,7 +236,7 @@ These are stored in `settings` (group `mixed_carton`, §6) plus `categories.mix_
 | cart_line_id | fk | |
 | product_id | fk | |
 | variant_id | fk | |
-| quantity | int | Single lines: selling units of this color (they add up to `cart_lines.quantity`). Mixed lines: base units of this product in **one** carton |
+| quantity | int | Selling units of this color (they add up to `cart_lines.quantity`) |
 
 ### `orders`
 
@@ -275,7 +269,7 @@ Indexes: `(status, placed_at)`, `(company_id, placed_at)`, `payment_method`.
 | Column | Type | Notes |
 |---|---|---|
 | order_id | fk | |
-| kind | enum | `single`, `mixed` |
+| kind | enum | `single`. `mixed` only on orders placed before mixed cartons were removed ([ADR-018](10-decisions-and-open-questions.md)) |
 | product_id | fk null | Kept for reorder and analytics |
 | product_name, brand_name, item_number, image_path | snapshot | |
 | unit_type, unit_label | snapshot | "Display of 12 · 1 free" |
@@ -302,9 +296,10 @@ and the audit trail.
 |---|---|---|
 | order_id | fk | |
 | method | enum | `card`, `zelle`, `check` |
-| status | enum | card: `processing`, `paid`, `failed`, `refunded`; zelle: `waiting`, `paid`; check: `mailed`, `received`, `cleared` |
+| status | enum | card: `processing`, `paid`, `failed`, `refunded`; zelle: `waiting`, `paid`; check: `waiting` (photo received), `received` (deposited), `cleared` |
 | amount_cents | int | |
 | reference | string null | Zelle confirmation or check number |
+| check_photo | string null | Path on the private disk. Required at checkout; empty on check orders placed before December 2026 |
 | stripe_payment_intent_id | string null unique | |
 | card_brand, card_last4 | string null | From the PaymentIntent's charge |
 | refunded_cents | int | default 0 |
@@ -329,18 +324,17 @@ and the audit trail.
 
 | Group | Keys (defaults are design placeholders) |
 |---|---|
-| `store` | legal_name `[Company legal name]`, site_name "Lumière Wholesale", support_email, support_phone, warehouse_location `[Warehouse district, city]`, timezone `[Warehouse time zone]`, approval_sla_text `[1 business day]` |
+| `store` | legal_name `[Company legal name]`, site_name "AMANA", support_email, support_phone, warehouse_location `[Warehouse district, city]`, timezone `[Warehouse time zone]`, approval_sla_text `[1 business day]` |
 | `order_rules` | minimum_cents `[25000]`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
-| `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to, check_mail_to |
+| `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to |
 | `tax` | require_certificate_to_approve `true`, charge_tax_without_certificate `true` |
 | `alerts` | new_order `true`, new_application `true`, offline_payment_paid `false` |
-| `mixed_carton` | size `24`, max_products `4`, cross_category `true`, pricing_mode `sum`, fixed_price_cents `[4800]`, extra_discount_bp `0` |
 | `appearance` | palette `category_pastels` |
 | `calendar` | holidays `[dates]` |
 
 ### `tax_rates`
 
-`state` (char 2, unique), `rate_bp`, `updated_by`. Used only when an order is **not** tax-exempt (see [05 §6](05-business-rules.md#6-tax)).
+`state` (char 2, unique), `rate_bp`, `updated_by`. A missing row blocks the order, a rate of 0 does not. Used only when an order is **not** tax-exempt (see [05 §6](05-business-rules.md#6-tax)).
 
 ### `best_seller_rankings`
 

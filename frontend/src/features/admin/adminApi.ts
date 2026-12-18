@@ -1,0 +1,68 @@
+import type { Done } from '@/features/api';
+import type { ScreenArg } from '@/features/screens/screensSlice';
+import { apiPath } from '@/features/screens/screenThunks';
+import { get, send } from '@/lib/http';
+
+type Body = Record<string, unknown>;
+type Screen = Record<string, unknown>;
+
+/** Back office. Each screen's data is GET /api + the screen path (with its filters). */
+export const adminApi = {
+    getScreen: (arg: ScreenArg) => get<Screen>(apiPath(arg)),
+    getOverview: () => get<Screen>('/api/admin/overview'),
+    getProductForm: (arg: ScreenArg) =>
+        get<Screen>(
+            arg.params.product ? `/api/admin/products/${arg.params.product}/edit` : '/api/admin/products/create',
+        ),
+
+    // Orders and payments
+    /** expected_status is the status on the screen: if the order moved on in the meantime, nothing changes. */
+    transitionOrder: ({ number, ...body }: Body & { number: string; expected_status: string }) =>
+        send<Done>('post', `/api/admin/orders/${number}/transition`, body),
+    cancelOrder: ({ number, ...body }: Body & { number: string }) =>
+        send<Done>('post', `/api/admin/orders/${number}/cancel`, body),
+    extendHold: (number: string) => send<Done>('post', `/api/admin/orders/${number}/extend-hold`),
+    advancePayment: ({ id, ...body }: Body & { id: number; expected_status: string }) =>
+        send<Done>('post', `/api/admin/payments/${id}/advance`, body),
+
+    // Applications and customers
+    decideApplication: ({
+        id,
+        decision,
+        ...body
+    }: Body & { id: number; decision: 'approve' | 'request-document' | 'decline' }) =>
+        send<Done>('post', `/api/admin/applications/${id}/${decision}`, body),
+    updateCustomer: ({ id, ...body }: Body & { id: number }) => send<Done>('patch', `/api/admin/customers/${id}`, body),
+    holdCustomer: ({ id, ...body }: Body & { id: number }) =>
+        send<Done>('post', `/api/admin/customers/${id}/hold`, body),
+    reactivateCustomer: (id: number) => send<Done>('post', `/api/admin/customers/${id}/reactivate`),
+
+    /** A certificate an approved store sent later (renewal). */
+    reviewCertificate: ({ id, decision, ...body }: Body & { id: number; decision: 'accept' | 'reject' }) =>
+        send<Done>('post', `/api/admin/certificates/${id}/${decision}`, body),
+
+    // Rules and settings
+    saveSettings: (body: Body) => send<Done>('put', '/api/admin/settings', body, { quiet: true }),
+    inviteStaff: (body: Body) => send<Done>('post', '/api/admin/team/invitations', body, { quiet: true }),
+    cancelStaffInvitation: (id: number) => send<Done>('delete', `/api/admin/team/invitations/${id}`),
+    updateStaff: ({ id, ...body }: Body & { id: number }) => send<Done>('patch', `/api/admin/team/${id}`, body),
+
+    // Store content
+    createProduct: (body: Body) => send<Done>('post', '/api/admin/products', body, { quiet: true }),
+    updateProduct: ({ id, ...body }: Body & { id: number }) =>
+        send<Done>('put', `/api/admin/products/${id}`, body, { quiet: true }),
+    archiveProduct: (id: number) => send<Done>('delete', `/api/admin/products/${id}`),
+    saveCategory: ({ id, ...body }: Body & { id?: number | null }) =>
+        send<Done>(id ? 'put' : 'post', id ? `/api/admin/categories/${id}` : '/api/admin/categories', body, {
+            quiet: true,
+        }),
+    deleteCategory: (id: number) => send<Done>('delete', `/api/admin/categories/${id}`),
+    saveBrand: ({ id, ...body }: Body & { id?: number | null }) =>
+        send<Done>(id ? 'put' : 'post', id ? `/api/admin/brands/${id}` : '/api/admin/brands', body, { quiet: true }),
+    deleteBrand: (id: number) => send<Done>('delete', `/api/admin/brands/${id}`),
+    saveOffer: ({ id, ...body }: Body & { id?: number | null }) =>
+        send<Done>(id ? 'put' : 'post', id ? `/api/admin/offers/${id}` : '/api/admin/offers', body, { quiet: true }),
+    toggleOffer: (id: number) => send<Done>('post', `/api/admin/offers/${id}/toggle`),
+    publishTopBar: (body: Body) => send<Done>('post', '/api/admin/top-bar', body, { quiet: true }),
+    saveAppearance: (body: { palette: string }) => send<Done>('put', '/api/admin/appearance', body),
+};

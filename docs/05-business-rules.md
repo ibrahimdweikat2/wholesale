@@ -11,7 +11,7 @@ This file is the single reference for how money, quantities and statuses behave.
 | Buyer, company `pending` or `info_requested` | No | No. Sees the application status |
 | Buyer, company `approved`, email verified | Yes | Yes |
 | Buyer, company `on_hold` | Yes | **No.** Banner explains why and how to fix it (for example upload a new certificate) |
-| Buyer, company `declined` | No | No. Can reapply |
+| Buyer, company `declined` | No | No. The owner can apply again from the account page (§8.3) |
 | Admin / Super admin | Yes | No (staff do not place orders in v1) |
 
 ## 2. Selling units and quantities
@@ -20,13 +20,17 @@ This file is the single reference for how money, quantities and statuses behave.
   `price_cents`, `base_qty`, `order_step` and `min_qty`.
 - Stock is counted in **base units** (`products.base_unit`). Ordering `q` selling units needs `q × base_qty` base units.
 - **Colors:** for products with color variants, the buyer sets a quantity per color ("Order by color").
-  - On `single` units, colors mix freely ("Mix any colors").
+  - On `single` units, colors mix freely ("Mix any colors"); for lip products and hair beads, quantities go by the dozen (§4).
   - On `carton` units, each carton holds one color (`one_variant_per_unit`, "One color per carton"). The quantity per color is a
     number of cartons.
-- Quantities must be ≥ `min_qty` and a multiple of `order_step`. The cart steppers move by `order_step`. In the design, jelly
-  beads #238 step by 12 and the 9 mm pack #321 by 6.
+- The quantity **of each color** must be a multiple of `order_step`, and the line total ≥ `min_qty`. The steppers move by
+  `order_step`.
 - A line cannot exceed available stock (`stock_on_hand − stock_reserved`) for any variant. The UI caps the stepper and
-  shows "Low stock" when the variant is under its threshold.
+  shows "Low stock" when the variant is under its threshold. Taking **less** is always allowed, also when the stock has dropped below
+  what would be left in the cart.
+- An enabled unit needs a **price above $0** to be published. A draft may miss it.
+- **Checkout checks every line again:** the product is active, the unit is on and priced, each color is on, steps and stock fit. A line that
+  no longer fits sends the buyer back to the cart with the reason.
 
 ## 3. Offers
 
@@ -34,11 +38,11 @@ This file is the single reference for how money, quantities and statuses behave.
 
 An offer applies to a cart line when **all** of these hold:
 
-1. Its status is **Active** (not paused, `starts_at ≤ now`, and `ends_at` is null or in the future).
+1. Its status is **Active** (not paused, `starts_at ≤ now`, and `ends_at` is null or in the future). The dates of the form are days
+   **at the store**: an offer runs from 00:00 on the first day to 23:59:59 on the last, in the warehouse time zone (stored in UTC).
 2. Its target matches the line's product: the product id is listed (`products`), or its category is (`category`), or its brand is (`brand`).
 3. `unit_scope` is `any` or equals the line's unit type.
 4. The line quantity ≥ `min_qty` (when set).
-5. The line is a `single` line. **Mixed cartons never take offers**; they have their own price (§4).
 
 ### 3.2 Offers do not combine
 
@@ -62,40 +66,30 @@ before** multiplying.
 - **Buy-X-get-1 hints** in the cart: if `q mod (X+1) = X`, show "add 1 more and it is free". Otherwise show
   "every (X+1)th {unit} is free", prefixed by "N {unit}s free ·" when N > 0.
 
-## 4. Mixed cartons
+## 4. Sold by the dozen: lip gloss, lip oil and hair beads
 
-### 4.1 Rules (Admin → Mixed carton rules)
+These products are sold **by the dozen only**, with no displays or cartons. Only perfume is sold another way (by the bottle or the
+carton). There are two ways, set per **category** (`categories.dozen_mode`, Super admin → Categories → "How its products are
+sold"):
 
-| Setting | Options | Default |
-|---|---|---|
-| Carton size `S` | 12, 24, 36, 48 pieces | 24 |
-| Products per carton `M` | up to 2, 3, 4, 6 | 4 |
-| Block size `per` | `S / M` (always a whole number for these options) | 6 |
-| Mix across categories | on/off | on |
-| Allowed categories | per category (`mix_allowed`) | Lip gloss, Lip oil, Hair beads on; Perfume off |
-| Product fits | per product (`fits_mixed_carton`) | — |
-| Pricing mode | `sum` (sum of piece prices) / `fixed` (fixed carton price) | `sum` |
-| Extra discount | bp | 0% |
+| Mode | Categories | Price | + adds | Selling unit |
+|---|---|---|---|---|
+| `whole` "Dozen, one price for 12" | Lip gloss, Lip oil | for the whole dozen ($24.00 / dozen) | 1 dozen | `single`, `base_qty` 12, `order_step` 1 |
+| `each` "12 at a time, priced each" | Hair beads | per pack ($1.00 / pack) | 12 packs of a color | `single`, `base_qty` 1, `order_step` 12 |
+| `off` "Any unit" | Perfume | per selling unit | 1 unit | as set on the product |
 
-### 4.2 Building a carton
-
-- Eligible products: `active`, `fits_mixed_carton`, category `mix_allowed`, and not `ground_only`.
-- The buyer adds products in **blocks of `per` base units**. One product may fill several blocks.
-- At most **M distinct products** per carton. If cross-category mixing is off, every product must share the category of the
-  first one added.
-- The carton can be added to the cart **only when it holds exactly S pieces** ("Carton not full" → "Add mixed carton").
-- Colors: each block takes one variant of its product (defaulting to the in-stock variant with the most stock; the buyer can
-  change it). See open question Q-11 in [10](10-decisions-and-open-questions.md).
-- Identical cartons merge into one cart line with `quantity = n`.
-
-### 4.3 Price
-
-- **`sum` mode** ("You pay the carton price on every piece"):
-  `price = Σ_blocks per × piecePrice(product)`, where `piecePrice` = the product's **carton** unit price ÷ its `base_qty`.
-  If the product has no carton unit, its display unit is used, then its single unit.
-- **`fixed` mode:** `price = fixed_price_cents`.
-- Then `price = round(price × (1 − extra_discount_bp/10000))`.
-- Mixed cartons count toward the minimum order and the free-shipping threshold.
+- `App\Services\DozenRule` gives every product of the category, now or added later, that one selling unit and turns its display
+  and carton units off.
+- **Stock is counted in dozens** for every product sold by the dozen: the product list, the product form (stock, reserved, low-stock
+  warning) and "only N dozen in stock" messages. Each color counts its full dozens; loose packs show next to it ("1 dozen + 6
+  packs"). A color with fewer than 12 left is out of stock. The database keeps pieces and packs (`stock_on_hand`), so older
+  orders and their reservations stay right.
+- Offers apply to the unit: 15% off $24.00 is $20.40 a dozen. **"Buy X, get 1 free" counts dozens** in both modes.
+- Hair beads: 6 Pink + 6 Black is refused, even though it adds up to 12 packs. A color with 18 left can be ordered once.
+- Changing the mode converts prices ($2.00 each ↔ $24.00 a dozen) and open carts (72 pieces ↔ 6 dozen, odd quantities round up).
+  It needs a single price on every product of the category. Choosing "Any unit" leaves the products as they are.
+- Reordering an older order adds the same number of pieces in today's unit.
+- Quick order: `MX488, 2 dozen`, `MX488, 24 pieces` and `MX488, 2` all mean two dozen; `238, 4 dozen` is 48 packs.
 
 ## 5. Cart totals, minimum order and shipping
 
@@ -125,7 +119,8 @@ total            = subtotal + shipping + tax
   expired. The cart shows "Exempt with your resale certificate" and tax $0.00.
 - If there is no current certificate:
   - if `tax.charge_tax_without_certificate` is on, then `tax = round(subtotal × rate(state))`, where `state` is the ship-to state
-    (for pickup, the warehouse state) and the rate comes from `tax_rates`;
+    (for pickup, the warehouse state) and the rate comes from `tax_rates` (Admin → Settings → Tax). **A state without a rate blocks the
+    order** and tells the buyer why; a state where no tax is due needs the rate 0;
   - if it is off, tax is 0. This is a business risk, so the setting defaults to on.
 - In v1 only merchandise is taxed (shipping taxability varies by state; see Q-13 in [10](10-decisions-and-open-questions.md)). Automated tax (for example Stripe Tax) is
   Phase 2.
@@ -136,16 +131,21 @@ total            = subtotal + shipping + tax
 | Event | Stock effect |
 |---|---|
 | Order placed (any method) | Reserve base units per variant (`stock_reserved += q`), with a `stock_reservations` row per variant |
-| Card PaymentIntent not confirmed after 60 min | Cancel the order, release the reservations |
+| Card order still unpaid in Stripe after 60 min | Cancel the PaymentIntent and the order, release the reservations. If the card was charged, the order becomes `paid` instead |
 | Zelle/check order placed | `hold_expires_at` = end of the business day `hold_business_days` (`5`) business days after placement, in the warehouse time zone |
-| 1 business day before the hold ends | Email the buyer ("Your stock is held until …") and the admins |
+| Check marked deposited | The hold lasts at least 5 more business days, so the stock is still there when the check clears. If the hold had expired, the stock is reserved again first |
+| 1 business day before the hold ends | Once per hold (an extended hold gets a new warning): email the buyer ("Your stock is held until …") and the admins |
 | Hold expires unpaid | Release the reservations, set `hold_expired_at`, flag the order **Hold expired** in Admin → Orders. The order stays `awaiting_payment`; the admin can cancel it, or extend the hold (which re-reserves if stock allows) |
-| Payment confirmed after the hold expired | Re-reserve before moving to `paid`. If stock is short, the admin is warned and must adjust the order or refund |
+| Payment confirmed after the hold expired | Re-reserve before moving to `paid`. If stock is short, nothing changes (the payment stays "to confirm"), the admin is warned and must adjust the order or refund |
 | Order shipped (or picked up) | `stock_on_hand −= q`, `stock_reserved −= q`, reservations consumed, `stock_movements` reason `ship` |
 | Order cancelled | Release any active reservations |
-| Admin stock edit | `stock_movements` reason `adjust` / `receive`, with the user and a note |
+| Admin stock edit | The **difference** typed in the form is applied to today's stock, so units that shipped while the form was open stay shipped. `stock_movements` reason `adjust` / `receive`, with the user and a note |
 
 ## 8. State machines
+
+Every step locks the order row, reads it again and then changes the payment, the order and the stock in one transaction. The back office
+sends the status it shows (`expected_status`); if the order or payment has moved on, for example after a double click or because a
+colleague was faster, nothing changes and the admin is told.
 
 ### 8.1 Order
 
@@ -184,6 +184,7 @@ stateDiagram-v2
         [*] --> processing
         processing --> paid: payment_intent.succeeded
         processing --> failed: payment_intent.payment_failed
+        failed --> paid: the buyer tries another card
         paid --> refunded: charge.refunded
     }
     state Zelle {
@@ -191,13 +192,15 @@ stateDiagram-v2
         waiting --> zelle_paid: Mark as paid (confirmation ref)
     }
     state BusinessCheck {
-        [*] --> mailed
-        mailed --> received: Mark received (check number)
+        [*] --> photo_received: order placed with a photo (stored as waiting)
+        photo_received --> received: Mark deposited (check number, read from the photo)
         received --> cleared: Mark cleared
     }
 ```
 
-- Zelle *paid* and check *cleared* move the order to `paid`. Checks show "In the mail" / "Deposited" stage pills.
+- Zelle *paid* and check *cleared* move the order to `paid`. Checks show "Photo received" / "Deposited" stage pills.
+- A check is paid with a **photo** (JPG, PNG or WebP, up to 10 MB), required at checkout. Nothing is mailed. The buyer can replace the
+  photo until the check is marked deposited. Check orders placed before this rule can add one from the order page.
 - Admins match Zelle payments by the **memo = order number**.
 
 ### 8.3 Account application and company
@@ -216,9 +219,20 @@ stateDiagram-v2
     declined --> pending: reapply (new application)
 ```
 
-- **Approve** needs a current certificate when `tax.require_certificate_to_approve` is on. Effects: welcome email, prices
+- **Approve** needs a current certificate when `tax.require_certificate_to_approve` is on: not rejected, and not expired by its own date or
+  the date the admin enters. Effects: welcome email, prices
   visible, `approved_at`.
 - **Ask for a document** emails the contact (with the admin's note). **Decline** emails the reason and how to reapply.
+- **Reapply:** the owner of a declined store signs in and opens *Apply again*. The form is filled in with the last details; a new certificate is
+  required, and the account, password and EIN stay. It creates a new application for the same company.
+- **Renewed certificate:** an approved or on-hold store uploads one under Business documents. Staff are emailed and see it under Customers →
+  *Certificate to review*, where they accept it (with its expiry date) or reject it with a reason. The store is emailed either way. Until it is
+  accepted, the certificate on file counts. Accepting it does not lift a hold.
+- **Team:** the owner can invite people once the store is approved and their own email is verified, at most 20 an hour. A pending invitation can be
+  cancelled, which ends its link. A removed member can be invited again and keeps the same account, if its email address was verified; otherwise a new
+  account is made.
+- **Email address:** changing it needs the password. The old address gets a notice, and the new one has to be verified before the next order.
+- **Certificates:** a store can have at most 5 waiting for review.
 - **On hold:** the store can sign in and see prices but cannot order. It is used when a certificate expires (manual in v1; the
   job only marks *Certificate expiring*) or for payment issues.
 
@@ -231,22 +245,23 @@ stateDiagram-v2
 - **New in the catalog:** products with `new_until ≥ today` (publish date + 30 days when "Show under New" is on).
 - **Reorder:** copy a past order's lines (with color splits) into the cart at **today's prices and offers**. Skip archived
   products and cap at available stock, listing what changed in a flash message.
-- **Quick order parser:** one line per item, `SKU[,| ] qty [unit]`. Units (case-insensitive, singular or plural): `piece`, `pc`,
-  `pack`, `bottle` → single; `display`, `box` → display; `carton`, `case` → carton. A missing unit means the product's
+- **Quick order parser:** one line per item, `SKU[,| ] qty [unit]`. Item numbers may hold any character (`AB/12.5`); only a header line
+  ("SKU, quantity") is skipped, and every other line is reported. Units (case-insensitive, singular or plural): `piece`, `pc`,
+  `pack`, `bottle` → single; `dozen`, `dz` → 12 singles; `display`, `box` → display; `carton`, `case` → carton. A missing unit means the product's
   single unit. Errors per line: unknown SKU, unit not sold, quantity not a multiple of the step, not enough stock. CSV takes the
   same three columns (`sku,quantity,unit`). Products with colors get an even split across in-stock colors, and the buyer can
-  edit the split in the cart.
+  edit the split in the cart. The split goes in full steps (a dozen of each bead color) and skips colors without enough stock.
 
 ## 10. Worked examples (use as test fixtures)
 
-### 10.1 The design's cart and order LW-10482 (ground shipping)
+### 10.1 The example cart and order LW-10482 (ground shipping)
 
 | Line | Unit | Qty | Regular | Offer | Total | Saving |
 |---|---|---|---|---|---|---|
-| MX488 Bow and pearl keychain lip gloss | Display of 12 @ $24.00 | 6 | $144.00 | Buy 5 get 1 → (6 − 1) × 24 | **$120.00** | $24.00 |
+| MX488 Bow and pearl keychain lip gloss | Dozen @ $24.00 | 6 | $144.00 | Buy 5 dozen get 1 → 5 × $24.00 | **$120.00** | $24.00 |
 | #321 Hair beads 9 mm value pack (Pink 24 · Black 24 · Lime 12) | Pack @ $1.00 | 60 | $60.00 | 20% → $0.80 | **$48.00** | $12.00 |
 | #238 Jelly hair beads (assorted) | Pack @ $0.60 | 48 | $28.80 | 20% → $0.48 | **$23.04** | $5.76 |
-| Mixed carton · lip gloss (MX488 6 · MX4102 6 · MX471 6 · SH188-02 6) | Mixed carton @ $48.00 | 2 | $96.00 | none | **$96.00** | $0.00 |
+| MX471 Flower strap moisturizing lip gloss | Dozen @ $24.00 | 4 | $96.00 | none | **$96.00** | $0.00 |
 
 - `regular_subtotal` = $328.80, `discount` = **$41.76**, `subtotal` = **$287.04**
 - Minimum `[$250]` met. Free shipping not reached (`$287.04 < [$500]`, "Add $212.96 more for free shipping").
@@ -260,11 +275,14 @@ stateDiagram-v2
 | #313 Hair beads 18 mm | $1.40 / pack | 20% | $1.12 |
 | #256 Wood hair beads 18 mm | $0.83 / pack | 20% | $0.66 (0.664 rounds to 0.66) |
 | #486 Hair beads 12 mm | $1.00 / pack | 20% | $0.80 |
-| emilie Bunny keychain lip oil | `[$24.00]` / display | 15% | `[$20.40]` |
-| MX488 / MX4102 display | `[$24.00]` | Buy 5 get 1 | `[$20.00]` effective ("6 for the price of 5") |
-| MX488 full carton (60 displays, 720 pcs) | `[$1,440.00]` | Carton price | `[$1,296.00]` |
+| emilie Bunny keychain lip oil | `[$24.00]` / dozen | 15% | `[$20.40]` |
+| MX488 / MX4102 | `[$24.00]` / dozen | Buy 5 dozen get 1 | `[$20.00]` effective ("6 dozen for the price of 5") |
+| Afnan 9pm carton (24 bottles) | `[$540.00]` | Carton price | `[$486.00]` |
 
 ### 10.3 Buy-5-get-1 hints
+
+For a unit sold one by one, here a $24 display. Products sold by the dozen use the same table with dozens: "1 dozen free ·
+every 6th dozen is free".
 
 | q | Free | Line total @ $24 | Hint |
 |---|---|---|---|
@@ -282,7 +300,11 @@ A cart at $180.00 shows "Minimum order [$250]", progress 72%, "Add $70.00 more t
 Unpaid Zelle/check orders LW-10482 $312.04 + LW-10479 $571.20 + LW-10474 $301.48 + LW-10466 $1,440.00 =
 **$2,624.72** across 4 payments (2 Zelle, 2 check).
 
-### 10.6 Mixed carton defaults
+### 10.6 Dozens
 
-S = 24, M = 4, so per = 6. Adding MX488 twice and MX4102 twice = 4 blocks = 24 pieces, 2 distinct products → valid.
-Adding a 5th distinct product → blocked ("up to 4 products"). 18 of 24 → "Add 6 more pieces to fill it".
+| Order | Result |
+|---|---|
+| MX488 6 dozen | accepted: $120.00, 1 dozen free, 72 pieces of stock |
+| #321 Pink 12 · Black 24 | accepted, 36 packs |
+| #321 Pink 6 · Black 6 | refused: "… (Pink) is sold by the dozen: 12, 24, 36 packs and so on." |
+| #321 Orange 24 with 18 in stock | refused: "only 1 dozen in stock"; the stepper stops at 12 |

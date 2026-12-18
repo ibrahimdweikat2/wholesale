@@ -1,0 +1,3 @@
+# Your server's address and key path, and the files built for an upload.
+/config.env
+/.build

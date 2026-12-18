@@ -1,12 +1,12 @@
 # 02 — Screen Inventory
 
-This file maps every artboard in the [design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG) to a route, an
-Inertia page component, its access rule, the props it needs, and its interactions. Mobile artboards do **not** become separate pages.
+This file maps every artboard in the [design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG) to a route, a
+React page component, its access rule, the data (props) it needs, and its interactions. Mobile artboards do **not** become separate pages.
 They are the responsive layout of the same route (see §6).
 
 Conventions:
 
-- Page components live in `resources/js/pages/…` (Inertia page resolution in the React starter kit).
+- Page components live in `frontend/src/pages/…`; `frontend/src/router.tsx` maps each route to its page and to the thunk that loads its data from `GET /api/<same path>`.
 - "Access" refers to the guards and policies in [06-routes-and-endpoints.md](06-routes-and-endpoints.md).
 - `price?` means the prop is **left out** of the response unless the viewer is an approved buyer or staff.
 
@@ -20,13 +20,12 @@ Conventions:
 
 **Home props:** `topBar` (shared), `theme` (shared), `ways[]` (static copy), `categories[]` (home tiles: name,
 cover, tile color, summary), `bestSellers{top, rest[]}` (rank, product card, `reorderCount`), `newProducts[]`
-(product card with `units[]` and `price?`), `mixedCarton{rules, categories[], eligibleProducts[]}`,
+(product card with `units[]` and `price?`),
 `recentOrders[]` (signed-in buyer only), `brandStrip[]`.
 
 **Interactions:**
 - Toggle the unit on a card (piece ↔ display/carton). This is client-side; the prices for both units come in the props.
 - Add to the cart with a stepper (`POST /cart/lines`).
-- The mixed carton builder: pick a category, add products in blocks, "Empty the carton", "Add mixed carton" (`POST /cart/mixed-cartons`).
 - Quick order: textarea or CSV (`POST /cart/quick-order`).
 - Reorder (`POST /account/orders/{order}/reorder`).
 - Sign in.
@@ -40,9 +39,9 @@ cover, tile color, summary), `bestSellers{top, rest[]}` (rank, product card, `re
 | [Sales](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Sales) | `GET /sales` | `storefront/sales` | public | `headlineOffers[]`, `kinds[]` with counts, `items[]` (offer card: badge, endsAt, `price?{now, was}`, unit) | Filter by offer kind (query `?kind=`), add/stepper |
 | [Catalog](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Catalog) | `GET /catalog/{category?}` | `storefront/catalog` | public | `categories[]` with counts, `filters{brands[], soldAs[], beadSizes[], colors[]}`, `products` (paginated), `sort`, `query` | Tabs, sort, filters, search (`?q=`), infinite scroll or pagination, add/stepper |
 | [Product](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Product) | `GET /products/{product:slug}` | `storefront/product` | public | `product{gallery[], brand, itemNumber, description, attributes, badges[]}`, `units[]` (`price?`, `wasPrice?`, step, min), `variants[]` (name, hex, stockState), `activeOffer?`, `infoChips[]`, `tabs{details[], packaging[], shipping[]}`, `related[]` | Gallery, unit radio, per-color steppers, live total, "Add to order" (`POST /cart/lines` with a variant breakdown) |
-| [ProductPerfume](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductPerfume) | same route | `storefront/product` (perfume layout variant) | public | as above + `scentNotes[]`, `isGroundOnly`, `fitsMixedCarton=false` | Gallery prev/next + counter, single-quantity stepper (no colors) |
+| [ProductPerfume](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductPerfume) | same route | `storefront/product` (perfume layout variant) | public | as above + `scentNotes[]`, `isGroundOnly` | Gallery prev/next + counter, single-quantity stepper (no colors) |
 | [ProductKayali](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductKayali) | same route | `storefront/product` | public | as perfume (descriptive notes: "Juicy and bright", …) | as perfume |
-| [Cart](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Cart) | `GET /cart` | `cart/show` | approved buyer | `lines[]` (single or mixed, each with unit, step, `each`, `was`, `deal`, `hint`, `total`), `summary{subtotal, savings, shipping, tax, total, minimum, freeShippingAt, progress}` | Step quantity (`PATCH /cart/lines/{line}`), remove (`DELETE`), "Build another mixed carton" |
+| [Cart](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Cart) | `GET /cart` | `cart/show` | approved buyer | `lines[]` (each with unit, step, `each`, `was`, `deal`, `hint`, `total`), `summary{subtotal, savings, shipping, tax, total, minimum, freeShippingAt, progress}` | Step quantity (`PATCH /cart/lines/{line}`), remove (`DELETE`) |
 | [Checkout](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Checkout) | `GET /checkout`, `POST /checkout` | `checkout/show` | approved buyer, cart ≥ minimum | `addresses[]`, `deliveryOptions[]`, `paymentMethods[]` (enabled only, with Zelle/check payee text), `review{lines[], summary}`, `stripe{publishableKey}` | Pick address/delivery/payment; card flow: `POST /checkout/payment-intent` → Stripe Payment Element confirm → place order; Zelle/check: place order |
 | Checkout — confirmation | `GET /orders/{order}/placed` | `checkout/confirmation` | owner of order | `order{number, total, method, holdUntil?}`, `timeline[]`, `payInstructions?` | Links to My orders and the catalog |
 | [Account](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Account) | `GET /account/orders` | `account/orders/index` | buyer (any status) | `statusCards{account, awaitingPayment, onTheWay, certificate}`, `filters[]` with counts, `orders` (paginated) | Filter (`?status=`), "How to pay" (opens the order), Reorder |
@@ -71,14 +70,13 @@ Every admin page shares `layouts/admin-layout` (dark sidebar, nav counters from 
 | [AdminOrders](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminOrders) | `GET /admin/orders`, `GET /admin/orders/{order}` | `admin/orders/index` (detail panel via partial reload `only: ['selected']`) | admin, packing-only | `filters[]` with counts, `orders` (paginated), `selected{…lines, address, steps, nextAction}` | Search, filter, select a row, next step (`POST /admin/orders/{order}/transition`), tracking input, packing slip PDF (`GET /admin/orders/{order}/packing-slip`) |
 | [AdminApplications](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminApplications) | `GET /admin/applications` | `admin/applications/index` | admin | `tabs[]` with counts, `applications[]`, `selected{contact, ein, address, website, certificate{url (signed, 5 min), expiresAt}, checklist}` | Approve / Ask for a document / Decline (`POST /admin/applications/{application}/{approve\|request-document\|decline}`) |
 | [AdminPayments](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminPayments) | `GET /admin/payments` | `admin/payments/index` | admin | `stats{toConfirmAmount, toConfirmCount, zelleWaiting, checksInProgress, cardThisWeek}`, `tabs[]`, `open[]`, `confirmed[]`, `card[]` | Enter reference, mark paid / mark received / mark cleared (`POST /admin/payments/{payment}/advance`) |
-| [AdminMixRules](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminMixRules) | `GET/PUT /admin/mixed-cartons` | `admin/mixed-cartons` | admin | `rules{size, maxProducts, crossCategory, pricingMode, fixedPrice, extraDiscount}`, `categories[]` (allowed), `products[]` (fits) | Pills, switches, live preview, save |
 | [AdminCustomers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminCustomers) | `GET /admin/customers`, `GET /admin/customers/{company}` | `admin/customers/index` | admin | `filters[]`, `customers` (paginated, with orders count, spent, last order), `selected{…, note, certificate}` | Search, filter, hold/reactivate (`POST /admin/customers/{company}/hold\|reactivate`), save private note |
-| [AdminSettings](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminSettings) | `GET/PUT /admin/settings` | `admin/settings` | admin (team section: super admin) | `settings{store, orderRules, payments, tax, alerts}`, `team[]` | Anchored sections, switches, save; invite a team member (`POST /admin/team/invitations`) |
+| [AdminSettings](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminSettings) | `GET/PUT /admin/settings` | `admin/settings` | admin (super admin role: super admin only) | `settings{store, orderRules, payments, tax, alerts}`, `team[]` | Anchored sections, switches, save; invite a team member (`POST /admin/team/invitations`) |
 
 ## 4. Super admin (canvas page "Super admin")
 
 The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin layout** shows two nav groups:
-*Operations* (admin pages) and *Store content* (the pages below, visible to super admins only).
+*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Appearance* is for super admins only; packing-only staff see only Orders.
 
 | Artboard | Route | Page component | Props | Key interactions |
 |---|---|---|---|---|
@@ -88,11 +86,11 @@ The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin lay
 | [SuperBrands](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperBrands) | `GET/POST /admin/brands`, `PUT/DELETE /admin/brands/{brand}` | `admin/brands` | `brands[]` (with product counts) | Logo upload, fields, strip switch, live strip preview |
 | [SuperOffers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperOffers) | `GET/POST /admin/offers`, `PUT /admin/offers/{offer}`, `POST /admin/offers/{offer}/toggle` | `admin/offers` | `offers[]` (with computed status), `targets{products[], categories[], brands[]}` | Type pills, target pickers, unit scope, dates, switches, live sales-card preview, pause/resume |
 | [SuperAnnouncement](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperAnnouncement) | `GET /admin/top-bar`, `POST /admin/top-bar` | `admin/top-bar` | `current`, `history[]`, `colors[]` | Text length hints, link, color, show switches, "Use again", desktop and phone previews, publish |
-| **Appearance** *(added)* | `GET/PUT /admin/appearance` | `admin/appearance` | `palettes[]` (8 token sets), `current` | Pick a palette; the preview grid looks like the *Palettes* artboard; save, which busts the theme cache |
+| **Appearance** *(added)* | `GET/PUT /admin/appearance` | `admin/appearance` | `palettes[]` (9 token sets), `current` | Pick a palette; the preview grid looks like the *Palettes* artboard; save, which busts the theme cache |
 
 ## 5. Shared UI (every buyer page)
 
-From `HandleInertiaRequests::share()`:
+From `GET /api/session` (`App\Support\SessionPayload`, kept in the `session` Redux slice):
 
 - `auth.user` (name, role, company {name, status})
 - `can` (abilities: `seePrices`, `order`, `admin`, `superAdmin`)
@@ -127,6 +125,6 @@ scroll horizontally inside their card, as the admin artboards' `min-width` table
 All 33 artboards in `canvas.json` are mapped above:
 Main, Palettes, HomeMobile, Apply, SignIn, Sales, Catalog, Product, ProductPerfume, ProductKayali, Cart, Checkout,
 Account, CatalogMobile, ProductMobile, ProductPerfumeMobile, ProductKayaliMobile, SalesMobile, CartMobile,
-CheckoutMobile, AccountMobile, Admin, AdminOrders, AdminApplications, AdminPayments, AdminMixRules, AdminCustomers,
+CheckoutMobile, AccountMobile, Admin, AdminOrders, AdminApplications, AdminPayments, AdminCustomers,
 AdminSettings, SuperProducts, SuperCategories, SuperBrands, SuperOffers, SuperAnnouncement.
 Added: Appearance, Products list, the account sub-pages, order detail and the checkout confirmation route.

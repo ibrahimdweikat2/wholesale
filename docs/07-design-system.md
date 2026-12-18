@@ -1,19 +1,19 @@
 # 07 — Design System
 
 Every value here is taken from the [design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG). The buyer storefront is
-**themeable** (8 palettes); the admin back office uses one fixed neutral skin.
+**themeable** (9 palettes); the admin back office uses one fixed neutral skin.
 
 ## 1. Typography
 
 | Role | Font | Weight | Usage |
 |---|---|---|---|
-| Display | **Instrument Serif** (Google Fonts), regular + *italic* | 400 | Logo wordmark "lumière", H1/H2, big numbers (#1 ranks), quotes |
+| Display | **Instrument Serif** (Google Fonts), regular + *italic* | 400 | H1/H2, big numbers (#1 ranks), quotes |
 | Text / UI | **Instrument Sans** (Google Fonts) | 400, 500, 600 | Everything else |
 
 | Token | Size / line-height / tracking | Example |
 |---|---|---|
 | `display-xl` | 76 px / 0.98 / −2 px | Home hero H1 |
-| `display-lg` | 60–64 px / 1 / −1.5 px | Apply H1, "Build a mixed carton", Sales hero |
+| `display-lg` | 60–64 px / 1 / −1.5 px | Apply H1, Sales hero |
 | `display-md` | 52–56 px / 1 / −1 px | Section H2, Catalog/Cart/Checkout H1 |
 | `display-sm` | 40–48 px / 1.05 | Product H1, "Stock it with", admin H1 (46) |
 | `title` | 20–24 px, 600 | Card and panel titles |
@@ -23,6 +23,19 @@ Every value here is taken from the [design canvas](https://claude.ai/artifact/J4
 | `eyebrow` | 11–13 px, 600, uppercase, letter-spacing 1–1.5 px | "FOR APPROVED RETAILERS ONLY", "WHOLESALE", table headers |
 
 On phones the display sizes scale to about 0.6× (see the mobile artboards). Body text never goes below 14 px; labels never below 11 px.
+
+### 1.1 Logo
+
+The AMANA logo is the A&W monogram in an open gold ring, the name and "TRADING & WHOLESALE", in purple and gold. It is the owner's
+artwork cut out of its black background, so it sits on any surface. `Logo` in `frontend/src/components/lw/logo.tsx` shows it, from
+the files in `frontend/src/assets` (480 and 960 px wide). Its colors are the same in every theme.
+
+| Version | Where | Colors |
+|---|---|---|
+| `Logo` | Store header, checkout, sign in, apply, previews in the back office | As in the artwork |
+| `Logo onDark` | Store footer, back office sidebar (with the role label under it), black panel of the sign-in screen | Brighter purple and a gold tagline: the artwork's purple cannot be read on dark surfaces |
+| `logo-print.jpg` (`backend/resources/images`) | Packing slip PDF | As in the artwork, on white |
+| `favicon.ico`, `favicon-192.png`, `apple-touch-icon.png` (`public` of both apps) | Browser tab, phone home screen | The monogram on a white tile |
 
 ## 2. Theme tokens
 
@@ -37,15 +50,15 @@ Each palette defines the same keys. They are exposed as CSS custom properties on
 | `ac` | `--lw-accent` | Primary CTA background ("Apply for an account", apply band) |
 | `onac` | `--lw-on-accent` | Text on the accent |
 | `ln` | `--lw-line` | Borders and dividers |
-| `dk` | `--lw-dark` | Top bar default, mixed carton section, footer |
+| `dk` | `--lw-dark` | Top bar default, footer |
 | `ondk` | `--lw-on-dark` | Text on dark |
 | `cats[0..5]` | `--lw-tile-1` … `--lw-tile-6` | Category tile backgrounds |
-| `mixc[0..3]` | `--lw-mix-1` … `--lw-mix-4` | Product colors in the mixed carton builder |
 
-### 2.1 The 8 palettes
+### 2.1 The 9 palettes
 
 | Palette (key) | Inspired by | cv | sf | ink | mu | ac | onac | ln | dk | ondk |
 |---|---|---|---|---|---|---|---|---|---|---|
+| Royal purple and gold (`purple_gold`) | The AMANA logo | `#FFFFFF` | `#FAF5EA` | `#210B2C` | `#665670` | `#4B0F68` | `#F6DE9E` | `#EADFC8` | `#1C0A26` | `#F8EED6` |
 | Stone and lime (`stone_lime`) | Ramp | `#FFFFFF` | `#F4F2F0` | `#0C0A08` | `#6D6C6B` | `#E4F222` | `#0C0A08` | `#DFDDDB` | `#1A1919` | `#FFFFFF` |
 | Ink and rose (`ink_rose`) | Square | `#FFFFFF` | `#F6F1EE` | `#1A1A1A` | `#6B6460` | `#A63F5E` | `#FFFFFF` | `#E8E0DC` | `#1A1A1A` | `#FFFFFF` |
 | **Category pastels** (`category_pastels`), **default** | Ankorstore | `#FFFFFF` | `#F3F1EC` | `#111111` | `#5E5E5A` | `#111111` | `#FFFFFF` | `#E6E6E2` | `#111111` | `#FFFFFF` |
@@ -55,26 +68,27 @@ Each palette defines the same keys. They are exposed as CSS custom properties on
 | Cobalt and butter (`cobalt_butter`) | Bold and bright | `#FFFDF5` | `#FBF1C9` | `#0F1222` | `#5D6070` | `#2742D6` | `#FFFFFF` | `#ECE6CC` | `#0F1222` | `#FFFDF5` |
 | Coral and charcoal (`coral_charcoal`) | Energetic, direct | `#FFFFFF` | `#F5F3F1` | `#222326` | `#646569` | `#C8432B` | `#FFFFFF` | `#E5E2DF` | `#222326` | `#FFFFFF` |
 
-| Palette | Tile colors (`cats`, 6) | Mixed carton colors (`mixc`, 4) |
-|---|---|---|
-| Stone and lime | `#F4F2F0` `#EDEBE7` (alternating) | `#E4F222` `#0C0A08` `#9C9A97` `#D2CECB` |
-| Ink and rose | `#F6F1EE` `#F7E1E6` (alternating) | `#A63F5E` `#1A1A1A` `#E9A6B8` `#B9AEA8` |
-| Category pastels | `#CDEFE3` `#FCDCC5` `#F6EBB5` `#D3E6F7` `#F9D3DF` `#E3E8D0` | `#7FCFB3` `#F2A97C` `#E5CF5E` `#88B7E0` |
-| Off-white and fuchsia | `#EBEBE8` `#F9DCE8` (alternating) | `#D0106F` `#000000` `#F29CC3` `#A9A9A4` |
-| Clay and cream | `#F1E8DD` `#EAD7C4` (alternating) | `#A84A24` `#2A211C` `#D9A27E` `#B9AA9C` |
-| Forest and mist | `#EEF2EE` `#E1EBE3` (alternating) | `#1F4D3A` `#7FA88F` `#C7D9CC` `#13201A` |
-| Cobalt and butter | `#FBF1C9` `#E3E8FB` (alternating) | `#2742D6` `#0F1222` `#F2D96B` `#9AA6EB` |
-| Coral and charcoal | `#F5F3F1` `#FBE0D8` (alternating) | `#C8432B` `#222326` `#F0A48F` `#B7B5B2` |
+| Palette | Tile colors (`cats`, 6) |
+|---|---|
+| Royal purple and gold | `#EADFF2` `#F5E7C4` (alternating) |
+| Stone and lime | `#F4F2F0` `#EDEBE7` (alternating) |
+| Ink and rose | `#F6F1EE` `#F7E1E6` (alternating) |
+| Category pastels | `#CDEFE3` `#FCDCC5` `#F6EBB5` `#D3E6F7` `#F9D3DF` `#E3E8D0` |
+| Off-white and fuchsia | `#EBEBE8` `#F9DCE8` (alternating) |
+| Clay and cream | `#F1E8DD` `#EAD7C4` (alternating) |
+| Forest and mist | `#EEF2EE` `#E1EBE3` (alternating) |
+| Cobalt and butter | `#FBF1C9` `#E3E8FB` (alternating) |
+| Coral and charcoal | `#F5F3F1` `#FBE0D8` (alternating) |
 
 ### 2.2 How theming is wired
 
-1. The palettes are defined **once** in `config/themes.php` (server) and exported to `resources/js/lib/themes.ts` (a generated JSON
-   import, so there is a single source).
-2. The root Blade view prints the `--lw-*` variables on `<html style=…>` for the palette chosen in `settings.appearance.palette`,
-   so there is no flash of the wrong theme.
-3. Tailwind colors such as `canvas`, `surface`, `ink`, `mute`, `acc`, `on-acc`, `line`, `line-strong`, `dark`, `on-dark`, `tile-1..6` and
-   `mix-1..4` point to those variables. Components use **only** these names, never hex values.
-4. **Super admin → Appearance** saves the key, busts the `theme` cache, and previews all 8 as in the *Palettes* artboard.
+1. The palettes are defined **once** in `config/themes.php` (server) and sent to the React app in
+   `GET /api/session` (`theme.key`, `theme.vars`), so there is a single source.
+2. The React app loads the session before it shows any screen, and the store layout puts the `--lw-*` variables on its
+   root and on `<html>` for the palette chosen in `settings.appearance.palette`, so there is no flash of the wrong theme.
+3. Tailwind colors such as `canvas`, `surface`, `ink`, `mute`, `acc`, `on-acc`, `line`, `line-strong`, `dark`, `on-dark`, `tile-1..6`
+   point to those variables. Components use **only** these names, never hex values.
+4. **Super admin → Appearance** saves the key, busts the `theme` cache, and previews all 9 as in the *Palettes* artboard.
 5. The buyer screens other than Home are drawn with Category pastels hex values. When building them, map:
    `#111111` → `ink`, `#5E5E5A` → `muted`, `#F3F1EC` → `surface`, `#E6E6E2` → `line`, `#D9D8D3` → `line-strong`
    (derived: `ln` darkened 6%), `#FFFFFF` → `canvas`. Primary CTAs use `accent`; "Add" buttons and steppers use `ink`.
@@ -88,7 +102,6 @@ These carry meaning, so they do not change with the palette.
 | Sales nav pill, deal badges, "Offers" pill, Sales hero | Blush `#F9D3DF` |
 | Badge "New" | Peach `#FCDCC5` |
 | Badge "Best seller" | Butter `#F6EBB5` |
-| Badge "Mix OK" / "Fits a mixed carton" | Mint `#CDEFE3` |
 | Progress complete / timeline done | `#7FCFB3` |
 | Error, "Low stock", Decline link | `#B3261E` |
 | Uploaded / success tint | `#EAF8F2` border `#7FCFB3` |
@@ -106,7 +119,7 @@ These carry meaning, so they do not change with the palette.
 | On hold | Peach `#FCDCC5` |
 | Waiting (applications) | Blush `#F9D3DF` |
 
-**Top bar colors** (super admin): Ink `#111111`/white, Mint, Peach, Butter, Sky, Blush (all with `#111111` text).
+**Top bar colors** (super admin): Ink (`dk`/`ondk` of the active theme), Mint, Peach, Butter, Sky, Blush (these with `#111111` text).
 **Category tile colors** (super admin): Mint, Peach, Butter, Sky, Blush, Sage.
 
 ### 2.4 Admin skin (not themed)
@@ -139,6 +152,9 @@ with a `#D9D8D3` border and radius 12; focus ring 2 px `#111111`.
 | `pop` / `in` | fade + 4–8 px rise, 0.3 s | New list items, filtered cards |
 | `marquee` | translateX(−50%), 28 s linear, pause on hover | Brand strip |
 | `fade` | 0.35 s | Gallery image swap, tab content |
+| `cover` | fade + translateY(32px) scale(.96) → 0, 1.2 s `cubic-bezier(.16,1,.3,1)` | Home cover picture, on load |
+| `float` | ±6 px up and down, 4.5 s each way | Home cover picture |
+| `sheen` | a soft gold light crosses in about 2 s, every 9 s | Home cover picture |
 
 Everything is disabled under `prefers-reduced-motion: reduce`.
 
@@ -154,9 +170,7 @@ Everything is disabled under `prefers-reduced-motion: reduce`.
 | `UnitToggle` | units, value | Home cards (piece ↔ display/carton) |
 | `UnitRadioGroup` | units, value | Product page "Sold as" |
 | `QtyStepper` | value, step, min, max, label | Cards, product, cart |
-| `ColorMatrix` | variants, quantities, mode (mix / one-per-carton) | Product page "Order by color" |
-| `MixedCartonBuilder` | rules, categories, products | Home `#mixed` |
-| `MixedCartonGrid` | cells (size S) | Builder, cart line thumbnail, admin preview |
+| `ColorMatrix` | variants, quantities, mode (any / by the dozen / one-per-carton) | Product page "Order by color" |
 | `CategoryTile` | name, cover, color, summary | Home, super admin preview |
 | `BestSellerFeature` / `BestSellerRow` | rank, product | Home |
 | `BrandMarquee` | brands | Home |
@@ -175,7 +189,7 @@ Everything is disabled under `prefers-reduced-motion: reduce`.
 | `PillGroup` | options, value | Admin rules, offers, filters |
 | `ImageUploader` | images, max, reorder | Super admin products, brand logo, category cover |
 | `SwatchPicker` | colors | Category tile color, top bar color, palette preview |
-| `LivePreview` | — | Product card, sales card, home tiles, brand strip, top bar, mixed carton |
+| `LivePreview` | — | Product card, sales card, home tiles, brand strip, top bar |
 | `EmptyState`, `Flash`/`Toast` (`role="status"`) | — | Everywhere |
 
 Icons: thin 2 px stroke icons (search, lock, check, chevrons, plus, document) from one icon set (whatever the starter kit
