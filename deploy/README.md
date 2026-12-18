@@ -1,134 +1,209 @@
-# Deploying AMANA to Amazon Linux 2023
+# Deploying AMANA on an EC2 server (Amazon Linux 2023)
 
-One EC2 server runs everything, without Docker: nginx, PHP 8.4 (PHP-FPM), MariaDB 11.4, the queue worker, the scheduler,
-HTTPS from Let's Encrypt and a nightly backup. You upload from your own computer over SSH, so no git remote is needed.
+Without Docker, next to another program if there is one. You connect to the server, clone the project with git and run one script.
+(To upload from your own computer instead, see [the end](#from-your-own-computer-instead).)
 
-| File | What it is |
-|---|---|
-| `config.example.env` | Copy it to `config.env` (not committed): server address, key file, domains |
-| `deploy.mjs` | Runs on your computer: prepares the server, builds and uploads, rolls back |
-| `server/setup.sh` | Runs on the server: installs and configures everything. Safe to run again |
-| `server/amana` | Becomes the `amana` command on the server: releases, rollback, backup, artisan |
-| `server/env.production` | The first version of the server's `.env` |
-| `server/nginx`, `server/php`, `server/systemd` | Configuration files |
+## Where the files go
+
+| Folder on the server | What it is | Who changes it |
+|---|---|---|
+| `/var/www/wholesale` | **Your git clone.** The source code and `deploy/config.env` | You, with `git pull` |
+| `/var/www/amana` | The installed site | **Only the script.** Never put files here yourself |
+| `/var/www/amana/shared/.env` | Settings and secrets of the site (email, Stripe, database) | You, with `nano` |
+| `/var/www/amana/shared/storage` | Uploaded photos, certificates, logs | The site |
+| `/var/backups/amana` | Nightly backups | The script |
+
+nginx never serves the clone. It serves `/var/www/amana/current`, the version that the script built last.
 
 ## First time
 
-### 1. Create the server (AWS console, EC2)
+Run everything as `ec2-user`, **without** `sudo` unless it is written here.
 
-- Image **Amazon Linux 2023** (not Amazon Linux 2), type `t3.small` (2 GB) or larger, disk 20 GB or more.
-- Create a key pair and keep the `.pem` file, for example as `~/.ssh/amana.pem`.
-- Security group: port **22** from your own IP only, ports **80** and **443** from anywhere. Nothing else.
-- Allocate an **Elastic IP** and associate it with the server. Without it the address changes when the server is stopped.
-
-On Windows, ssh refuses a key that other users can read. In PowerShell:
-
-```powershell
-icacls $HOME\.ssh\amana.pem /inheritance:r /grant:r "$($env:USERNAME):(R)"
-```
-
-### 2. Point the domain to it
-
-Make an `A` record to the Elastic IP for each name, for example `example.com`, `www.example.com` and `api.example.com`.
-The store and the API need two names with the same parent domain, because they share the sign-in cookie.
-
-### 3. Prepare the server
+### 1. Check the server
 
 ```bash
-cp deploy/config.example.env deploy/config.env      # then fill it in
-node deploy/deploy.mjs setup
+cat /etc/os-release | head -3      # must say Amazon Linux 2023
+sudo dnf install -y git
 ```
 
-If the DNS records are not ready yet, setup finishes without HTTPS and says which names are wrong. Run it again later.
+In the AWS console: the security group must allow ports **80** and **443** from anywhere, and the address of the server must be an
+**Elastic IP**. A name of sslip.io contains the address, so when the address changes, the site has another name.
 
-### 4. Upload the site
+### 2. Let the server read the private repository
 
 ```bash
-npm test                      # recommended
-node deploy/deploy.mjs
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub
 ```
 
-It builds the React app for your API domain, uploads it with the Laravel code, installs the PHP packages, updates the
-database and switches over. It uploads the files of your working folder, **also changes that are not committed**. Never
-uploaded: `.env`, the local database, uploaded files, `vendor`, tests.
+Copy the line it prints to GitHub → the repository → **Settings → Deploy keys → Add deploy key**. Leave "Allow write access" off.
+(When `ssh-keygen` says that the file exists already, answer `n` and use the key that is there.)
 
-### 5. Finish the settings
+### 3. Clone into /var/www/wholesale
 
 ```bash
-ssh -i ~/.ssh/amana.pem ec2-user@<elastic-ip>
-sudo amana artisan admin:invite you@example.com "Your Name"    # prints the link for the first super admin
-sudo nano /var/www/amana/shared/.env                           # MAIL_* and STRIPE_*
-sudo amana reload                                              # applies the .env file
+sudo mkdir -p /var/www/wholesale
+sudo chown ec2-user: /var/www/wholesale
+git clone git@github.com:ibrahimdweikat2/wholesale.git /var/www/wholesale
+cd /var/www/wholesale
 ```
 
-- **Email.** Until `MAIL_*` is filled in nothing is sent, so stores cannot verify their address. With Amazon SES: verify the
-  domain, leave the sandbox, create SMTP credentials.
-- **Stripe.** Follow the checklist in the [README](../README.md#card-payments). The webhook is `https://<api-domain>/stripe/webhook`.
-- **APP_KEY.** Copy it from `.env` to a safe place outside the server. It encrypts the EINs; a backup cannot be read without it.
-- **The shop.** The database starts empty. Enter the store details, payment details and the **sales tax rates** in
-  Admin → Settings, then the categories, brands and products. To start from the sample catalog of the design instead
-  (placeholder prices), run this once on the empty database: `sudo amana artisan db:seed --force`.
+The first time, git asks whether to trust GitHub. Answer `yes` when the fingerprint is
+`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`.
+
+### 4. Fill in the settings
+
+```bash
+cp deploy/config.example.env deploy/config.env
+nano deploy/config.env
+```
+
+Without a domain, use names of [sslip.io](https://sslip.io). They work at once, with nothing to register. When
+`13.48.132.165.sslip.io` is already the address of another program, put a word in front of it:
+
+```
+SITE_DOMAIN=amana.13.48.132.165.sslip.io
+API_DOMAIN=api.amana.13.48.132.165.sslip.io
+LETSENCRYPT_EMAIL=<your email address>
+```
+
+Leave the rest as it is. In nano: Ctrl+O and Enter to save, Ctrl+X to leave.
+
+### 5. Prepare the server, then install the site
+
+```bash
+bash deploy/here.sh setup      # once
+bash deploy/here.sh            # builds and installs the site, a few minutes
+```
+
+### 6. Make the owner's account
+
+```bash
+sudo amana artisan admin:invite you@example.com "Your Name"
+```
+
+Open the link it prints and choose a password. Then enter the store details, the payment details and the **sales tax rates** in
+Admin → Settings, and add the categories, brands and products: the database starts empty. To start from the sample catalog of the design
+instead (placeholder prices), run this once, before adding anything: `sudo amana artisan db:seed --force`
+
+### 7. Email and Stripe
+
+```bash
+sudo nano /var/www/amana/shared/.env
+sudo amana reload                      # after every change in .env
+```
+
+- **Email.** Until this is filled in nothing is sent, so stores cannot verify their address. Without a domain, a Gmail account works for
+  a start: turn on 2-step verification, make an *app password* in the Google account, and set
+
+  ```
+  MAIL_MAILER=smtp
+  MAIL_HOST=smtp.gmail.com
+  MAIL_PORT=587
+  MAIL_USERNAME=<address>@gmail.com
+  MAIL_PASSWORD=<the app password, without spaces>
+  MAIL_FROM_ADDRESS=<address>@gmail.com
+  ```
+
+- **Stripe.** Follow the checklist in the [README](../README.md#card-payments). The webhook is `https://<API_DOMAIN>/stripe/webhook`.
+- **APP_KEY.** Copy this line of `.env` to a safe place outside the server. It encrypts the EINs; without it a backup cannot be read.
 
 ## Every new version
 
+After `git push` on your computer, on the server:
+
 ```bash
-node deploy/deploy.mjs
+cd /var/www/wholesale
+git pull
+bash deploy/here.sh
 ```
 
-Visitors keep the old version until the new one is ready. If an install step fails, nothing is switched. If the new version
-does not answer after the switch, the old one comes back by itself. The database is backed up before each update.
+It builds the React app, installs the PHP packages, backs up and updates the database, and switches. Visitors keep the old version until
+the new one is ready. If a step fails, nothing is switched. If the new version does not answer after the switch, the old one comes back
+by itself.
 
-| On your computer | |
+| Command | |
 |---|---|
-| `node deploy/deploy.mjs rollback` | Go back to the previous version. Database changes are **not** undone |
-| `node deploy/deploy.mjs setup` | After a change in `deploy/server` or `config.env` |
-| `node deploy/deploy.mjs pack` | Only build `deploy/.build/amana-release.tgz`, to look inside |
-
-| On the server | |
-|---|---|
-| `sudo amana artisan queue:failed` | Emails that could not be sent (`queue:retry all` sends them again) |
+| `bash deploy/here.sh rollback` | Go back to the previous version. Database changes are **not** undone |
+| `bash deploy/here.sh setup` | After a change in `deploy/server` or `deploy/config.env` |
 | `sudo amana reload` | Apply a change in `.env` |
 | `sudo amana backup` | Back up now |
-| `sudo journalctl -u amana-queue -n 50` | The queue worker |
-| `systemctl list-timers 'amana-*' certbot-renew.timer` | Scheduler, backup and certificate renewal |
+| `sudo amana artisan queue:failed` | Emails that could not be sent (`queue:retry all` sends them again) |
+| `sudo journalctl -u amana-queue -n 50` | What the queue worker did |
+| `systemctl list-timers` | Scheduler, backup and certificate renewal |
 
-Logs: `/var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/nginx/error.log`.
+Logs: `sudo ls /var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/nginx/error.log`.
 
-## Backups
+## Another program on the server
 
-Every night at 07:30 UTC the database and the uploaded files (photos, certificates, checks) go to `/var/backups/amana`, kept for
-14 days. These are on the same disk as the site. Set `BACKUP_S3` in `config.env`, or turn on EBS snapshots, so that losing the
-server does not lose them too. To restore:
+`setup` looks first. When something does not fit, it stops **before** changing anything and says why.
 
-```bash
-sudo systemctl stop amana-queue amana-schedule.timer
-sudo sh -c 'gunzip -c /var/backups/amana/database-<time>.sql.gz | mariadb amana'
-sudo tar -xzf /var/backups/amana/files-<time>.tar.gz -C /var/www/amana/shared/storage
-sudo systemctl start amana-queue amana-schedule.timer
-```
+- **nginx:** gets extra files, `/etc/nginx/conf.d/zz-amana-*.conf`. The other site keeps its files, its certificate and its place as the
+  default site. If nginx does not accept the new files, they are removed again.
+- **PHP:** the version that is there is used when it is 8.3 or newer. AMANA has its own processes, user and limits.
+- **Database:** a MariaDB or MySQL that is running gets one more database and user, both named `amana`. Its settings do not change.
+- **Node:** `here.sh` keeps its own copy in `~/.amana-node`. The Node of the other program does not change.
+- Services are reloaded, not restarted.
 
-## Where things are on the server
-
-```
-/var/www/amana/
-  current  -> releases/<time>      the live version (previous -> the one before)
-  releases/<time>/{backend,frontend}    the last 5 versions
-  shared/.env                      settings and secrets
-  shared/storage/                  uploaded files and logs, shared by all versions
-```
-
-## Using RDS instead of MariaDB on the server
-
-Set `INSTALL_DATABASE=no` before the first setup, create an RDS MySQL 8 database in the same VPC that only this server may reach,
-and fill in `DB_*` in the server's `.env` before the first upload. RDS makes its own backups; `amana backup` then only covers the
-uploaded files.
+| Message | What to do |
+|---|---|
+| `Port 80 is used by "httpd"` (or `docker-proxy`, `node`…) | The other program has its own web server there. The two must share one nginx: that has to be arranged first |
+| `Your other program uses PHP 8.2` | Amazon Linux cannot have two PHP versions. Update that program to 8.3 or newer, or use another server |
+| `The database server does not let root in` | `sudo nano /root/.my.cnf`, with the three lines `[client]`, `user=root` and `password=<root password of the database>`. Then `sudo chmod 600 /root/.my.cnf` |
+| `Not all files here are yours` | The clone was made with sudo. Run the `chown` command that it prints |
 
 ## When something goes wrong
 
 | What you see | What to do |
 |---|---|
-| `A package is missing` in setup | `sudo dnf upgrade -y --releasever=latest && sudo reboot`, then setup again |
-| `does not point to this server yet` | Correct the `A` record, wait for DNS, then setup again |
-| Signed out at once, or error 419 | `SESSION_DOMAIN`, `SANCTUM_STATEFUL_DOMAINS` and `CORS_ALLOWED_ORIGINS` in `.env` must match the domains. Then `sudo amana reload` |
+| dnf does not know a package | `sudo dnf upgrade -y --releasever=latest`. This also updates the packages of your other program |
+| `does not point to this server` | The names in `config.env` must contain the public address of this server |
+| The browser cannot connect | Ports 80 and 443 in the security group |
+| Signed out at once, or error 419 | The addresses in `.env` must be those of `config.env`, see below |
 | `The new release does not answer` | The old version is live again. Read the newest file in `shared/storage/logs` |
-| A new outside script or image is blocked | Add its address to the Content-Security-Policy in `server/nginx/site-headers.inc`, then setup again |
+| The React build stops with `Killed` | Too little memory: use a server with 2 GB or more |
+
+## Later: your own domain
+
+1. Make `A` records for the store and the API to the Elastic IP, for example `example.com` and `api.example.com`.
+2. Change `SITE_DOMAIN` and `API_DOMAIN` in `deploy/config.env`, then `bash deploy/here.sh setup`.
+3. `setup` does not change an existing `.env`. Change these lines there: `APP_URL`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`,
+   `SANCTUM_STATEFUL_DOMAINS`, `SESSION_DOMAIN` (`.example.com`) and `MAIL_FROM_ADDRESS`. Then `sudo amana reload`.
+4. `bash deploy/here.sh`, because the address of the API is built into the React app.
+
+## Backups
+
+Every night at 07:30 UTC the database and the uploaded files go to `/var/backups/amana`, kept for 14 days. They are on the same disk as the
+site: set `BACKUP_S3` in `config.env`, or turn on EBS snapshots, so that losing the server does not lose them too. To restore:
+
+```bash
+sudo systemctl stop amana-queue amana-schedule.timer
+sudo sh -c 'gunzip -c /var/backups/amana/database-<time>.sql.gz | mysql --defaults-file=/etc/amana-mysql.cnf amana'
+sudo tar -xzf /var/backups/amana/files-<time>.tar.gz -C /var/www/amana/shared/storage
+sudo systemctl start amana-queue amana-schedule.timer
+```
+
+## From your own computer instead
+
+Fill in `SSH_HOST`, `SSH_USER` and `SSH_KEY` in `deploy/config.env` on your computer, and use `node deploy/deploy.mjs` in place of
+`bash deploy/here.sh`, with the same commands. It also uploads changes that are not committed. On Windows, ssh refuses a key that other
+users can read:
+
+```powershell
+icacls $HOME\.ssh\amana.pem /inheritance:r /grant:r "$($env:USERNAME):(R)"
+```
+
+## The files in this folder
+
+| File | What it is |
+|---|---|
+| `config.example.env` | Copy it to `config.env` (not committed) |
+| `here.sh` | The script you run on the server |
+| `deploy.mjs` | Builds the package. Started by `here.sh`, or on your own computer |
+| `server/setup.sh` | Prepares the server |
+| `server/amana` | Becomes the `amana` command |
+| `server/env.production` | The first version of `.env` |
+| `server/nginx`, `server/php`, `server/systemd` | Configuration files |
+
+To use RDS instead of a database on the server: set `INSTALL_DATABASE=no` before the first setup, and fill in `DB_*` in `.env` before the first
+install. RDS makes its own backups; `amana backup` then only covers the uploaded files.

@@ -47,7 +47,7 @@ return new class extends Migration
             $table->text('decision_note')->nullable();
             $table->foreignId('decided_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('decided_at')->nullable();
-            $table->timestamp('submitted_at');
+            $table->timestamp('submitted_at')->useCurrent();
             $table->timestamps();
         });
 
@@ -95,7 +95,7 @@ return new class extends Migration
             $table->string('admin_scope', 16)->nullable();
             $table->string('token_hash', 64)->unique();
             $table->foreignId('invited_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->timestamp('expires_at');
+            $table->timestamp('expires_at')->useCurrent();
             $table->timestamp('accepted_at')->nullable();
             $table->timestamps();
         });

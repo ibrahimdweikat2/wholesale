@@ -66,7 +66,8 @@ backup() (
     # Written under another name first: a file without .part is always complete.
     if [[ $INSTALL_DATABASE == yes ]]; then
         part=$BACKUP_DIR/database-$stamp.sql.gz
-        mariadb-dump --single-transaction --quick amana | gzip >"$part.part"
+        "$(command -v mariadb-dump || command -v mysqldump)" --defaults-file=/etc/amana-mysql.cnf \
+            --single-transaction --quick --no-tablespaces amana | gzip >"$part.part"
         mv "$part.part" "$part"
     fi
     if [[ ${1:-} != database ]]; then

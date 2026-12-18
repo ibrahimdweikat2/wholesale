@@ -260,7 +260,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 - **Hosting:** one Amazon Linux 2023 server on EC2, without Docker ([ADR-027](10-decisions-and-open-questions.md)). Scripts and steps: [`deploy/`](../deploy/README.md).
 - **CI** (GitHub Actions) on every PR: `pint --test`, `phpstan` (Larastan), `tsc --noEmit`, `eslint`, `pest`, `npm run build`.
   Merges to `main` deploy to staging. Tags deploy to production.
-- **Deploy steps** (`node deploy/deploy.mjs`): build the React app, upload, `composer install --no-dev`, `php artisan optimize`,
+- **Deploy steps** (`bash deploy/here.sh` on the server): build the React app, `composer install --no-dev`, `php artisan optimize`,
   `php artisan migrate --force`, switch, reload PHP-FPM, restart the queue worker.
 
 ### 10.1 Settings of a real server

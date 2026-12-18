@@ -1,9 +1,11 @@
-// Uploads AMANA to an Amazon Linux 2023 server over SSH. Runs in PowerShell, Git Bash, macOS and Linux.
+// Installs AMANA on an Amazon Linux 2023 server. Two ways:
+//   on the server itself, from a git clone: bash deploy/here.sh [command], which starts this file
+//   from your own computer (Windows, macOS or Linux), uploading over SSH: node deploy/deploy.mjs [command]
 //
 //   node deploy/deploy.mjs setup      prepare the server (once, and after a change in deploy/server or config.env)
-//   node deploy/deploy.mjs            build the React app, upload both apps and switch to them
+//   node deploy/deploy.mjs            build the React app, install both apps and switch to them
 //   node deploy/deploy.mjs rollback   go back to the previous release
-//   node deploy/deploy.mjs pack       only build the upload, to look at what it holds (nothing is sent)
+//   node deploy/deploy.mjs pack       only build the package, to look at what it holds (nothing is installed)
 //
 // The steps on the server are in deploy/server: setup.sh and the "amana" command.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -40,11 +42,11 @@ function readConfig() {
         if (match) config[match[1]] = match[2].replace(/^(["'])(.*)\1$/, '$2');
     }
 
+    const local = process.env.AMANA_HERE === '1'; // Set by here.sh: this is the server.
+
     const domain = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
     const rules = {
-        SSH_HOST: /^[A-Za-z0-9][A-Za-z0-9.:-]*$/,
-        SSH_USER: /^[a-z_][a-z0-9_-]*$/,
-        SSH_KEY: /./,
+        ...(local ? {} : { SSH_HOST: /^[A-Za-z0-9][A-Za-z0-9.:-]*$/, SSH_USER: /^[a-z_][a-z0-9_-]*$/, SSH_KEY: /./ }),
         SITE_DOMAIN: domain,
         API_DOMAIN: domain,
         LETSENCRYPT_EMAIL: /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/,
@@ -59,8 +61,11 @@ function readConfig() {
     if (!/^(s3:\/\/[a-z0-9][a-z0-9.-]+(\/[A-Za-z0-9._\/-]*)?)?$/.test(config.BACKUP_S3 ?? '')) fail('BACKUP_S3 in deploy/config.env is not valid.');
     if (config.SITE_DOMAIN === config.API_DOMAIN) fail('SITE_DOMAIN and API_DOMAIN must be two different names.');
 
-    config.SSH_KEY = config.SSH_KEY.replace(/^~(?=[\\/])/, homedir());
-    if (!existsSync(config.SSH_KEY)) fail(`There is no key file at ${config.SSH_KEY} (SSH_KEY in deploy/config.env).`);
+    config.local = local;
+    if (!local) {
+        config.SSH_KEY = config.SSH_KEY.replace(/^~(?=[\\/])/, homedir());
+        if (!existsSync(config.SSH_KEY)) fail(`There is no key file at ${config.SSH_KEY} (SSH_KEY in deploy/config.env).`);
+    }
 
     // The session cookie is shared by the part of the name that both have: example.com + api.example.com → .example.com
     const a = config.SITE_DOMAIN.split('.').reverse();
@@ -74,9 +79,16 @@ function readConfig() {
 }
 
 const sshOptions = (config) => ['-i', config.SSH_KEY, '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ServerAliveInterval=30'];
-const ssh = (config, command) => run('ssh', [...sshOptions(config), `${config.SSH_USER}@${config.SSH_HOST}`, command]);
+/** Runs a command on the server, in the folder that holds the uploaded files. */
+const onServer = (config, command) =>
+    config.local
+        ? run('bash', ['-c', command], { cwd: build })
+        : run('ssh', [...sshOptions(config), `${config.SSH_USER}@${config.SSH_HOST}`, command]);
 // Relative names only: some versions of scp and tar take the "C:" of a Windows path for a server name.
-const upload = (config, name) => run('scp', [...sshOptions(config), name, `${config.SSH_USER}@${config.SSH_HOST}:${name}`], { cwd: build });
+function upload(config, name) {
+    if (config.local) return; // It is already here.
+    run('scp', [...sshOptions(config), name, `${config.SSH_USER}@${config.SSH_HOST}:${name}`], { cwd: build });
+}
 
 function emptyBuild() {
     rmSync(build, { recursive: true, force: true });
@@ -102,9 +114,9 @@ function setup(config) {
     writeFileSync(join(folder, 'amana.conf'), Object.entries(values).map(([key, value]) => `${key}='${value}'\n`).join(''));
 
     run('tar', ['-czf', 'amana-setup.tgz', 'amana-setup'], { cwd: build });
-    say(`Preparing ${config.SSH_HOST}`);
+    say('Preparing the server');
     upload(config, 'amana-setup.tgz');
-    ssh(config, 'rm -rf amana-setup && tar -xzf amana-setup.tgz && sudo bash amana-setup/setup.sh');
+    onServer(config, 'rm -rf amana-setup && tar -xzf amana-setup.tgz && sudo bash amana-setup/setup.sh');
 }
 
 /** Builds deploy/.build/amana-release.tgz: the Laravel code, the built React app and a note of what it is. */
@@ -113,7 +125,12 @@ function pack(config) {
     const folder = join(build, 'release');
 
     say('Building the React app');
-    if (!existsSync(join(root, 'frontend/node_modules'))) fail('Run "npm install" in frontend/ first.');
+    if (config.local) {
+        // After every git pull, the packages of the new version.
+        run('npm ci --no-audit --no-fund', [], { cwd: join(root, 'frontend'), shell: true });
+    } else if (!existsSync(join(root, 'frontend/node_modules'))) {
+        fail('Run "npm install" in frontend/ first.');
+    }
     run('npm run build -- --outDir ../deploy/.build/release/frontend --emptyOutDir', [], {
         cwd: join(root, 'frontend'),
         shell: true,
@@ -128,13 +145,13 @@ function pack(config) {
         .filter((file) => file && !/^backend\/(tests\/|storage\/|phpunit\.xml|phpstan\.neon|pint\.json|\.env)/.test(file))
         .filter((file) => existsSync(join(root, file)));
     const secret = files.find((file) => /(^|\/)\.env|\.(sqlite\d?|sql|pem|key)$/i.test(file));
-    if (secret) fail(`${secret} looks like a secret or a database and is not in .gitignore. Nothing was uploaded.`);
+    if (secret) fail(`${secret} looks like a secret or a database and is not in .gitignore. Nothing was installed.`);
     for (const file of files) cpSync(join(root, file), join(folder, file));
 
     const changed = git('status', '--porcelain').trim() !== '';
     const commit = git('rev-parse', '--short', 'HEAD').trim() + (changed ? ' + uncommitted changes' : '');
     writeFileSync(join(folder, 'REVISION'), `${commit}\n${new Date().toISOString()}\n`);
-    if (changed) console.log('NOTE: this upload contains changes that are not committed in git.');
+    if (changed) console.log('NOTE: this version contains changes that are not committed in git.');
 
     run('tar', ['-czf', '../amana-release.tgz', 'backend', 'frontend', 'REVISION'], { cwd: folder });
     console.log(`${files.length} Laravel files, ${(statSync(join(build, 'amana-release.tgz')).size / 1024 / 1024).toFixed(1)} MB in all, commit ${commit}`);
@@ -146,11 +163,14 @@ const commands = {
     pack,
     release(config) {
         pack(config);
-        say(`Uploading to ${config.SSH_HOST}`);
+        if (!config.local) say(`Uploading to ${config.SSH_HOST}`);
         upload(config, 'amana-release.tgz');
-        ssh(config, 'sudo amana release "$HOME/amana-release.tgz"');
+        onServer(config, 'sudo amana release "$PWD/amana-release.tgz"');
     },
-    rollback: (config) => ssh(config, 'sudo amana rollback'),
+    rollback(config) {
+        emptyBuild();
+        onServer(config, 'sudo amana rollback');
+    },
 };
 if (!Object.hasOwn(commands, command)) fail(`Unknown command "${command}". Use setup, release, rollback or pack.`);
 commands[command](readConfig());

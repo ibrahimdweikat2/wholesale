@@ -240,8 +240,11 @@ gets the status *Superseded by ADR-xxx*.
 ### ADR-027 — One Amazon Linux 2023 server, without Docker
 
 - **Status:** Accepted (18 December 2026; AWS Linux without Docker asked for by the project owner). Answers Q-28.
-- **Decision:** One EC2 server runs nginx, PHP-FPM 8.4, MariaDB 11.4, the queue worker and the scheduler. The scripts are in
-  [`deploy/`](../deploy/README.md) and upload over SSH from the owner's computer.
+- **Decision:** One EC2 server runs nginx, PHP-FPM 8.4, MariaDB 11.4, the queue worker and the scheduler. The owner clones the repository on
+  the server and runs a script from [`deploy/`](../deploy/README.md).
+- **Next to another program:** that server already runs one. The setup uses the nginx, PHP (8.3 or newer) and database it finds, adds only files of
+  its own, and stops before changing anything when they do not fit.
+- **No domain yet:** the site uses names of sslip.io, which contain the address of the server.
 - **MariaDB instead of MySQL 8 (ADR-009):** Amazon Linux 2023 has no MySQL server package. All migrations and tests also pass on MariaDB (checked on 10.4).
   RDS MySQL stays possible.
 - **No Redis or Horizon yet:** sessions, cache and queue use the database, as in development. One server does not need more.

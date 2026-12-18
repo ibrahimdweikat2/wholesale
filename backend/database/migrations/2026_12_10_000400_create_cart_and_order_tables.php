@@ -56,7 +56,7 @@ return new class extends Migration
             $table->string('tracking_number')->nullable();
             $table->timestamp('hold_expires_at')->nullable();
             $table->timestamp('hold_expired_at')->nullable();
-            $table->timestamp('placed_at');
+            $table->timestamp('placed_at')->useCurrent();
             $table->timestamp('paid_at')->nullable();
             $table->timestamp('packing_at')->nullable();
             $table->timestamp('shipped_at')->nullable();
