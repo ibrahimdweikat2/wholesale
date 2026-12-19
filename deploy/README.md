@@ -44,7 +44,7 @@ Copy the line it prints to GitHub → the repository → **Settings → Deploy k
 ```bash
 sudo mkdir -p /var/www/wholesale
 sudo chown ec2-user: /var/www/wholesale
-git clone git@github.com:ibrahimdweikat2/wholesale.git /var/www/wholesale
+git clone https://github.com/ibrahimdweikat2/wholesale.git /var/www/wholesale
 cd /var/www/wholesale
 ```
 
