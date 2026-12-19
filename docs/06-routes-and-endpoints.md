@@ -51,7 +51,7 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | POST | `/auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/email/verification-notification`, `/auth/user/confirm-password` | Fortify (headless) | Login answers `{"redirect"}` (`App\Http\Responses\LoginResponse`). The screens `/login`, `/forgot-password`, `/reset-password/{token}`, `/verify-email`, `/confirm-password` are React only. `forgot-password` answers the same for every address |
 | GET | `/auth/email/verify/{id}/{hash}` | Fortify | Signed link from the email (a browser visit); redirects to `FRONTEND_URL/account?verified=1` |
 | GET | `/apply` | `Auth\ApplyController@create` | `auth/apply`; `guest-only:reapply`; `reapply` = the last details of a declined store |
-| POST | `/apply` | `Auth\ApplyController@store` | `guest-only:reapply`, `throttle:apply`; multipart (certificate); a declined store gets a new application on the same account; otherwise creates the company, owner user, application and document; logs the user in; `redirect: /account` |
+| POST | `/apply` | `Auth\ApplyController@store` | `guest-only:reapply`, `throttle:apply`; a declined store gets a new application on the same account; otherwise creates the company, owner user and application; logs the user in; `redirect: /account` |
 | GET | `/invitations/{token}` | `Auth\InvitationController@show` | Accept a team invite and set a password |
 | POST | `/invitations/{token}` | `Auth\InvitationController@store` | A removed buyer with a verified address gets the same account back |
 | PATCH | `/settings/profile` | `Settings\ProfileController@update` | Any signed-in user, 10 per hour. Body `name`, `email`; a new `email` needs `current_password` |

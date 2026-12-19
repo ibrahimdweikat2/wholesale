@@ -207,7 +207,7 @@ export default function Home({ categories, bestSellers, newProducts, recentOrder
                     <div className="flex flex-wrap items-center justify-between gap-10 rounded-[32px] bg-acc p-8 text-on-acc md:p-14">
                         <div className="flex-[1_1_420px]">
                             <h2 className="font-display text-[48px] leading-none tracking-tight md:text-[60px]">Open a wholesale account</h2>
-                            <p className="mt-4 max-w-[460px] text-lg leading-normal">Tell us about your store and upload your resale certificate. Once approved, prices and ordering open on your account.</p>
+                            <p className="mt-4 max-w-[460px] text-lg leading-normal">Tell us about your store. Once approved, prices and ordering open on your account.</p>
                         </div>
                         <div className="flex flex-[0_1_380px] flex-col gap-3 text-base">
                             {['Apply with your business details', `We verify your store in ${store.approvalSla}`, 'Order at wholesale prices'].map((s, i) => (

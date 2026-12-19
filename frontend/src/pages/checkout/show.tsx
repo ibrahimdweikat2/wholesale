@@ -264,7 +264,7 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                     <Btn size="lg" onClick={place} disabled={form.processing || !!taxMissing || payments.length === 0 || (form.data.shipping_method !== 'pickup' && !form.data.address_id)}>
                         {form.processing ? 'Placing…' : isCard ? `Continue to pay ${money(total)}` : 'Place order'}
                     </Btn>
-                    <div className="text-xs leading-normal text-mute">By placing the order you confirm these items are for resale under your certificate on file.</div>
+                    <div className="text-xs leading-normal text-mute">By placing the order you confirm these items are for resale{totals.exempt ? ' under your certificate on file' : ''}.</div>
                 </aside>
             </div>
         </main>

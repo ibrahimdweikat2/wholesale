@@ -20,7 +20,7 @@ final class Mailer
         self::toCompany($company, new Notice(
             'We received your wholesale application',
             [
-                'Thanks for applying to '.Settings::get('store.site_name').'. We are checking your store and resale certificate.',
+                'Thanks for applying to '.Settings::get('store.site_name').'. We are checking your store.',
                 'You will get an email within '.Settings::get('store.approval_sla').' once your account is approved.',
             ],
             'See your application', frontend_url('/account'),
@@ -66,7 +66,7 @@ final class Mailer
             array_values(array_filter([
                 'We could not approve your wholesale account this time.',
                 $note ? 'Reason: '.$note : null,
-                'You can apply again once you have a signed resale certificate for a retail store or salon. Sign in with this email address to start.',
+                'You can correct your details and apply again. Sign in with this email address to start.',
             ])),
             // The account page works signed in and signed out (it asks to sign in first); its button opens the form.
             'Apply again', frontend_url('/account'),

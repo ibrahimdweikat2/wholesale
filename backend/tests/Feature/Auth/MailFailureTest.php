@@ -5,7 +5,6 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use App\Notifications\VerifyEmailQueued;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -35,7 +34,6 @@ class MailFailureTest extends TestCase
 
         $this->postJson('/api/apply', [
             'store_name' => 'Queue Safe Store', 'business_type' => 'beauty_supply', 'ein' => '12-3456789',
-            'certificate' => UploadedFile::fake()->create('cert.pdf', 120, 'application/pdf'),
             'line1' => '1 Main St', 'city' => 'Austin', 'state' => 'TX', 'zip' => '78701',
             'name' => 'Queue Owner', 'email' => 'queue@example.com', 'password' => 'password123', 'attest' => '1',
         ])->assertOk()->assertJsonPath('redirect', '/account');

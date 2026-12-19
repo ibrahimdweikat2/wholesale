@@ -250,6 +250,16 @@ gets the status *Superseded by ADR-xxx*.
 - **No Redis or Horizon yet:** sessions, cache and queue use the database, as in development. One server does not need more.
 - **Consequences:** If that server fails, the site is down until it is restored from a backup, so copies must be kept outside it.
 
+### ADR-028 — Stores apply without a resale certificate
+
+- **Status:** Accepted (19 December 2026, asked for by the project owner).
+- **Decision:** The application form has no file upload, and an account can be approved without a certificate. A store may add one under Business
+  documents at any time. The setting "Require a resale certificate to approve an account" stays, and is off by default; the update also turns it
+  off where it was saved as on.
+- **Unchanged:** the tax rules (docs/05 §6). Only an accepted certificate makes orders tax-free.
+- **Consequences:** Most stores now have no certificate, so they are charged sales tax, and a store in a state without a rate cannot check out. The
+  owner has to enter the rates, or turn off "Charge sales tax when a certificate is missing or expired", in Admin → Settings → Tax.
+
 ## Part B — Open questions
 
 Placeholders from the design are kept **as is** in the docs and seed data until answered. "Assumed" is what the plan does

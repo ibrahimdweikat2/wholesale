@@ -7,6 +7,7 @@ use App\Exceptions\BusinessRuleViolation;
 use App\Http\Controllers\Controller;
 use App\Models\AccountApplication;
 use App\Services\ApplicationReview;
+use App\Support\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -39,6 +40,7 @@ class ApplicationController extends Controller
                 ];
             }),
             'selected' => $selected ? $this->detail($selected) : null,
+            'certificateRequired' => (bool) Settings::get('tax.require_certificate_to_approve'),
         ]);
     }
 

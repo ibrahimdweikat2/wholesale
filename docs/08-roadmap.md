@@ -38,7 +38,7 @@ M6 can run in parallel with M3–M5 once the catalog exists.
 
 - [ ] Migrations: `companies`, `users` (role fields), `account_applications`, `business_documents`, `addresses`, `team_invitations`, `audit_logs`
 - [ ] Fortify restyled: login, forgot/reset password, email verification ([SignIn](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SignIn))
-- [ ] **Apply** flow with certificate upload to the private disk ([Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply))
+- [ ] **Apply** flow, and certificate upload to the private disk under Business documents ([Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply))
 - [ ] `account/pending` status page; document re-upload
 - [ ] Gates `see-prices`, `order`, `admin`, `super-admin`; middleware; policies
 - [ ] **Admin → Applications**: tabs, detail, signed certificate link, checklist, approve / request document / decline ([AdminApplications](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminApplications))

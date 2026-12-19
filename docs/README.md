@@ -69,7 +69,7 @@ Decisions taken during the build are ADR-011 to ADR-015 in [10](10-decisions-and
 | **Display** | A ready-to-shelve box of pieces, for example "Display of 12". |
 | **Dozen** | How lip gloss, lip oil and hair beads are sold: 12 at a time, per color. |
 | **Offer** | A time-boxed price rule: percent off, amount off, buy N get 1 free, or a fixed carton price. |
-| **Resale certificate** | A state document that lets a store buy tax-free for resale. It is required for approval. |
+| **Resale certificate** | A state document that lets a store buy tax-free for resale. Optional: without one the store pays sales tax (ADR-028). |
 | **Awaiting payment** | A Zelle or check order that has been placed but not yet paid. Its stock is held for N business days. |
 | **Super admin** | The business owner. Has every admin right, and is the only one who can change the theme and give or remove the super admin role. |
 | **Admin** | Staff who review applications, confirm payments, run fulfilment, edit settings and manage the catalog, offers, home content and team. |

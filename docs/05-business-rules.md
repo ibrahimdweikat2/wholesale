@@ -124,7 +124,8 @@ total            = subtotal + shipping + tax
   - if it is off, tax is 0. This is a business risk, so the setting defaults to on.
 - In v1 only merchandise is taxed (shipping taxability varies by state; see Q-13 in [10](10-decisions-and-open-questions.md)). Automated tax (for example Stripe Tax) is
   Phase 2.
-- At checkout the buyer confirms: "By placing the order you confirm these items are for resale under your certificate on file."
+- At checkout the buyer confirms: "By placing the order you confirm these items are for resale under your certificate on file." Without a
+  certificate the sentence ends at "resale".
 
 ## 7. Stock and holds
 
@@ -219,12 +220,13 @@ stateDiagram-v2
     declined --> pending: reapply (new application)
 ```
 
-- **Approve** needs a current certificate when `tax.require_certificate_to_approve` is on: not rejected, and not expired by its own date or
+- **Apply** asks for no file. A store that has a resale certificate adds it under Business documents, also while it waits for approval.
+- **Approve** needs a current certificate only when `tax.require_certificate_to_approve` is on (default off): not rejected, and not expired by its own date or
   the date the admin enters. Effects: welcome email, prices
   visible, `approved_at`.
 - **Ask for a document** emails the contact (with the admin's note). **Decline** emails the reason and how to reapply.
-- **Reapply:** the owner of a declined store signs in and opens *Apply again*. The form is filled in with the last details; a new certificate is
-  required, and the account, password and EIN stay. It creates a new application for the same company.
+- **Reapply:** the owner of a declined store signs in and opens *Apply again*. The form is filled in with the last details, and the
+  account, password and EIN stay. It creates a new application for the same company.
 - **Renewed certificate:** an approved or on-hold store uploads one under Business documents. Staff are emailed and see it under Customers →
   *Certificate to review*, where they accept it (with its expiry date) or reject it with a reason. The store is emailed either way. Until it is
   accepted, the certificate on file counts. Accepting it does not lift a hold.

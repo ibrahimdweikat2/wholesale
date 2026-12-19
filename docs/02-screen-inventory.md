@@ -34,7 +34,7 @@ cover, tile color, summary), `bestSellers{top, rest[]}` (rank, product card, `re
 
 | Artboard | Route | Page component | Access | Props | Key interactions |
 |---|---|---|---|---|---|
-| [Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply) | `GET /apply`, `POST /apply` | `auth/apply` | guest | `businessTypes[]`, `states[]`, `approvalSla` | Certificate upload (≤ 10 MB, PDF/JPG/PNG/HEIC); submit, then the in-page confirmation state |
+| [Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply) | `GET /apply`, `POST /apply` | `auth/apply` | guest | `businessTypes[]`, `states[]`, `approvalSla` | Submit, then the in-page confirmation state |
 | [SignIn](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SignIn) | `GET /login` (Fortify) | `auth/login` | guest | — | Remember me, forgot password (`auth/forgot-password`, `auth/reset-password` from the starter kit, restyled) |
 | [Sales](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Sales) | `GET /sales` | `storefront/sales` | public | `headlineOffers[]`, `kinds[]` with counts, `items[]` (offer card: badge, endsAt, `price?{now, was}`, unit) | Filter by offer kind (query `?kind=`), add/stepper |
 | [Catalog](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Catalog) | `GET /catalog/{category?}` | `storefront/catalog` | public | `categories[]` with counts, `filters{brands[], soldAs[], beadSizes[], colors[]}`, `products` (paginated), `sort`, `query` | Tabs, sort, filters, search (`?q=`), infinite scroll or pagination, add/stepper |

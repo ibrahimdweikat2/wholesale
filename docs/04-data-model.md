@@ -56,7 +56,7 @@ erDiagram
 | stripe_id, pm_type, pm_last_four | Cashier columns | One Stripe customer per store |
 
 Index: `status`. The customer list status is **derived**: `on_hold` → On hold; else if the current certificate expires within
-`[60]` days → Certificate expiring; else Active.
+`[60]` days, or ran out → Certificate expiring; else Active. A store that never had one is Active.
 
 ### `users`
 
@@ -327,7 +327,7 @@ and the audit trail.
 | `store` | legal_name `[Company legal name]`, site_name "AMANA", support_email, support_phone, warehouse_location `[Warehouse district, city]`, timezone `[Warehouse time zone]`, approval_sla_text `[1 business day]` |
 | `order_rules` | minimum_cents `[25000]`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
 | `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to |
-| `tax` | require_certificate_to_approve `true`, charge_tax_without_certificate `true` |
+| `tax` | require_certificate_to_approve `false`, charge_tax_without_certificate `true` |
 | `alerts` | new_order `true`, new_application `true`, offline_payment_paid `false` |
 | `appearance` | palette `category_pastels` |
 | `calendar` | holidays `[dates]` |

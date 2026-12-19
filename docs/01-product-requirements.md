@@ -95,9 +95,9 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Apply** ([Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply))
 
-- As a store owner, I apply for a wholesale account with my business documents.
-  - AC: Three fieldsets. *Your store*: store name, business type (beauty supply, retail, salon, pharmacy, online shop), website/Instagram (optional). *Business documents*: EIN, resale certificate upload (PDF or photo, ≤ 10 MB). *Address and contact*: street, city, state, ZIP, name, email, password.
-  - AC: A required attestation: "I buy for resale in my store or salon, and the documents above are mine."
+- As a store owner, I apply for a wholesale account with my business details.
+  - AC: Three fieldsets. *Your store*: store name, business type (beauty supply, retail, salon, pharmacy, online shop), website/Instagram (optional). *Tax ID*: EIN. No file is asked for (ADR-028). *Address and contact*: street, city, state, ZIP, name, email, password.
+  - AC: A required attestation: "I buy for resale in my store or salon, and the details above are correct."
   - AC: On submit the confirmation shows Submitted ✓ → Verifying your store → Account approved (next). The account exists in `pending` state and can sign in.
   - AC: Admins receive a "New account application" email if that alert is on.
 
@@ -155,11 +155,11 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Applications** ([AdminApplications](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminApplications))
 
-- AC: Tabs: Waiting / Asked for a document / Approved / Declined. The list shows a certificate flag.
+- AC: Tabs: Waiting / Asked for a document / Approved / Declined. The list shows which stores have a certificate on file.
 - AC: The detail shows contact, EIN (with name-match note), store address, website/social, and the certificate file (opened via a temporary signed URL) with its expiry.
 - AC: A review checklist (EIN matches business name; certificate signed and not expired; address is a store or salon, not a home).
 - AC: Actions: **Approve account** (welcome email, prices turn on), **Ask for a document** (email asking for the upload), **Decline** (email with the reason and how to reapply).
-- AC: If the setting "Require a resale certificate to approve" is on, Approve is blocked when no valid certificate is on file.
+- AC: If the setting "Require a resale certificate to approve" is on (it is off by default), Approve is blocked when no valid certificate is on file.
 
 **Payments** ([AdminPayments](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminPayments))
 

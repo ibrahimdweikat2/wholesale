@@ -6,7 +6,6 @@ use App\Enums\ApplicationStatus;
 use App\Enums\BusinessType;
 use App\Enums\CompanyRole;
 use App\Enums\CompanyStatus;
-use App\Enums\DocumentStatus;
 use App\Enums\Role;
 use App\Exceptions\BusinessRuleViolation;
 use App\Http\Controllers\Checkout\CheckoutController;
@@ -19,7 +18,6 @@ use App\Support\Settings;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -29,6 +27,7 @@ use Illuminate\Validation\Rules\Password;
 /**
  * "Apply for a wholesale account" replaces self-registration (docs/01 §3.2).
  * The owner of a declined store sends a new application from the same screen, signed in to the same account (docs/05 §8.3).
+ * There is no file to upload: a store that has a resale certificate adds it later under Business documents (ADR-028).
  */
 class ApplyController extends Controller
 {
@@ -37,7 +36,6 @@ class ApplyController extends Controller
     private const MESSAGES = [
         'ein.regex' => 'Enter the EIN as 12-3456789.',
         'attest.accepted' => 'Please confirm you buy for resale.',
-        'certificate.required' => 'Upload your state resale certificate.',
         'email.unique' => 'This email already has an account. Sign in with it; if your application was declined, you can apply again from your account page.',
     ];
 
@@ -70,7 +68,7 @@ class ApplyController extends Controller
             'password' => ['required', Password::defaults(), 'min:8'],
         ], self::MESSAGES);
 
-        $user = DB::transaction(function () use ($data, $request) {
+        $user = DB::transaction(function () use ($data) {
             $company = Company::create($this->storeDetails($data) + ['status' => CompanyStatus::Pending]);
 
             $user = User::create([
@@ -83,7 +81,7 @@ class ApplyController extends Controller
             ]);
 
             $company->addresses()->create(['label' => 'Store', 'is_default' => true, 'is_storefront' => true] + $this->storeAddress($data));
-            $this->submit($company, $user, $request->file('certificate'), $data['state']);
+            $this->submit($company, $user);
 
             return $user;
         });
@@ -95,7 +93,7 @@ class ApplyController extends Controller
         return $this->goTo('/account');
     }
 
-    /** A declined store applies again: same account and company, corrected details, a new certificate and a new application. */
+    /** A declined store applies again: same account and company, corrected details and a new application. */
     private function reapply(Request $request, User $user): JsonResponse
     {
         $data = $request->validate([
@@ -104,7 +102,7 @@ class ApplyController extends Controller
             'ein' => ['nullable', 'string', self::EIN],
         ], self::MESSAGES);
 
-        $company = DB::transaction(function () use ($data, $request, $user) {
+        $company = DB::transaction(function () use ($data, $user) {
             $company = Company::query()->lockForUpdate()->findOrFail($user->company_id);
             if ($company->status !== CompanyStatus::Declined) {
                 throw new BusinessRuleViolation('We already have your new application.');
@@ -112,7 +110,7 @@ class ApplyController extends Controller
 
             $company->update($this->storeDetails($data) + ['status' => CompanyStatus::Pending]);
             $company->addresses()->updateOrCreate(['is_storefront' => true], ['line2' => null] + $this->storeAddress($data));
-            $this->submit($company, $user, $request->file('certificate'), $data['state']);
+            $this->submit($company, $user);
 
             return $company;
         });
@@ -122,18 +120,8 @@ class ApplyController extends Controller
         return $this->goTo('/account');
     }
 
-    private function submit(Company $company, User $user, UploadedFile $certificate, string $state): void
+    private function submit(Company $company, User $user): void
     {
-        $company->documents()->create([
-            'type' => 'resale_certificate',
-            'disk' => 'local',
-            'path' => $certificate->store('certificates/'.$company->id, 'local'),
-            'original_name' => $certificate->getClientOriginalName(),
-            'mime' => (string) $certificate->getMimeType(),
-            'size_bytes' => (int) $certificate->getSize(),
-            'issuing_state' => $state,
-            'status' => DocumentStatus::PendingReview,
-        ]);
         $company->applications()->create([
             'submitted_by' => $user->id,
             'status' => ApplicationStatus::Pending,
@@ -148,7 +136,6 @@ class ApplyController extends Controller
             'store_name' => ['required', 'string', 'max:120'],
             'business_type' => ['required', Rule::enum(BusinessType::class)],
             'website' => ['nullable', 'string', 'max:200'],
-            'certificate' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,heic', 'max:10240'],
             'line1' => ['required', 'string', 'max:160'],
             'city' => ['required', 'string', 'max:80'],
             'state' => ['required', Rule::in(CheckoutController::states())],

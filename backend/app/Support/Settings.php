@@ -48,7 +48,7 @@ final class Settings
                 'check_payable_to' => '[Company legal name]',
             ],
             'tax' => [
-                'require_certificate_to_approve' => true,
+                'require_certificate_to_approve' => false,
                 'charge_tax_without_certificate' => true,
             ],
             'alerts' => [

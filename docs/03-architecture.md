@@ -127,8 +127,8 @@ frontend/                    # React app
 - **Sanctum SPA authentication**: the React app signs in with Laravel's session cookie, not with tokens in JavaScript.
   `statefulApi()` gives requests from `SANCTUM_STATEFUL_DOMAINS` the session, cookie encryption and CSRF checks.
 - **Fortify** (headless, `/api/auth/*`) handles login, logout, password reset and email verification. Fortify's
-  registration feature is **off**. The `POST /api/apply` action creates the company, the owner user, the application and
-  the certificate document in one transaction. Reset and verification emails link to the React app (`frontend_url()`).
+  registration feature is **off**. The `POST /api/apply` action creates the company, the owner user and the
+  application in one transaction. Reset and verification emails link to the React app (`frontend_url()`).
 - Screens that need a recent password (Settings → Password) answer **423**; the app shows `/confirm-password`.
 
 ### 5.1 CORS and cookies

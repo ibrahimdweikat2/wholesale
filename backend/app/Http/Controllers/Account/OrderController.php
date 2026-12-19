@@ -41,7 +41,7 @@ class OrderController extends Controller
                 'account' => ['value' => $company->status->label(), 'sub' => $company->status->seesPrices() ? 'Wholesale pricing is on' : 'Pricing is off'],
                 'awaiting' => ['value' => Money::format((int) $awaiting->sum('total_cents')), 'sub' => $awaiting->count().' '.($awaiting->count() === 1 ? 'order' : 'orders').($awaiting->count() ? ' · '.$awaiting->pluck('payment_method')->map->label()->unique()->implode(', ') : '')],
                 'onTheWay' => ['value' => $all->where('status', OrderStatus::Shipped)->count().' '.($all->where('status', OrderStatus::Shipped)->count() === 1 ? 'order' : 'orders'), 'sub' => 'Tracking by email'],
-                'certificate' => ['value' => $cert?->isCurrent() ? 'On file' : ($cert ? $cert->status->label() : 'Missing'), 'sub' => $cert?->expires_at ? 'Expires '.$cert->expires_at->format('m/Y') : 'Upload one in Business documents'],
+                'certificate' => ['value' => $cert?->isCurrent() ? 'On file' : ($cert ? $cert->status->label() : 'Not on file'), 'sub' => $cert?->expires_at ? 'Expires '.$cert->expires_at->format('m/Y') : ($cert ? 'See Business documents' : 'Optional. Add one in Business documents')],
             ],
             'filters' => collect(['all' => 'All', 'await' => 'Awaiting payment', 'proc' => 'Processing', 'ship' => 'Shipped', 'done' => 'Delivered'])
                 ->map(fn ($name, $id) => ['id' => $id, 'name' => $name, 'count' => $id === 'all' ? $all->count() : $all->whereIn('status', $buckets[$id])->count()])->values(),

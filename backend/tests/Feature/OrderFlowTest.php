@@ -14,7 +14,6 @@ use App\Notifications\Notice;
 use App\Services\CartService;
 use App\Services\Stock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
 use Tests\Concerns\SeedsDemo;
 use Tests\TestCase;
@@ -35,7 +34,6 @@ class OrderFlowTest extends TestCase
         auth()->logout();
         $this->postJson('/api/apply', [
             'store_name' => 'New Glow Store', 'business_type' => 'beauty_supply', 'ein' => '12-3456789',
-            'certificate' => UploadedFile::fake()->create('cert.pdf', 120, 'application/pdf'),
             'line1' => '1 Main St', 'city' => 'Austin', 'state' => 'TX', 'zip' => '78701',
             'name' => 'Nia Owner', 'email' => 'nia@example.com', 'password' => 'password123', 'attest' => '1',
         ])->assertOk()->assertJsonPath('redirect', '/account');
@@ -44,17 +42,20 @@ class OrderFlowTest extends TestCase
         $this->assertSame(CompanyStatus::Pending, $user->company->status);
         $this->assertFalse($user->canSeePrices());
 
+        $this->assertSame(0, $user->company->documents()->count(), 'no certificate is asked for (ADR-028)');
+
         $application = AccountApplication::where('company_id', $user->company_id)->first();
         // The apply request signed Nia in; Sanctum ties a session to one password, so start a new one for the admin.
         $this->flushSession();
         $this->actingAs($this->user('admin@lumiere.test'))
-            ->postJson("/api/admin/applications/{$application->id}/approve", ['checklist' => ['ein_matches' => true], 'certificate_expires' => now()->addYear()->toDateString()])
-            ->assertOk();
+            ->postJson("/api/admin/applications/{$application->id}/approve", ['checklist' => ['ein_matches' => true]])
+            ->assertOk()->assertJsonPath('toast.type', 'success');
 
         $user->refresh()->markEmailAsVerified();
         $this->assertSame(CompanyStatus::Approved, $user->company->fresh()->status);
         $this->assertTrue($user->fresh()->canOrder());
-        $this->assertTrue($user->company->fresh()->isTaxExempt());
+        $this->assertFalse($user->company->fresh()->isTaxExempt(), 'only a certificate makes orders tax-free');
+        $this->assertSame('active', $user->company->fresh()->customerStatus());
         Notification::assertSentTo($user, Notice::class, fn (Notice $n) => str_contains($n->subject, 'approved'));
     }
 

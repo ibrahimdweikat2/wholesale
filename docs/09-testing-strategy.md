@@ -47,7 +47,7 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 
 ## 4. Critical journeys (E2E)
 
-1. Guest → Apply (with certificate) → admin approves → buyer verifies email → prices visible.
+1. Guest → Apply (no file) → admin approves → buyer verifies email → prices visible.
 2. Buyer builds the example cart (color matrix, beads by the dozen) → cart totals match → checkout by **card** (Stripe test card)
    → webhook → order paid → admin packs → ships with tracking → buyer sees *Shipped*.
 3. Buyer checks out with **Zelle** → confirmation shows the amount and memo → admin marks paid → order to pack.

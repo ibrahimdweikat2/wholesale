@@ -45,7 +45,7 @@ class OverviewController extends Controller
                 'id' => $a->id,
                 'initial' => $a->company->initial(),
                 'name' => $a->company->display_name,
-                'meta' => $a->company->business_type->label().' · '.($a->company->addresses()->where('is_storefront', true)->value('city') ?? '').' · '.($a->company->latestCertificate() ? 'certificate uploaded' : 'certificate missing'),
+                'meta' => $a->company->business_type->label().' · '.($a->company->addresses()->where('is_storefront', true)->value('city') ?? '').($a->company->latestCertificate() ? ' · certificate uploaded' : ''),
             ]),
             'payments' => $waiting->take(4)->map(fn (Payment $p) => [
                 'id' => $p->id,

@@ -15,7 +15,7 @@ export default function Documents({ documents, states }: { documents: Doc[]; sta
         <>
             <Head title="Business documents" />
             <h1 className="font-display text-[44px] leading-none tracking-tight md:text-[52px]">Business documents</h1>
-            <p className="mt-2 max-w-[600px] text-[15px] text-mute">Your state resale certificate keeps your orders tax-exempt. Upload a new one before it expires.</p>
+            <p className="mt-2 max-w-[600px] text-[15px] text-mute">Optional. With a state resale certificate on file your orders are tax-exempt. Upload a new one before it expires.</p>
 
             <div className="mt-6 flex flex-col gap-2.5">
                 {documents.map((d) => (

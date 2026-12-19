@@ -75,8 +75,9 @@ class AccountLifecycleTest extends TestCase
         Notification::assertSentTo($buyer, Notice::class, fn (Notice $n) => in_array('Reason: Not signed', $n->lines, true));
     }
 
-    public function test_an_account_is_not_approved_with_an_expired_or_rejected_certificate(): void
+    public function test_when_required_an_account_is_not_approved_without_a_current_certificate(): void
     {
+        Settings::set('tax', ['require_certificate_to_approve' => true]);
         $company = $this->user('rose@lumiere.test')->company;
         $application = $company->latestApplication;
         $approve = fn (array $data = []) => $this->as($this->admin)->postJson("/api/admin/applications/{$application->id}/approve", $data)->assertOk();
@@ -90,9 +91,15 @@ class AccountLifecycleTest extends TestCase
         $refused($approve(), 'has expired');
         $company->documents()->update(['expires_at' => null, 'status' => DocumentStatus::Rejected]);
         $refused($approve(['certificate_expires' => now()->addYear()->toDateString()]), 'was rejected');
+        $none = $this->user('kiki@lumiere.test')->company;
+        $this->postJson("/api/admin/applications/{$none->latestApplication->id}/approve")->assertJsonPath('toast.message', fn (string $m) => str_contains($m, 'has no resale certificate'));
+        $this->getJson('/api/admin/applications')->assertJsonPath('certificateRequired', true);
+
+        // The update of 19 December 2026 turns it off once, also where it was saved as on.
+        (require database_path('migrations/2026_12_19_000100_make_certificates_optional.php'))->up();
+        $this->getJson('/api/admin/applications')->assertJsonPath('certificateRequired', false);
 
         // Not required: the account opens, but the rejected certificate still makes nothing tax-free.
-        Settings::set('tax', ['require_certificate_to_approve' => false]);
         $approve()->assertJsonPath('toast.type', 'success');
         $this->assertSame(CompanyStatus::Approved, $company->fresh()->status);
         $this->assertFalse($company->fresh()->isTaxExempt());
@@ -113,7 +120,7 @@ class AccountLifecycleTest extends TestCase
             ->assertJsonPath('reapply.store_name', 'Rose Avenue Beauty')->assertJsonPath('reapply.city', 'Shreveport')
             ->assertJsonPath('reapply.note', 'The certificate is not signed.')->assertJsonMissingPath('reapply.ein');
 
-        $form = ['store_name' => 'Rose Avenue Beauty', 'business_type' => 'salon', 'line1' => '20 Rose Ave', 'city' => 'Shreveport', 'state' => 'LA', 'zip' => '71101', 'certificate' => $this->pdf(), 'attest' => '1'];
+        $form = ['store_name' => 'Rose Avenue Beauty', 'business_type' => 'salon', 'line1' => '20 Rose Ave', 'city' => 'Shreveport', 'state' => 'LA', 'zip' => '71101', 'attest' => '1'];
         $ein = $company->fresh()->ein;
         $this->post('/api/apply', $form, ['Accept' => 'application/json'])->assertOk()->assertJsonPath('redirect', '/account');
 

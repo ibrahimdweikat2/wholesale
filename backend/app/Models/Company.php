@@ -129,8 +129,12 @@ class Company extends Model
             return 'hold';
         }
 
+        // A store that never had a certificate is simply active: it is optional.
         $cert = $this->currentCertificate();
-        if ($cert === null || ($cert->expires_at !== null && $cert->expires_at->lte(now()->addDays(60)))) {
+        $expiring = $cert !== null
+            ? $cert->expires_at !== null && $cert->expires_at->lte(now()->addDays(60))
+            : $this->documents()->where('type', 'resale_certificate')->whereIn('status', [DocumentStatus::Accepted, DocumentStatus::Expired])->exists();
+        if ($expiring) {
             return 'expiring';
         }
 

@@ -31,6 +31,8 @@ type Props = {
     tabs: { id: string; name: string; count: number }[];
     list: { id: number; initial: string; name: string; type: string; sent: string; hasCert: boolean }[];
     selected: Detail | null;
+    /** Admin → Settings → Tax. Off by default: a store may have no certificate. */
+    certificateRequired: boolean;
 };
 
 const CHECKS: [string, string][] = [
@@ -40,7 +42,7 @@ const CHECKS: [string, string][] = [
 ];
 
 /** AdminApplications artboard. */
-export default function Applications({ tab, tabs, list, selected }: Props) {
+export default function Applications({ tab, tabs, list, selected, certificateRequired }: Props) {
     const [checks, setChecks] = useState<Record<string, boolean>>(selected?.checklist ?? {});
     const [expires, setExpires] = useState(selected?.certificate?.expires ?? '');
     const [note, setNote] = useState('');
@@ -63,7 +65,7 @@ export default function Applications({ tab, tabs, list, selected }: Props) {
     return (
         <>
             <Head title="Account applications" />
-            <AdminTitle title="Account applications" sub="Approve stores that sell to the public: check the EIN, the resale certificate and that the address is a real shop or salon." />
+            <AdminTitle title="Account applications" sub="Approve stores that sell to the public: check the EIN and that the address is a real shop or salon." />
             <div className="mt-[18px]">
                 <PillGroup size="sm" options={tabs} value={tab} onChange={(t) => go('/admin/applications', { tab: t })} />
             </div>
@@ -86,9 +88,11 @@ export default function Applications({ tab, tabs, list, selected }: Props) {
                                     {a.type} · sent {a.sent}
                                 </span>
                             </span>
-                            <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: a.hasCert ? '#CDEFE3' : '#FCDCC5' }}>
-                                {a.hasCert ? 'Certificate' : 'No certificate'}
-                            </span>
+                            {(a.hasCert || certificateRequired) && (
+                                <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: a.hasCert ? '#CDEFE3' : '#FCDCC5' }}>
+                                    {a.hasCert ? 'Certificate' : 'No certificate'}
+                                </span>
+                            )}
                         </button>
                     ))}
                 </Card>
@@ -117,12 +121,16 @@ export default function Applications({ tab, tabs, list, selected }: Props) {
                             <Fact k="Website or social" v={selected.website ?? '—'} s="Should show a retail shop" />
                         </div>
 
-                        <div className="flex items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed p-4" style={{ borderColor: selected.certificate ? '#D9D8D3' : '#F2A97C' }}>
+                        <div className="flex items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed p-4" style={{ borderColor: selected.certificate || !certificateRequired ? '#D9D8D3' : '#F2A97C' }}>
                             <FileText className="size-[34px] shrink-0" aria-hidden />
                             <div className="flex-1">
-                                <div className="text-[15px] font-semibold">{selected.certificate?.name ?? 'No resale certificate uploaded'}</div>
+                                <div className="text-[15px] font-semibold">{selected.certificate?.name ?? 'No resale certificate'}</div>
                                 <div className="text-[13px] text-mute">
-                                    {selected.certificate ? `${selected.certificate.status}${selected.certificate.state ? ` · ${selected.certificate.state}` : ''}` : 'Ask the store to upload one before approving'}
+                                    {selected.certificate
+                                        ? `${selected.certificate.status}${selected.certificate.state ? ` · ${selected.certificate.state}` : ''}`
+                                        : certificateRequired
+                                          ? 'Ask the store to upload one before approving'
+                                          : 'Optional. The store can add one later under Business documents'}
                                 </div>
                             </div>
                             {selected.certificate && (
@@ -134,7 +142,7 @@ export default function Applications({ tab, tabs, list, selected }: Props) {
 
                         <fieldset className="flex flex-col gap-1">
                             <legend className="mb-1.5 text-[15px] font-semibold">Review checklist</legend>
-                            {CHECKS.map(([k, label]) => (
+                            {CHECKS.filter(([k]) => k !== 'certificate_valid' || selected.certificate || certificateRequired).map(([k, label]) => (
                                 <label key={k} className="flex min-h-9 items-center gap-2.5 text-sm">
                                     <input type="checkbox" className="size-[18px]" checked={!!checks[k]} disabled={!selected.open} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />
                                     {label}
@@ -144,11 +152,13 @@ export default function Applications({ tab, tabs, list, selected }: Props) {
 
                         {selected.open ? (
                             <>
-                                <div className="grid gap-3 sm:grid-cols-2">
-                                    <label className="label">
-                                        Certificate expires on
-                                        <input className="field" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-                                    </label>
+                                <div className={cn('grid gap-3', selected.certificate && 'sm:grid-cols-2')}>
+                                    {selected.certificate && (
+                                        <label className="label">
+                                            Certificate expires on
+                                            <input className="field" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
+                                        </label>
+                                    )}
                                     <label className="label">
                                         <span>Message to the store <span className="hint">(for "ask" or "decline")</span></span>
                                         <input className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Please upload a signed certificate" />

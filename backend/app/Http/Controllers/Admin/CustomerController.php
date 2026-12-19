@@ -98,7 +98,7 @@ class CustomerController extends Controller
             'orders' => $c->orders->count(),
             'spent' => Money::format($c->spentCents()),
             'pay' => $usual ?? '—',
-            'cert' => $cert ? ($cert->isCurrent() ? 'Expires '.($cert->expires_at?->format('M Y') ?? '—') : $cert->status->label()) : 'Missing',
+            'cert' => $cert ? ($cert->isCurrent() ? 'Expires '.($cert->expires_at?->format('M Y') ?? '—') : $cert->status->label()) : 'None',
             'certUrl' => $cert?->signedUrl(),
             'toReview' => $c->certificatesToReview->map(fn (BusinessDocument $d) => [
                 'id' => $d->id, 'name' => $d->original_name, 'state' => $d->issuing_state,
