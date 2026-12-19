@@ -75,10 +75,6 @@ export default function Login() {
                             Apply for a wholesale account
                         </Link>
                     </div>
-                    <div className="mt-6 rounded-2xl bg-surface p-4 text-[13px] leading-relaxed text-mute">
-                        <b className="text-ink">Demo accounts</b> (password <code>password</code>): buyer@lumiere.test · rose@lumiere.test (pending) · owner@lumiere.test (super admin) · admin@lumiere.test ·
-                        warehouse@lumiere.test (packing)
-                    </div>
                 </div>
             </div>
         </div>
