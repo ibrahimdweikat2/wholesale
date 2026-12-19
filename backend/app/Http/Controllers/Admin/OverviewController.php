@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AccountApplication;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Services\Sales;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
 use Illuminate\Http\JsonResponse;
@@ -16,11 +17,10 @@ use Illuminate\Http\Request;
 
 class OverviewController extends Controller
 {
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(Request $request, Sales $sales): JsonResponse
     {
-        $tz = BusinessCalendar::timezone();
-        $startOfToday = now()->setTimezone($tz)->startOfDay()->utc();
-        $today = Order::where('placed_at', '>=', $startOfToday)->where('status', '!=', OrderStatus::Cancelled);
+        $now = BusinessCalendar::local(now());
+        $today = Order::where('placed_at', '>=', $now->startOfDay()->utc())->where('status', '!=', OrderStatus::Cancelled);
 
         $waiting = Payment::with('order.company')
             ->whereIn('status', [PaymentStatus::Waiting, PaymentStatus::Received])
@@ -31,10 +31,11 @@ class OverviewController extends Controller
         $packing = Order::with(['company', 'lines'])->whereIn('status', [OrderStatus::Paid, OrderStatus::Packing])->oldest('paid_at')->take(8)->get();
 
         return $this->page([
-            'today' => now()->setTimezone($tz)->format('l, F j'),
+            'today' => $now->format('l, F j'),
+            'sales' => $sales->summary(),
             'stats' => [
                 'ordersToday' => (clone $today)->count(),
-                'salesToday' => Money::format((int) (clone $today)->sum('total_cents')),
+                'orderedToday' => Money::format((int) (clone $today)->sum('total_cents')),
                 'waitingAmount' => Money::format((int) $waiting->sum('amount_cents')),
                 'waitingCount' => $waiting->count(),
                 'pendingApps' => $pending->count(),

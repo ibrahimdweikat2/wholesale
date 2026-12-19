@@ -146,7 +146,9 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Overview** ([Admin](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Admin))
 
-- AC: Greeting with the date. Stat cards: Orders today (count + sales), Waiting on payment (amount + count of Zelle/check), New applications (count + oldest waiting), To pack (paid, not shipped).
+- AC: **Sales** *(added; not in the design)*: today, this month, last month and this year, each with the number of paid orders. Only confirmed
+  money counts: Zelle and checks from the day an admin confirms them. Under each amount: the change in percent from the day, month or year before ([05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)).
+- AC: Greeting with the date. Stat cards: Orders today (count + amount ordered, paid or not), Waiting on payment (amount + count of Zelle/check), New applications (count + oldest waiting), To pack (paid, not shipped).
 - AC: Inline lists with one-click actions: applications (Approve/Decline), payments to confirm (Mark as paid), packing queue oldest-first (Start packing → Mark shipped).
 
 **Orders** ([AdminOrders](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminOrders))

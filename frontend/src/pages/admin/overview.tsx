@@ -8,16 +8,34 @@ import { useState } from 'react';
 import { AdminTitle, Card } from '@/layouts/admin-layout';
 import { Btn, Initial, StatCard, tint } from '@/components/lw/ui';
 
+type Change = { percent: number; against: string };
 type Props = {
     today: string;
-    stats: { ordersToday: number; salesToday: string; waitingAmount: string; waitingCount: number; pendingApps: number; oldestApp: string; toPack: number };
+    sales: { label: string; amount: string; orders: number; change: Change }[];
+    stats: { ordersToday: number; orderedToday: string; waitingAmount: string; waitingCount: number; pendingApps: number; oldestApp: string; toPack: number };
     apps: { id: number; initial: string; name: string; meta: string }[];
     payments: { id: number; number: string; amount: string; method: string; color: string; who: string }[];
     packing: { number: string; who: string; img: string | null; items: string; ship: string; state: string; status: string; color: string; next: string | null; needsTracking: boolean }[];
 };
 
+/** How sales moved since the period before: "▲ 35.2% vs November". 0% also when there is nothing to compare with. */
+function SalesChange({ percent, against }: Change) {
+    if (!percent) return <span className="block text-mute">0% vs {against}</span>;
+    const up = percent > 0;
+    return (
+        <span className="block">
+            <span className={up ? 'font-semibold text-[#17633F]' : 'font-semibold text-danger'}>
+                <span aria-hidden>{up ? '▲' : '▼'} </span>
+                <span className="sr-only">{up ? 'Up ' : 'Down '}</span>
+                {Math.abs(percent).toLocaleString('en-US')}%
+            </span>{' '}
+            vs {against}
+        </span>
+    );
+}
+
 /** Admin artboard: overview. */
-export default function Overview({ today, stats, apps, payments, packing }: Props) {
+export default function Overview({ today, sales, stats, apps, payments, packing }: Props) {
     const { auth } = useSession();
     const dispatch = useAppDispatch();
     const [busy, setBusy] = useState<string | null>(null);
@@ -43,8 +61,32 @@ export default function Overview({ today, stats, apps, payments, packing }: Prop
                 }
             />
 
-            <div className="mt-[22px] grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard label="Orders today" value={stats.ordersToday} sub={`${stats.salesToday} in sales`} />
+            <section className="mt-[22px]">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <h2 className="text-lg font-semibold">Sales</h2>
+                    <span className="text-[13px] text-mute">Paid orders only. Zelle and checks count once you confirm the payment.</span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                    {sales.map((s, i) => (
+                        <StatCard
+                            key={s.label}
+                            label={s.label}
+                            value={s.amount}
+                            sub={
+                                <>
+                                    <SalesChange {...s.change} />
+                                    {s.orders.toLocaleString('en-US')} paid {s.orders === 1 ? 'order' : 'orders'}
+                                </>
+                            }
+                            tint={i === 0 ? '#CDEFE3' : undefined}
+                        />
+                    ))}
+                </div>
+            </section>
+
+            <h2 className="mt-[22px] text-lg font-semibold">Orders and tasks</h2>
+            <div className="mt-2.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard label="Orders today" value={stats.ordersToday} sub={`${stats.orderedToday} ordered, paid or not`} />
                 <StatCard label="Waiting on payment" value={stats.waitingAmount} sub={`${stats.waitingCount} Zelle and check orders`} tint="#FCDCC5" />
                 <StatCard label="New applications" value={stats.pendingApps} sub={stats.oldestApp} tint="#F9D3DF" />
                 <StatCard label="To pack" value={stats.toPack} sub="Paid orders not shipped yet" tint="#E3E8D0" />

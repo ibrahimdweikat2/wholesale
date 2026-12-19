@@ -224,7 +224,10 @@ export const router = createBrowserRouter([
                     {
                         Component: AdminLayout,
                         children: [
-                            { index: true, element: screen(admin.fetchOverview, AdminOverview, <AdminSkeleton />) },
+                            {
+                                index: true,
+                                element: screen(admin.fetchOverview, AdminOverview, <AdminSkeleton sales />),
+                            },
                             {
                                 path: 'orders',
                                 element: screen(admin.fetchAdminOrders, AdminOrders, <AdminSkeleton stats={false} />),

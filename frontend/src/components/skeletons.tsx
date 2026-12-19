@@ -295,14 +295,22 @@ export function FormSkeleton({ fields = 3 }: { fields?: number }) {
 }
 
 /** Back office screens: title, stat cards, a list card and a detail card (white on the gray canvas). */
-export function AdminSkeleton({ detail = true, stats = true }: { detail?: boolean; stats?: boolean }) {
+export function AdminSkeleton({
+    detail = true,
+    stats = true,
+    sales = false,
+}: {
+    detail?: boolean;
+    stats?: boolean;
+    sales?: boolean;
+}) {
     return (
         <Busy>
             <Skeleton className="h-12 w-64 rounded-2xl bg-white md:h-[52px]" />
             <Skeleton className="mt-3 h-4 w-96 max-w-full rounded-full bg-white" />
             {stats && (
                 <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-                    {Array.from({ length: 4 }, (_, i) => (
+                    {Array.from({ length: sales ? 8 : 4 }, (_, i) => (
                         <Skeleton key={i} className="h-[104px] rounded-[20px] bg-white" />
                     ))}
                 </div>

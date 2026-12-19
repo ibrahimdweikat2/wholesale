@@ -244,6 +244,15 @@ stateDiagram-v2
 - **Best sellers this month:** on the 1st of each month, rank active products for the previous calendar month by
   **reorders** (the number of distinct companies that bought the product in 2 or more orders), ties broken by units sold. Store the top 6
   in `best_seller_rankings`. #1 is "Most reordered".
+- **Sales** (admin overview): the money that came in today, this calendar month, the last one and this calendar year, in the time zone of the store.
+  - A payment counts **once it is confirmed, on that day**, not on the day of the order: a card when Stripe charged it, Zelle when an admin marks it
+    paid, a check when an admin marks it cleared. A check that is only deposited does not count yet.
+  - The amount is what the store paid: the order total with shipping and tax, less refunds made in Stripe.
+  - A cancelled order is no sale, even if it was paid: its money goes back. Refunds and cancellations lower the period in which the order was paid.
+  - Each amount is compared with **the whole period before it**: yesterday, the month before, last year. That is also so while the current one is still
+    running (the owner's choice), so today, this month and this year usually show a decrease until they are nearly over.
+  - Without sales in the earlier period the change is shown as 0%.
+  - "Orders today" on the same screen is something else: every order placed today, paid or not.
 - **Visitors:** every visitor counts **once a day**, and a month is the sum of its days (somebody who comes on 3 days counts 3 times).
   - People with an account count by their account, on all their devices together. Guests count by their IP address, so people behind one
     connection are one guest (with IPv6: the first half of the address).
