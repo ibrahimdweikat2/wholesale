@@ -47,7 +47,7 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | Method | URI | Controller | Notes |
 |---|---|---|---|
 | GET | `/sanctum/csrf-cookie` | Sanctum | 204; sets the `XSRF-TOKEN` cookie. Called at start-up and after sign-in |
-| GET | `/session` | `SessionController` | Shared data of every screen (user, `can`, cart badge, top bar, theme, store rules) |
+| GET | `/session` | `SessionController` | Shared data of every screen (user, `can`, cart badge, top bar, theme, store rules). Also counts the visitor of the day |
 | POST | `/auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/email/verification-notification`, `/auth/user/confirm-password` | Fortify (headless) | Login answers `{"redirect"}` (`App\Http\Responses\LoginResponse`). The screens `/login`, `/forgot-password`, `/reset-password/{token}`, `/verify-email`, `/confirm-password` are React only. `forgot-password` answers the same for every address |
 | GET | `/auth/email/verify/{id}/{hash}` | Fortify | Signed link from the email (a browser visit); redirects to `FRONTEND_URL/account?verified=1` |
 | GET | `/apply` | `Auth\ApplyController@create` | `auth/apply`; `guest-only:reapply`; `reapply` = the last details of a declined store |
@@ -129,6 +129,7 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | GET | `/admin/top-bar` | `Admin\TopBarController@edit` | |
 | POST | `/admin/top-bar` | `Admin\TopBarController@publish` | Creates a new message row; earlier rows become history |
 | GET/PUT | `/admin/appearance` | `Admin\AppearanceController` | `staff:super`; body `palette` ∈ the 9 keys |
+| GET | `/admin/visitors` | `Admin\VisitorController` | `staff:super`; visitors today and per month |
 | GET | `/horizon` | Horizon | gate `viewHorizon` = super admin |
 
 ## 8. Webhooks

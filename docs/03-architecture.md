@@ -153,9 +153,9 @@ frontend/                    # React app
 - **Gates and abilities**, shared to the frontend as `can.*`:
   - `see-prices`: staff, or a buyer whose company is `approved` or `on_hold`.
   - `order`: a buyer whose company is `approved` (not on hold), with email verified.
-  - `admin`: role admin or super_admin, for the back office including store content (not appearance) and the team. `packing` scope only
+  - `admin`: role admin or super_admin, for the back office including store content (not appearance or visitors) and the team. `packing` scope only
     reaches fulfilment routes.
-  - `superAdmin`: role super_admin. Extra rights: appearance, and to give, change or remove the super admin role (ADR-024).
+  - `superAdmin`: role super_admin. Extra rights: appearance, visitors, and to give, change or remove the super admin role (ADR-024).
 - **Policies** for `Order`, `Company`, `Application`, `BusinessDocument`, `Product`, `Offer`, `Payment`. A buyer can only
   see their own company's orders and documents.
 
@@ -239,7 +239,8 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Sessions | A changed or reset password ends every other session, on the API (Sanctum) and on the web routes that serve private files (`authenticateSessions()`) |
 | Email address of an account | Changing it needs the password; the old address is told, the new one gets a verification link. An invitation never reuses an account whose address was not verified |
 | Emails in our name | Invitations only from approved stores with a verified owner, 20 an hour per store. Names of people cannot hold links (`PersonName`), and typed text is never a link in an email (`Markdown::withSecuredEncoding()`) |
-| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
+| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance and visitors behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
+| Addresses of visitors | The visitor count (`site_visits`) keeps a keyed hash of the IP address, never the address |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
 | Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, HSTS in production. The web server sets those of the React app (§10.1) |
 | Webhooks | Stripe signature verification (refused without a secret); status read back from Stripe; idempotency by event id |

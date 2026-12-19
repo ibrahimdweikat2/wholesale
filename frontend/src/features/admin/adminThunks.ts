@@ -19,6 +19,7 @@ export const fetchBrands = createScreenThunk('admin/brands', (arg) => adminApi.g
 export const fetchOffers = createScreenThunk('admin/offers', (arg) => adminApi.getScreen(arg));
 export const fetchTopBar = createScreenThunk('admin/topBar', (arg) => adminApi.getScreen(arg));
 export const fetchAppearance = createScreenThunk('admin/appearance', (arg) => adminApi.getScreen(arg));
+export const fetchVisitors = createScreenThunk('admin/visitors', (arg) => adminApi.getScreen(arg));
 
 /** Changes in the back office reload the screen and the sidebar counts. */
 function adminChange<Returned, Arg>(

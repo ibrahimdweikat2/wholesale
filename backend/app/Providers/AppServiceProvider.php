@@ -6,6 +6,7 @@ use App\Domain\Pricing\OfferResolver;
 use App\Listeners\HandleStripeEvent;
 use App\Models\Company;
 use App\Models\User;
+use App\Services\Visits;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -41,6 +42,7 @@ class AppServiceProvider extends ServiceProvider
             if ($event->user instanceof User) {
                 $event->user->forceFill(['last_login_at' => now()])->saveQuietly();
             }
+            rescue(fn () => app(Visits::class)->signedIn(request()));
         });
 
         Gate::define('see-prices', fn (User $user) => $user->canSeePrices());

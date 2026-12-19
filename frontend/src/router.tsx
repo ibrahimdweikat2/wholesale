@@ -64,6 +64,7 @@ const AdminProductForm = lazyPage(() => import('@/pages/admin/products/form'));
 const AdminProducts = lazyPage(() => import('@/pages/admin/products/index'));
 const AdminSettings = lazyPage(() => import('@/pages/admin/settings'));
 const AdminTopBar = lazyPage(() => import('@/pages/admin/top-bar'));
+const AdminVisitors = lazyPage(() => import('@/pages/admin/visitors'));
 const Apply = lazyPage(() => import('@/pages/auth/apply'));
 const Invitation = lazyPage(() => import('@/pages/auth/invitation'));
 const CartPage = lazyPage(() => import('@/pages/cart/show'));
@@ -243,6 +244,10 @@ export const router = createBrowserRouter([
                             {
                                 path: 'customers',
                                 element: screen(admin.fetchCustomers, AdminCustomers, <AdminSkeleton stats={false} />),
+                            },
+                            {
+                                path: 'visitors',
+                                element: screen(admin.fetchVisitors, AdminVisitors, <AdminSkeleton detail={false} />),
                             },
                             {
                                 path: 'settings',

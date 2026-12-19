@@ -49,6 +49,7 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
               { href: '/admin/applications', label: 'Applications', count: adminCounts?.applications, tint: '#F9D3DF' },
               { href: '/admin/payments', label: 'Payments', count: adminCounts?.payments, tint: '#FCDCC5' },
               { href: '/admin/customers', label: 'Customers', count: adminCounts?.customers, tint: '#F6EBB5' },
+              ...(can.superAdmin ? [{ href: '/admin/visitors', label: 'Visitors' }] : []),
               { href: '/admin/settings', label: 'Settings' },
           ]
         : [{ href: '/admin/orders', label: 'Orders', count: adminCounts?.orders }];

@@ -76,7 +76,7 @@ Every admin page shares `layouts/admin-layout` (dark sidebar, nav counters from 
 ## 4. Super admin (canvas page "Super admin")
 
 The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin layout** shows two nav groups:
-*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Appearance* is for super admins only; packing-only staff see only Orders.
+*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Visitors* and *Appearance* are for super admins only; packing-only staff see only Orders.
 
 | Artboard | Route | Page component | Props | Key interactions |
 |---|---|---|---|---|
@@ -87,6 +87,7 @@ The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin lay
 | [SuperOffers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperOffers) | `GET/POST /admin/offers`, `PUT /admin/offers/{offer}`, `POST /admin/offers/{offer}/toggle` | `admin/offers` | `offers[]` (with computed status), `targets{products[], categories[], brands[]}` | Type pills, target pickers, unit scope, dates, switches, live sales-card preview, pause/resume |
 | [SuperAnnouncement](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperAnnouncement) | `GET /admin/top-bar`, `POST /admin/top-bar` | `admin/top-bar` | `current`, `history[]`, `colors[]` | Text length hints, link, color, show switches, "Use again", desktop and phone previews, publish |
 | **Appearance** *(added)* | `GET/PUT /admin/appearance` | `admin/appearance` | `palettes[]` (9 token sets), `current` | Pick a palette; the preview grid looks like the *Palettes* artboard; save, which busts the theme cache |
+| **Visitors** *(added)* | `GET /admin/visitors` | `admin/visitors` | `today`, `months[]` (newest first, at most 12), `since`, `timezone` | Read only: three numbers and a table with a bar per month (no bars on a phone) |
 
 ## 5. Shared UI (every buyer page)
 
@@ -127,4 +128,4 @@ Main, Palettes, HomeMobile, Apply, SignIn, Sales, Catalog, Product, ProductPerfu
 Account, CatalogMobile, ProductMobile, ProductPerfumeMobile, ProductKayaliMobile, SalesMobile, CartMobile,
 CheckoutMobile, AccountMobile, Admin, AdminOrders, AdminApplications, AdminPayments, AdminCustomers,
 AdminSettings, SuperProducts, SuperCategories, SuperBrands, SuperOffers, SuperAnnouncement.
-Added: Appearance, Products list, the account sub-pages, order detail and the checkout confirmation route.
+Added: Appearance, Visitors, Products list, the account sub-pages, order detail and the checkout confirmation route.

@@ -107,7 +107,7 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
 
 /*
 | Admin back office. fulfilment = any staff; admin = full admins and the super admin;
-| super = super admin (appearance).
+| super = super admin (appearance, visitors).
 | Only a super admin may grant, change or remove the super admin role (SettingsController).
 */
 Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(function () {
@@ -167,5 +167,6 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
     Route::middleware('staff:super')->group(function () {
         Route::get('/appearance', [Admin\ContentController::class, 'appearance'])->name('admin.appearance');
         Route::put('/appearance', [Admin\ContentController::class, 'saveAppearance']);
+        Route::get('/visitors', Admin\VisitorController::class)->name('admin.visitors');
     });
 });

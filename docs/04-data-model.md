@@ -340,6 +340,12 @@ and the audit trail.
 
 `period` (date, first of month), `product_id`, `rank`, `reorder_count`, `units_sold`. Unique `(period, rank)`.
 
+### `site_visits`
+
+`visited_on` (date, in the time zone of the store), `visitor` (`user:{id}` or `ip:{hash}`), `ip_hash` (HMAC-SHA256 of the address with `APP_KEY`),
+`kind` (`guest`, `buyer`, `staff`, `signed_in`). Unique `(visited_on, visitor)`. One row per visitor and day, written by `App\Services\Visits`
+(see [05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)). Only `guest` and `buyer` rows are counted.
+
 ### `audit_logs` (append-only)
 
 `actor_id`, `action` (for example `application.approved`, `payment.marked_paid`, `order.transitioned`, `settings.updated`),

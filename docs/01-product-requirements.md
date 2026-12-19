@@ -32,7 +32,7 @@ Give the wholesaler's team a simple back office that turns orders into packed, s
 | **Buyer — member** | Store staff invited by the owner | Browse with prices, build carts, place orders, see the store's orders. |
 | **Admin** | Wholesaler staff | Overview, orders, applications, payments, customers, settings, products, categories, brands, offers, the home top bar, and the team (admins and packing-only). |
 | **Admin — packing only** | Warehouse lead | Packing queue and order fulfilment steps only (paid → packing → shipped → delivered, tracking, packing slip). |
-| **Super admin** | Business owner | Everything an admin can do, plus appearance (theme) and giving, changing or removing the super admin role ([ADR-024](10-decisions-and-open-questions.md)). |
+| **Super admin** | Business owner | Everything an admin can do, plus appearance (theme), the number of visitors and giving, changing or removing the super admin role ([ADR-024](10-decisions-and-open-questions.md)). |
 
 > The design shows team roles in *Admin — settings → Team*: "Super admin", "Admin", "Admin · packing only".
 
@@ -210,6 +210,11 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 **Appearance — theme** *(added; not in the design)*
 
 - AC: Only the super admin picks one of the 9 color directions (Royal purple and gold, made for the logo; Stone and lime, Ink and rose, Category pastels, Off-white and fuchsia, Clay and cream, Forest and mist, Cobalt and butter, Coral and charcoal), with a preview like the [Palettes](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Palettes) artboard. The choice applies to every buyer-facing page immediately (cached).
+
+**Visitors** *(added; not in the design)*
+
+- AC: Only the super admin sees how many people visit the site: today, this month, last month and a table of the last 12 months, each split into signed-in and guests.
+- AC: A person with an account counts once a day, whatever device they use. A guest counts once a day per IP address ([05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)).
 
 ## 4. Notifications (email)
 

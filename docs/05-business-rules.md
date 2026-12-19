@@ -244,6 +244,12 @@ stateDiagram-v2
 - **Best sellers this month:** on the 1st of each month, rank active products for the previous calendar month by
   **reorders** (the number of distinct companies that bought the product in 2 or more orders), ties broken by units sold. Store the top 6
   in `best_seller_rankings`. #1 is "Most reordered".
+- **Visitors:** every visitor counts **once a day**, and a month is the sum of its days (somebody who comes on 3 days counts 3 times).
+  - People with an account count by their account, on all their devices together. Guests count by their IP address, so people behind one
+    connection are one guest (with IPv6: the first half of the address).
+  - A guest who signs in later that day counts only as their account, and their address is not a new guest after they sign out.
+  - Staff and search engine robots are not counted. Days follow the time zone of the store.
+  - A visit is a `GET /api/session` of the React app: opening the site, or coming back to its tab.
 - **New in the catalog:** products with `new_until ≥ today` (publish date + 30 days when "Show under New" is on).
 - **Reorder:** copy a past order's lines (with color splits) into the cart at **today's prices and offers**. Skip archived
   products and cap at available stock, listing what changed in a flash message.

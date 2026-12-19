@@ -209,6 +209,7 @@ gets the status *Superseded by ADR-xxx*.
   and inviting, changing and removing team members. Packing-only staff keep fulfilment only.
 - **Kept for the super admin:**
   - Appearance (theme), by the owner's choice.
+  - Visitors (ADR-029).
   - Giving the super admin role, and changing or removing a super admin. Otherwise any admin could lock the owner out of the store.
 
 ---
@@ -259,6 +260,18 @@ gets the status *Superseded by ADR-xxx*.
 - **Unchanged:** the tax rules (docs/05 §6). Only an accepted certificate makes orders tax-free.
 - **Consequences:** Most stores now have no certificate, so they are charged sales tax, and a store in a state without a rate cannot check out. The
   owner has to enter the rates, or turn off "Charge sales tax when a certificate is missing or expired", in Admin → Settings → Tax.
+
+### ADR-029 — Visitors are counted by the API, once a day each
+
+- **Status:** Accepted (19 December 2026, asked for by the project owner).
+- **Decision:** The super admin sees the visitors per month. An account counts once a day, a guest once a day per IP address (docs/05 §9). The API counts
+  them itself when the React app loads the session.
+- **Why not Google Analytics or a similar service:** it cannot apply the owner's rule (accounts first, then addresses), usually needs a cookie notice and
+  sends data about customers to another company.
+- **Privacy:** the address is stored as a keyed hash only. The table can tell that the same address came back, not which address it was.
+- **Staff are left out:** their own work would make up most of the numbers of a new shop.
+- **Consequences:** People who share a connection (a shop, a mobile network) are one guest, so the number of guests is a low estimate. There are no numbers
+  from before the update. Behind a load balancer or CDN, `TRUSTED_PROXIES` must be set, or all guests count as one.
 
 ## Part B — Open questions
 
