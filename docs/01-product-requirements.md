@@ -179,8 +179,9 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 
 **Settings** ([AdminSettings](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminSettings))
 
-- AC: Sections: Store; Order rules (minimum, free shipping threshold, ground rate, express rate, stock hold for unpaid Zelle/check, pickup switch); Payments (Stripe card, Zelle with payee details, business check with payable-to; Net 30 shown as *Phase 2*); Tax (require certificate to approve, charge sales tax when the certificate is missing or expired); Team email alerts (new order, new application, Zelle/check marked paid); Team (invite, roles).
+- AC: Sections: Store; Order rules (minimum, free shipping threshold, ground rate, express rate, stock hold for unpaid Zelle/check, pickup switch); Payments (Stripe card, Zelle with payee details, business check with payable-to; Net 30 shown as *Phase 2*); Tax (require certificate to approve, charge sales tax when the certificate is missing or expired); Team email alerts (new application); Team (invite, roles).
 - AC: Values set here drive the cart, checkout, emails and the home top bar defaults.
+- AC: An admin does not see that there is a super admin: not in the team or the invitations, and not by name in the history of an order ([ADR-032](10-decisions-and-open-questions.md)).
 
 ### 3.5 Store content (admin and super admin)
 
@@ -218,7 +219,9 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - AC: Only the super admin sees how many people visit the site: today, this month, last month and a table of the last 12 months, each split into signed-in and guests.
 - AC: A person with an account counts once a day, whatever device they use. A guest counts once a day per IP address ([05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)).
 
-## 4. Notifications (email)
+## 4. Notifications
+
+### 4.1 Emails
 
 | Trigger | To | Notes |
 |---|---|---|
@@ -226,13 +229,30 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 | Document requested | Buyer | Asks for a signed resale certificate upload |
 | Application approved | Buyer | Welcome + sign-in link. Prices now visible |
 | Application declined | Buyer | Reason + how to apply again |
-| Order placed | Buyer + admins (if alert on) | Card: receipt. Zelle/check: payment instructions + hold deadline |
-| Payment confirmed (Zelle/check) | Buyer + admins (if alert on) | Moves to packing |
+| Order placed | Buyer | Card: receipt. Zelle/check: payment instructions + hold deadline |
+| Payment confirmed (Zelle/check) | Buyer | Moves to packing |
 | Stock hold expiring | Buyer + admins | 1 business day before the hold ends (see [05](05-business-rules.md#7-stock-and-holds)) |
 | Order shipped | Buyer | Carrier + tracking number |
 | Certificate expiring | Buyer + admins | 30 days before expiry (configurable) |
 | Team invitation | Invitee | Admin team or buyer team |
 | Email address of an account changed | The old address | The new address gets the verification email |
+
+The team gets no emails about new orders or their status ([ADR-031](10-decisions-and-open-questions.md)).
+
+### 4.2 On phones and computers *(added; not in the design)*
+
+| Trigger | To | Notes |
+|---|---|---|
+| New Zelle or check order | Admins | When it is placed. Opens the order |
+| New card order | Admins | Once the card is charged. Opens the order |
+| Account application submitted | Admins | Opens the applications |
+| Order shipped | Everybody of the store | Carrier and tracking number, when the number is entered. Opens the order. Not for pickup orders |
+| New offer, when its switch "Notify buyers" is on | Buyers of approved stores | What they save and on what, once per offer. Opens the Sales page |
+
+- AC: They arrive when the site is closed, on every device where the person turned them on (Profile → Notifications on this device).
+- AC: The open back office shows the first three as a message with a sound.
+- AC: The super admin and packing-only staff get none ([ADR-030](10-decisions-and-open-questions.md)).
+- AC: New orders, payments and applications appear on the open screens of the back office without loading the page again.
 
 ## 5. Non-functional requirements
 

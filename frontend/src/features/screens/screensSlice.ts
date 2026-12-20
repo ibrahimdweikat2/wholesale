@@ -10,6 +10,8 @@ export type ScreenArg = {
     params: Record<string, string | undefined>;
     /** Keep the mounted page (its local state) when the new data arrives: filters, tabs, selection. */
     preserveState?: boolean;
+    /** A live update (refreshScreen): nobody asked for it, so the page shows no progress and no error. */
+    background?: boolean;
 };
 
 export type ScreenEntry = {
@@ -54,6 +56,12 @@ const screensSlice = createSlice({
     reducers: {
         /** Signing out drops every screen that may hold private data. */
         screensCleared: () => initialState,
+        /** reloadScreen() keeps showing this item, also when a newer one is on top of the list now. */
+        currentSearchChanged: (state, action: PayloadAction<string>) => {
+            if (state.current) {
+                state.current.search = action.payload;
+            }
+        },
         screenDataPatched: (state, action: PayloadAction<{ key: string; data: Record<string, unknown> }>) => {
             const entry = state.byKey[action.payload.key];
             if (entry && entry.data && typeof entry.data === 'object') {
@@ -65,8 +73,15 @@ const screensSlice = createSlice({
         builder
             .addMatcher(isLoad('pending'), (state, action) => {
                 const { arg, requestId } = action.meta;
-                state.current = { ...arg, preserveState: false };
                 const entry = state.byKey[arg.key];
+                if (arg.background) {
+                    if (entry) {
+                        entry.requestId = requestId;
+                    }
+
+                    return;
+                }
+                state.current = { ...arg, preserveState: false };
                 if (entry) {
                     entry.status = 'loading';
                     entry.requestId = requestId;
@@ -99,7 +114,7 @@ const screensSlice = createSlice({
             })
             .addMatcher(isLoad('rejected'), (state, action) => {
                 const entry = state.byKey[action.meta.arg.key];
-                if (!entry || entry.requestId !== action.meta.requestId) {
+                if (!entry || entry.requestId !== action.meta.requestId || action.meta.arg.background) {
                     return;
                 }
                 entry.status = 'failed';
@@ -112,5 +127,5 @@ const screensSlice = createSlice({
     },
 });
 
-export const { screensCleared, screenDataPatched } = screensSlice.actions;
+export const { screensCleared, currentSearchChanged, screenDataPatched } = screensSlice.actions;
 export const screensReducer = screensSlice.reducer;

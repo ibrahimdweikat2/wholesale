@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\OrderEvent;
 use App\Models\Payment;
 use App\Models\User;
+use App\Notifications\Alerts;
 use App\Notifications\Mailer;
 use App\Support\Audit;
 use App\Support\BusinessCalendar;
@@ -47,7 +48,13 @@ final class OrderWorkflow
             if ($actor) {
                 Audit::log('order.marked_paid', $order, ['number' => $order->number]);
             }
-            DB::afterCommit(fn () => Mailer::paymentConfirmed(Order::with('company')->findOrFail($order->id)));
+            DB::afterCommit(function () use ($order) {
+                $paid = Order::with('company')->findOrFail($order->id);
+                Mailer::paymentConfirmed($paid);
+                if (! $paid->payment_method->isOffline()) {
+                    Alerts::newOrder($paid);
+                }
+            });
         });
     }
 
@@ -100,7 +107,11 @@ final class OrderWorkflow
             $this->event($order, $from, $next, $actor, $next === OrderStatus::Shipped && $tracking ? $carrier.' '.$tracking : null);
             Audit::log('order.transitioned', $order, ['to' => $next->value]);
             if ($next === OrderStatus::Shipped) {
-                DB::afterCommit(fn () => Mailer::orderShipped(Order::with('company')->findOrFail($order->id)));
+                DB::afterCommit(function () use ($order) {
+                    $shipped = Order::with('company')->findOrFail($order->id);
+                    Mailer::orderShipped($shipped);
+                    Alerts::orderShipped($shipped);
+                });
             }
         });
     }

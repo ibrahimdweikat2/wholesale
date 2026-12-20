@@ -24,6 +24,8 @@ type Editing = {
     ends_at: string | null;
     show_on_sales: boolean;
     mention_in_top_bar: boolean;
+    notify_buyers: boolean;
+    notified_on: string | null;
 };
 type Props = {
     offers: { id: number; name: string; what: string; when: string; status: string; color: string; paused: boolean; ended: boolean }[];
@@ -50,6 +52,7 @@ export default function Offers({ offers, types, targetTypes, unitScopes, targets
         ends_at: editing?.ends_at ?? '',
         show_on_sales: editing?.show_on_sales ?? true,
         mention_in_top_bar: editing?.mention_in_top_bar ?? false,
+        notify_buyers: editing?.notify_buyers ?? false,
     });
     const d = form.data;
     const type = types.find((t) => t.id === d.type)!;
@@ -152,6 +155,21 @@ export default function Offers({ offers, types, targetTypes, unitScopes, targets
                         </div>
                         <div className="border-t border-line">
                             <Switch checked={d.mention_in_top_bar} onChange={(v) => form.setData('mention_in_top_bar', v)} label="Mention it in the home page top bar" hint="Write the message in Home top bar" />
+                        </div>
+                        <div className="border-t border-line">
+                            {editing?.notified_on ? (
+                                <p className="pt-3.5 text-sm">
+                                    <span className="font-semibold">Buyers were notified on {editing.notified_on}.</span> An offer sends one notification only.
+                                </p>
+                            ) : (
+                                <Switch
+                                    checked={d.notify_buyers}
+                                    onChange={(v) => form.setData('notify_buyers', v)}
+                                    label="Notify buyers"
+                                    className="pt-2.5"
+                                    hint={`Sends one notification, ${(d.starts_at ?? '') > today ? 'at 9 AM on the first day' : 'as soon as you save'}, to approved buyers who turned them on. It shows the badge and what the offer is on, not the offer name.`}
+                                />
+                            )}
                         </div>
                     </Card>
                     <div>

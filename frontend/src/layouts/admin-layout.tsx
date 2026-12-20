@@ -7,6 +7,8 @@ import { Link } from '@/components/link';
 import { logout } from '@/features/auth/authThunks';
 import { fetchAdminCounts } from '@/features/session/sessionThunks';
 import { SideNavSkeleton } from '@/components/skeletons';
+import { useLiveAdmin } from '@/hooks/use-live-admin';
+import { usePush } from '@/hooks/use-push';
 import { useSession, useSessionKnown } from '@/hooks/use-session';
 import { Logo } from '@/components/lw/logo';
 import { cn } from '@/lib/utils';
@@ -34,6 +36,8 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
     const dispatch = useAppDispatch();
     const [open, setOpen] = useState(false);
     const currentScreen = useAppSelector((s) => s.screens.current?.key);
+    const push = usePush();
+    useLiveAdmin();
 
     // Sidebar badges: refreshed on every screen of the back office (staff only).
     useEffect(() => {
@@ -111,6 +115,12 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
                     <Link href="/" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
                         View the store
                     </Link>
+                    {push.state && (
+                        <Link href="/settings/profile#notifications" className="flex min-h-9 items-center justify-between rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                            Notifications
+                            <span className="text-xs opacity-70">{push.state === 'on' ? 'On' : 'Off'}</span>
+                        </Link>
+                    )}
                     <Link href="/settings/profile" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
                         My profile
                     </Link>

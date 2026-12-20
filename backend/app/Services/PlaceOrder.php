@@ -16,6 +16,7 @@ use App\Models\Address;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\User;
+use App\Notifications\Alerts;
 use App\Notifications\Mailer;
 use App\Support\BusinessCalendar;
 use App\Support\Settings;
@@ -167,7 +168,13 @@ final class PlaceOrder
         $this->workflow->event($order, null, OrderStatus::AwaitingPayment, $user, 'Order placed · '.$method->label());
 
         $cart->lines()->delete();
-        DB::afterCommit(fn () => Mailer::orderPlaced($order->load('company')));
+        DB::afterCommit(function () use ($order, $method) {
+            Mailer::orderPlaced($order->load('company'));
+            // A card order is news once it is paid (OrderWorkflow::markPaid): many are never finished.
+            if ($method->isOffline()) {
+                Alerts::newOrder($order);
+            }
+        });
 
         return $order;
     }

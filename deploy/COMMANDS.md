@@ -126,8 +126,8 @@ While `MAIL_MAILER=log` is in the file, the test email goes nowhere. The values 
 # The API and its database: must print 200
 curl -s -o /dev/null -w "%{http_code}\n" https://api.amana.13.48.132.165.sslip.io/api/session
 
-# The services: must print "active" four times (use mariadb in place of mysqld on a server with MariaDB)
-systemctl is-active nginx php-fpm mysqld amana-queue
+# The services: must print "active" five times (use mariadb in place of mysqld on a server with MariaDB)
+systemctl is-active nginx php-fpm mysqld amana-queue amana-reverb
 
 # The planned work (scheduler, backup, certificate) and when it runs next
 systemctl list-timers --no-pager
@@ -135,8 +135,11 @@ systemctl list-timers --no-pager
 # What the scheduler does, and when
 sudo amana artisan schedule:list
 
-# Restart the worker that sends the emails
+# Restart the worker that sends the emails and notifications
 sudo systemctl restart amana-queue
+
+# Restart the live updates (new orders that appear by themselves)
+sudo systemctl restart amana-reverb
 
 # Close the shop for a moment (the API answers 503), and open it again
 sudo amana artisan down
@@ -163,6 +166,9 @@ sudo tail -n 50 /var/log/nginx/error.log
 # What the email worker and the scheduler did
 sudo journalctl -u amana-queue -n 50 --no-pager
 sudo journalctl -u amana-schedule -n 50 --no-pager
+
+# The live updates of the back office
+sudo journalctl -u amana-reverb -n 50 --no-pager
 ```
 
 ## 6. Emails that were not sent

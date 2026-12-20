@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\AdminScope;
 use App\Enums\CompanyRole;
 use App\Enums\CompanyStatus;
+use App\Enums\PushTopic;
 use App\Enums\Role;
 use App\Notifications\ResetPasswordQueued;
 use App\Notifications\VerifyEmailQueued;
@@ -19,6 +20,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Laravel\Sanctum\HasApiTokens;
+use NotificationChannels\WebPush\HasPushSubscriptions;
 
 /**
  * @property int $id
@@ -38,10 +40,21 @@ use Laravel\Sanctum\HasApiTokens;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, HasPushSubscriptions, Notifiable;
 
     /** @var array<string, mixed> */
     protected $attributes = ['role' => 'buyer'];
+
+    protected static function booted(): void
+    {
+        // A new password signs out the other devices, and an account that is gone has none: no more notifications there.
+        static::updated(function (User $user): void {
+            if ($user->wasChanged('password')) {
+                $user->pushSubscriptions()->delete();
+            }
+        });
+        static::deleted(fn (User $user) => $user->pushSubscriptions()->delete());
+    }
 
     /** Through the queue: a mail problem must not make applying or signing up fail. */
     public function sendEmailVerificationNotification(): void
@@ -115,6 +128,27 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isFullAdmin(): bool
     {
         return $this->isSuperAdmin() || ($this->role === Role::Admin && $this->admin_scope === null);
+    }
+
+    /**
+     * What notifications on their devices are about. Empty: there are none for them (ADR-030).
+     *
+     * @return list<PushTopic>
+     */
+    public function pushTopics(): array
+    {
+        return match (true) {
+            $this->role === Role::Admin && $this->admin_scope === null => [PushTopic::Store],
+            $this->isBuyer() && $this->company?->status === CompanyStatus::Approved => [PushTopic::Orders, PushTopic::Offers],
+            // Cannot order, but an earlier order can still be on its way.
+            $this->isBuyer() && $this->company?->status === CompanyStatus::OnHold => [PushTopic::Orders],
+            default => [],
+        };
+    }
+
+    public function hears(PushTopic $topic): bool
+    {
+        return in_array($topic, $this->pushTopics(), true);
     }
 
     public function isCompanyOwner(): bool

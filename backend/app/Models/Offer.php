@@ -5,11 +5,13 @@ namespace App\Models;
 use App\Enums\OfferTarget;
 use App\Enums\OfferType;
 use App\Enums\OfferUnitScope;
+use App\Jobs\AnnounceOffer;
 use App\Support\BusinessCalendar;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Bus;
 
 /**
  * @property int $id
@@ -25,6 +27,8 @@ use Illuminate\Support\Carbon;
  * @property bool $show_on_sales
  * @property bool $mention_in_top_bar
  * @property Carbon|null $paused_at
+ * @property bool $notify_buyers
+ * @property Carbon|null $notified_at
  */
 class Offer extends Model
 {
@@ -41,6 +45,8 @@ class Offer extends Model
             'paused_at' => 'datetime',
             'show_on_sales' => 'boolean',
             'mention_in_top_bar' => 'boolean',
+            'notify_buyers' => 'boolean',
+            'notified_at' => 'datetime',
         ];
     }
 
@@ -130,6 +136,34 @@ class Offer extends Model
     public function endsOn(): ?string
     {
         return $this->ends_at ? BusinessCalendar::local($this->ends_at)->format('M j') : null;
+    }
+
+    /** Sends the notification to the buyers when the offer asks for one and runs. Once per offer, whatever changes later. */
+    public function notifyBuyers(): bool
+    {
+        if (! $this->notify_buyers || ! $this->isLive()) {
+            return false;
+        }
+
+        // The admin and the schedule may come at the same moment: only one of them gets the row.
+        if (self::query()->whereKey($this->id)->whereNull('notified_at')->update(['notified_at' => now()]) === 0) {
+            return false;
+        }
+        rescue(fn () => Bus::dispatch(new AnnounceOffer($this->refresh())));
+
+        return true;
+    }
+
+    /** What the offer is on, in the words of a buyer: "Hair beads", "emilie" or the names of the products. */
+    public function buyerScope(): string
+    {
+        $names = (match ($this->target_type) {
+            OfferTarget::Products => Product::query(),
+            OfferTarget::Category => Category::query(),
+            OfferTarget::Brand => Brand::query(),
+        })->whereIn('id', $this->targetIds())->orderBy('name')->pluck('name');
+
+        return $names->count() > 2 ? $names->take(2)->implode(', ').' and '.($names->count() - 2).' more' : $names->implode(', ');
     }
 
     /** @return list<int> */

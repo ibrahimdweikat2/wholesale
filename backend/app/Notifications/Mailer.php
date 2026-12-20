@@ -12,7 +12,10 @@ use App\Support\Money;
 use App\Support\Settings;
 use Illuminate\Support\Facades\Notification;
 
-/** All transactional emails (docs/01 §4). Staff alerts respect Admin → Settings → Emails. */
+/**
+ * All transactional emails (docs/01 §4). The team gets no emails about new orders or their status: admins get
+ * notifications instead (Alerts). The email about applications respects Admin → Settings → Emails.
+ */
 final class Mailer
 {
     public static function applicationReceived(Company $company): void
@@ -117,14 +120,6 @@ final class Mailer
         }
 
         self::toCompany($order->company, new Notice('Order '.$order->number.' placed', $lines, 'View your order', frontend_url('/account/orders/'.$order->number), $after));
-
-        if (Settings::get('alerts.new_order')) {
-            self::toStaff(new Notice(
-                'New order '.$order->number.' · '.Money::format($order->total_cents),
-                [$order->company->display_name.' placed '.$order->number.' ('.$order->payment_method->label().').'],
-                'Open the order', frontend_url('/admin/orders?selected='.$order->number),
-            ));
-        }
     }
 
     public static function paymentConfirmed(Order $order): void
@@ -134,14 +129,6 @@ final class Mailer
             ['We received your payment of '.Money::format($order->total_cents).'. Your order is going to the packing queue.'],
             'View your order', frontend_url('/account/orders/'.$order->number),
         ));
-
-        if ($order->payment_method->isOffline() && Settings::get('alerts.offline_payment_paid')) {
-            self::toStaff(new Notice(
-                $order->payment_method->label().' payment marked paid: '.$order->number,
-                [$order->number.' from '.$order->company->display_name.' is paid and ready to pack.'],
-                'Packing queue', frontend_url('/admin'),
-            ));
-        }
     }
 
     public static function orderShipped(Order $order): void
@@ -194,11 +181,12 @@ final class Mailer
         ));
     }
 
-    public static function invitation(string $email, string $name, string $token, string $who): void
+    /** @param  string|null  $who  Null: the store itself invites. */
+    public static function invitation(string $email, string $name, string $token, ?string $who): void
     {
         Notification::route('mail', $email)->notify(new Notice(
             'You are invited to '.Settings::get('store.site_name'),
-            [$who.' invited you to join '.Settings::get('store.site_name').'.'],
+            [($who === null ? 'You are invited' : $who.' invited you').' to join '.Settings::get('store.site_name').'.'],
             'Accept the invitation', frontend_url('/invitations/'.$token),
             ['The link expires in 7 days.'],
             'Hello '.$name.',',

@@ -4,6 +4,7 @@ import { toApiError } from '@/lib/api-error';
 import type { ApiError } from '@/lib/api-error';
 import { withSignal } from '@/lib/http';
 import type { AppDispatch, RootState } from '@/app/store';
+import { currentSearchChanged } from './screensSlice';
 import type { ScreenArg } from './screensSlice';
 
 type ThunkConfig = { state: RootState; dispatch: AppDispatch; rejectValue: ApiError };
@@ -23,7 +24,7 @@ export function createScreenThunk<Data>(key: string, load: (arg: ScreenArg) => P
         async (arg, { rejectWithValue, signal }) => {
             try {
                 // Leaving the screen aborts the thunk, which cancels its request (src/lib/http.ts withSignal).
-                return await withSignal(signal, () => load(arg));
+                return await withSignal(signal, () => load(arg), arg.background);
             } catch (error) {
                 return rejectWithValue(toApiError(error));
             }
@@ -51,6 +52,50 @@ export const reloadScreen = createAppAsyncThunk(
         }
     },
 );
+
+/**
+ * The screens that follow changes by themselves (hooks/use-live-admin.ts), and the field that names the item they
+ * have open. They open the newest item on their own, so a refresh asks for the open one: otherwise a new order
+ * would take its place, under the hands of somebody who types a tracking number or is about to press a button.
+ */
+const LIVE: Record<string, { item?: string; stay?: boolean }> = {
+    'admin/overview': {},
+    'admin/payments': {},
+    'admin/orders': { item: 'number', stay: true },
+    'admin/customers': { item: 'id', stay: true },
+    // After a decision the next application opens, as before.
+    'admin/applications': { item: 'id' },
+};
+
+/** Load the open screen again because something changed elsewhere. The page and what was typed stay. */
+export const refreshScreen = createAppAsyncThunk('screens/refresh', async (_: void, { dispatch, getState }) => {
+    // Somebody is opening this screen or just changed something: let that finish first.
+    for (let wait = 0; wait < 40; wait++) {
+        const { current, byKey } = getState().screens;
+        const live = current ? LIVE[current.key] : undefined;
+        const entry = current ? byKey[current.key] : undefined;
+        if (!current || !live || entry?.status === 'failed') {
+            return;
+        }
+        if (entry?.status === 'ready') {
+            const query = new URLSearchParams(current.search);
+            const open = live.item
+                ? (entry.data as { selected?: Record<string, unknown> | null }).selected?.[live.item]
+                : undefined;
+            if (open !== undefined) {
+                query.set('selected', String(open));
+            }
+            const search = query.size > 0 ? `?${query}` : '';
+            if (live.stay) {
+                dispatch(currentSearchChanged(search));
+            }
+            await dispatch(registry.get(current.key)!({ ...current, search, preserveState: true, background: true }));
+
+            return;
+        }
+        await new Promise((done) => setTimeout(done, 250));
+    }
+});
 
 /** The API path of a screen: the same path under /api, with the browser's query string. */
 export function apiPath(arg: ScreenArg, path?: string): string {

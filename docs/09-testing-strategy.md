@@ -41,7 +41,8 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 - **Ordering:** pending, declined, on-hold and unverified buyers get 403 on cart and checkout routes.
 - **Tenant isolation:** a buyer cannot view or reorder another company's order, document or address (404/403).
 - **Staff roles:** packing-only can reach orders, transitions and packing slips; it gets 403 on applications, payments, settings,
-  customers and content. Admin reaches every back office screen except appearance and visitors (403), and cannot give the super admin role or change a super admin's account.
+  customers and content. Admin reaches every back office screen except appearance and visitors (403), and cannot give the super admin role. A super admin does not exist for them (404), and no answer of the API names one.
+- **Alerts:** who gets which notification and when, who may listen to the WebSocket, and that only services of browsers are called (`AlertsTest`).
 - **Certificates:** file URLs are signed, expire, and are only issued after a policy check.
 - **Every route** in `routes/web.php` is covered by an authorization matrix test (role × route → expected status).
 

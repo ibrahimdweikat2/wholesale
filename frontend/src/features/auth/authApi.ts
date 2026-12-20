@@ -6,7 +6,9 @@ import { get, send } from '@/lib/http';
 export const authApi = {
     login: (body: { email: string; password: string; remember?: boolean }) =>
         send<Done>('post', '/api/auth/login', body, { quiet: true, skipRedirect: true }),
-    logout: () => send<void>('post', '/api/auth/logout', undefined, { skipRedirect: true }),
+    /** With the address of this device, when it gets notifications. */
+    logout: (pushEndpoint?: string) =>
+        send<void>('post', '/api/auth/logout', { push_endpoint: pushEndpoint }, { skipRedirect: true }),
     forgotPassword: (body: { email: string }) =>
         send<{ message: string }>('post', '/api/auth/forgot-password', body, { quiet: true }),
     resetPassword: (body: { token: string; email: string; password: string; password_confirmation: string }) =>

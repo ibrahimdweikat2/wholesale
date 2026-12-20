@@ -52,9 +52,7 @@ final class Settings
                 'charge_tax_without_certificate' => true,
             ],
             'alerts' => [
-                'new_order' => true,
                 'new_application' => true,
-                'offline_payment_paid' => false,
             ],
             'appearance' => [
                 'palette' => 'category_pastels',

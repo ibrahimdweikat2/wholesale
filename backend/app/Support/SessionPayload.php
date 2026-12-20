@@ -6,6 +6,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\CompanyStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PushTopic;
 use App\Models\AccountApplication;
 use App\Models\CartLine;
 use App\Models\Company;
@@ -13,6 +14,7 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\TopBarMessage;
 use App\Models\User;
+use App\Notifications\Alerts;
 use App\Services\CartService;
 use Illuminate\Validation\Rules\Password;
 
@@ -38,7 +40,8 @@ final class SessionPayload
                 'order' => (bool) $user?->canOrder(),
                 'staff' => (bool) $user?->isStaff(),
                 'admin' => (bool) $user?->isFullAdmin(),
-                'superAdmin' => (bool) $user?->isSuperAdmin(),
+                // Nobody else has to know that there is one (ADR-032).
+                ...($user?->isSuperAdmin() ? ['superAdmin' => true] : []),
                 'packingOnly' => (bool) $user?->isPackingOnly(),
             ],
             ...$this->cart($user),
@@ -51,7 +54,32 @@ final class SessionPayload
                 'siteName' => Settings::get('store.site_name'),
             ],
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'live' => $user?->isStaff() ? $this->live($user) : null,
+            'push' => $user ? $this->push($user) : null,
         ];
+    }
+
+    /**
+     * Where the back office listens for changes, or null when this server has no WebSocket (docs/03 §12).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function live(User $user): ?array
+    {
+        if (config('broadcasting.default') !== 'reverb' || blank(config('broadcasting.connections.reverb.key'))) {
+            return null;
+        }
+
+        return ['key' => config('broadcasting.connections.reverb.key'), ...config('broadcasting.public'), 'alerts' => $user->hears(PushTopic::Store)];
+    }
+
+    /** @return array{key: string, topics: list<string>}|null What this person can be notified of, and the key to turn it on. */
+    private function push(User $user): ?array
+    {
+        $topics = array_column($user->pushTopics(), 'value');
+        $key = Alerts::publicKey();
+
+        return $topics && $key ? ['key' => $key, 'topics' => $topics] : null;
     }
 
     /**

@@ -42,11 +42,13 @@ class SettingsController extends Controller
             'stripeConnected' => filled(config('cashier.key')) && filled(config('cashier.secret')),
             'stripeTestMode' => str_contains((string) config('cashier.secret'), '_test_'),
             'stripeWebhook' => filled(config('cashier.webhook.secret')),
-            'team' => User::whereIn('role', [Role::Admin, Role::SuperAdmin])->orderByDesc('role')->orderBy('name')->get()
+            // Admins do not see that there is a super admin (ADR-032): not here, and not in the messages below.
+            'team' => User::whereIn('role', $user->isSuperAdmin() ? [Role::Admin, Role::SuperAdmin] : [Role::Admin])->orderByDesc('role')->orderBy('name')->get()
                 ->map(fn (User $u) => ['id' => $u->id, 'initial' => mb_strtoupper(mb_substr($u->name, 0, 1)), 'name' => $u->name, 'email' => $u->email, 'role' => $u->roleLabel(), 'you' => $u->id === $user->id, 'canManage' => $this->canManage($user, $u)]),
             'invites' => TeamInvitation::whereNull('company_id')->whereNull('accepted_at')->where('expires_at', '>', now())->get()
-                ->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'role' => $i->admin_scope ? 'Admin · packing only' : $i->role->label(), 'canCancel' => $this->canCancel($user, $i)]),
-            'canGrantSuperAdmin' => $user->isSuperAdmin(),
+                ->filter(fn (TeamInvitation $i) => $this->knows($user, $i->role))
+                ->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'role' => $i->admin_scope ? 'Admin · packing only' : $i->role->label()])->values(),
+            ...($user->isSuperAdmin() ? ['canGrantSuperAdmin' => true] : []),
             // Every state, with the sales tax rate in percent; null = no rate yet, so stores without a certificate cannot order there.
             'taxRates' => TaxRate::percentByState(CheckoutController::states()),
             'timezones' => ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles'],
@@ -80,9 +82,7 @@ class SettingsController extends Controller
             'payments.check_payable_to' => ['nullable', 'required_if_accepted:payments.check_enabled', 'string', 'max:160'],
             'tax.require_certificate_to_approve' => ['required', 'boolean'],
             'tax.charge_tax_without_certificate' => ['required', 'boolean'],
-            'alerts.new_order' => ['required', 'boolean'],
             'alerts.new_application' => ['required', 'boolean'],
-            'alerts.offline_payment_paid' => ['required', 'boolean'],
             'tax_rates' => ['sometimes', 'array:'.implode(',', CheckoutController::states())],
             'tax_rates.*' => ['nullable', 'numeric', 'min:0', 'max:20'],
         ], [
@@ -129,7 +129,7 @@ class SettingsController extends Controller
             'admin_scope' => $data['role'] === 'packing' ? AdminScope::Packing : null,
             'invited_by' => $request->user()->id,
         ]);
-        Mailer::invitation($data['email'], $data['name'], $token, $request->user()->name);
+        Mailer::invitation($data['email'], $data['name'], $token, $request->user()->isSuperAdmin() ? null : $request->user()->name);
         Audit::log('team.invited', null, ['email' => $data['email'], 'role' => $data['role']]);
         $this->toast('Invitation sent to '.$data['email'].'.');
 
@@ -140,7 +140,7 @@ class SettingsController extends Controller
     public function cancelInvitation(Request $request, TeamInvitation $invitation): JsonResponse
     {
         abort_unless($invitation->company_id === null && $invitation->accepted_at === null, 404);
-        abort_unless($this->canCancel($request->user(), $invitation), 403);
+        abort_unless($this->knows($request->user(), $invitation->role), 404);
 
         $invitation->delete();
         Audit::log('team.invitation_cancelled', null, ['email' => $invitation->email]);
@@ -151,6 +151,7 @@ class SettingsController extends Controller
 
     public function updateMember(Request $request, User $member): JsonResponse
     {
+        abort_unless($this->knows($request->user(), $member->role), 404);
         abort_unless($this->canManage($request->user(), $member), 403);
         $data = $request->validate(['role' => ['required', Rule::in([...$this->grantableRoles($request->user()), 'remove'])]]);
 
@@ -172,17 +173,16 @@ class SettingsController extends Controller
         return $this->done();
     }
 
-    /** Nobody changes their own role, and only a super admin changes or removes a super admin. */
+    /** Nobody changes their own role. Who is a super admin is checked before this (knows()). */
     private function canManage(User $actor, User $member): bool
     {
-        return $member->isStaff()
-            && $member->id !== $actor->id
-            && ($actor->isSuperAdmin() || ! $member->isSuperAdmin());
+        return $member->isStaff() && $member->id !== $actor->id;
     }
 
-    private function canCancel(User $actor, TeamInvitation $invitation): bool
+    /** For an admin a super admin does not exist: they cannot see, change, remove or cancel one. */
+    private function knows(User $actor, Role $role): bool
     {
-        return $actor->isSuperAdmin() || $invitation->role !== Role::SuperAdmin;
+        return $actor->isSuperAdmin() || $role !== Role::SuperAdmin;
     }
 
     /** @return list<string> */

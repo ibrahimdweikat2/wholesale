@@ -207,7 +207,8 @@ sequenceDiagram
 
 | Job | Trigger | Purpose |
 |---|---|---|
-| `SendNotification*` | queued from actions | All emails |
+| `SendNotification*` | queued from actions | All emails, and the notifications on phones and computers (§12) |
+| `offers:notify-buyers` | every 15 min, sends from 9:00 to 21:00 at the store | Notify buyers of offers that started ([05 §3.4](05-business-rules.md#34-telling-buyers)) |
 | `GenerateImageConversions` | product/brand/category media upload | thumb (160), card (600), zoom (1600), WebP |
 | `orders:process-holds` | every 15 min | Ask Stripe about unpaid card orders older than 60 min: mark paid, or cancel and release stock |
 | `WarnStockHoldsExpiring` | hourly | Email the buyer and admins 1 business day before a Zelle/check hold ends |
@@ -240,6 +241,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Email address of an account | Changing it needs the password; the old address is told, the new one gets a verification link. An invitation never reuses an account whose address was not verified |
 | Emails in our name | Invitations only from approved stores with a verified owner, 20 an hour per store. Names of people cannot hold links (`PersonName`), and typed text is never a link in an email (`Markdown::withSecuredEncoding()`) |
 | Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance and visitors behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
+| Addresses of devices | The API sends notifications to an address that the browser names, so only those of Google, Mozilla, Apple and Microsoft are accepted (`PushSubscriptionController`) |
 | Addresses of visitors | The visitor count (`site_visits`) keeps a keyed hash of the IP address, never the address |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
 | Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, HSTS in production. The web server sets those of the React app (§10.1) |
@@ -308,3 +310,38 @@ On the API host the web server adds `nosniff` to `/storage` too: those files do 
 - Store timestamps in **UTC**. Display them in the warehouse time zone `[Warehouse time zone]` (setting).
 - `BusinessCalendar` counts business days (Mon–Fri, minus a configurable US holiday list). It is used for stock holds,
   "ships in 1–2 business days" and "ready next business day".
+
+## 12. Live updates and notifications
+
+Two ways, because neither does the work of the other: a WebSocket only reaches open pages, and a notification of the device cannot
+change what a page shows.
+
+**WebSocket (open back office).** [Laravel Reverb](https://laravel.com/docs/reverb) runs next to the API (`php artisan reverb:start`, on a server the
+service `amana-reverb`). Browsers open `wss://<API domain>/app/…`, which nginx passes on; only the server itself can send (`/apps/…`).
+
+| Channel (private) | Who listens | What arrives |
+|---|---|---|
+| `staff` | Everybody in the back office | `changed`, without any data. Sent once per request that saved an order, payment, application, store or document |
+| `admin-alerts` | Admins, not the super admin or packing-only staff | `alert`: title, text and screen of a new order or application |
+
+- `changed` says nothing on purpose: the open screen asks the API again, which checks who is asking. `refreshScreen()` keeps what was typed
+  and the open order, so a new order never takes its place.
+- The API sends after it answered (`defer()`), so buyers do not wait. If Reverb is down, orders go through and the error is logged.
+- `GET /api/session` tells the React app where to connect (`live`). It is null for buyers, and on a server without `REVERB_APP_KEY`: then the
+  back office works without live updates.
+- Who may listen is checked when a page connects. Somebody who is removed from the team loses the data at once, but a page they left open
+  can still show the messages of new orders until it is closed.
+
+**Notifications (also when the site is closed).** Web Push with `laravel-notification-channels/webpush`. The browser gives each device an address,
+the API keeps it in `push_subscriptions` and sends an encrypted message there through the queue, and `frontend/public/sw.js` shows it.
+
+- The wording is in `App\Notifications\Alerts`. A queued message is dropped when the person no longer has the role or the store its approval.
+- The keys (`VAPID_*`) must never change, and they belong to one domain: with other keys or another domain everybody has to turn notifications
+  on again.
+- Signing out stops them on that device: the request that signs out carries the address, so nothing can turn them on again in between. They come
+  back when the same person signs in again. A new password removes all devices, and the one on which it was changed signs up again.
+- The notifications of an offer wait in their own queue, `bulk`. The worker takes it only when `default` is empty (`--queue=default,bulk`), so a new order
+  never waits behind an offer to a thousand buyers.
+- A notification that cannot be queued is logged and never stops an order, a shipment or an offer (`Alerts::push()`).
+- iPhone and iPad only allow this for a site on the Home Screen (iOS 16.4 or newer), which is what `manifest.json` is for.
+- The open back office plays the sound itself and the notification is then silent. Browsers allow sound only after a first click on the page.

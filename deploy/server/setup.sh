@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Prepares an Amazon Linux 2023 server for AMANA: nginx, PHP, MariaDB, HTTPS, the queue worker, the scheduler and
-# backups. Started by "bash deploy/here.sh setup" or "node deploy/deploy.mjs setup". Run it again after a change in
-# deploy/server or in config.env; the .env file, the database and the uploaded files stay as they are.
+# Prepares an Amazon Linux 2023 server for AMANA: nginx, PHP, MariaDB, HTTPS, the queue worker, the live updates, the
+# scheduler and backups. Started by "bash deploy/here.sh setup" or "node deploy/deploy.mjs setup". Run it again after a change in
+# deploy/server or in config.env; the .env file only gets settings that it does not have yet, and the database and the
+# uploaded files stay as they are.
 #
 # The server may already run another program. So this looks first, uses the nginx, PHP and database that are there,
 # only adds files of its own (their names start with amana or zz-amana), and reloads services instead of restarting them.
@@ -24,6 +25,7 @@ source "$HERE/amana.conf" # SITE_DOMAIN, API_DOMAIN, SITE_ALIASES, SESSION_DOMAI
 SHARED=$APP_DIR/shared
 DB_LOGIN=/etc/amana-mysql.cnf
 NGINX_USER=nginx
+REVERB_PORT=8090
 
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 active() { systemctl is-active --quiet "$1"; }
@@ -33,7 +35,7 @@ at_least() { [[ $(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1) == "$2" ]];
 render() {
     sed -e "s|{{SITE_DOMAIN}}|$SITE_DOMAIN|g" -e "s|{{API_DOMAIN}}|$API_DOMAIN|g" \
         -e "s|{{SITE_ALIASES}}|$SITE_ALIASES|g" -e "s|{{SESSION_DOMAIN}}|$SESSION_DOMAIN|g" \
-        -e "s|{{NGINX_USER}}|$NGINX_USER|g" -e "s|{{APP_DIR}}|$APP_DIR|g" "$HERE/$1"
+        -e "s|{{NGINX_USER}}|$NGINX_USER|g" -e "s|{{APP_DIR}}|$APP_DIR|g" -e "s|{{REVERB_PORT}}|$REVERB_PORT|g" "$HERE/$1"
 }
 
 # ---------------------------------------------------------------- look first, change nothing
@@ -159,6 +161,41 @@ SQL
     mv "$SHARED/.env.new" "$SHARED/.env"
 fi
 
+# Came with a later version, so a server that runs already gets them here. The keys never change after this: with other
+# ones, everybody would have to turn notifications on again.
+new_settings=no
+if ! grep -q '^REVERB_APP_KEY=' "$SHARED/.env"; then
+    say "Adding the settings of the live updates to $SHARED/.env"
+    while [[ -n $(ss -Hltn "sport = :$REVERB_PORT") ]]; do REVERB_PORT=$((REVERB_PORT + 1)); done
+    cat >>"$SHARED/.env" <<ENV
+
+# Live updates of the back office (amana-reverb). Laravel reaches it on this server, browsers through nginx.
+BROADCAST_CONNECTION=reverb
+REVERB_APP_ID=amana
+REVERB_APP_KEY=$(random 10)
+REVERB_APP_SECRET=$(random 24)
+REVERB_HOST=127.0.0.1
+REVERB_PORT=$REVERB_PORT
+REVERB_SCHEME=http
+REVERB_PUBLIC_HOST=$API_DOMAIN
+REVERB_PUBLIC_PORT=443
+REVERB_PUBLIC_SCHEME=https
+ENV
+    new_settings=yes
+fi
+REVERB_PORT=$(grep -oP '^REVERB_PORT=\K[0-9]+' "$SHARED/.env") || die "REVERB_PORT in $SHARED/.env is empty."
+if ! grep -q '^VAPID_PUBLIC_KEY=' "$SHARED/.env"; then
+    say "Adding the keys of the notifications to $SHARED/.env"
+    keys=$(php "$HERE/vapid.php")
+    cat >>"$SHARED/.env" <<ENV
+
+# Notifications on phones and computers. Keep these keys: with other ones, everybody has to turn them on again.
+VAPID_SUBJECT=https://$SITE_DOMAIN
+$keys
+ENV
+    new_settings=yes
+fi
+
 # ---------------------------------------------------------------- nginx and PHP, next to what is there
 NGINX_USER=$(nginx -T 2>/dev/null | awk '$1 == "user" && !found++ {sub(/;.*/, "", $2); print $2}' || true)
 NGINX_USER=${NGINX_USER:-nginx}
@@ -177,7 +214,7 @@ fi
 systemctl enable php-fpm
 systemctl reload-or-restart php-fpm
 
-say "Installing the amana command, the queue worker, the scheduler and the backups"
+say "Installing the amana command, the queue worker, the live updates, the scheduler and the backups"
 install -m 755 "$HERE/amana" /usr/local/bin/amana
 # On some systems sudo does not look in /usr/local/bin.
 ln -sfn /usr/local/bin/amana /usr/bin/amana
@@ -187,7 +224,7 @@ for unit in "$HERE"/systemd/*; do
 done
 systemctl daemon-reload
 systemctl enable --now amana-schedule.timer amana-backup.timer
-systemctl enable amana-queue
+systemctl enable amana-queue amana-reverb
 
 say "Configuring nginx"
 SITES=/etc/nginx/conf.d
@@ -252,6 +289,9 @@ if [[ $ready == yes ]]; then
     fi
     install_sites
 fi
+
+# The site that runs now reads its settings from a cache.
+if [[ $new_settings == yes && -e $APP_DIR/current/backend/config/reverb.php ]]; then /usr/local/bin/amana reload; fi
 
 say "The server is ready"
 if [[ $ready == no ]]; then warn "There is no new certificate: correct the names above and run the setup again."; fi

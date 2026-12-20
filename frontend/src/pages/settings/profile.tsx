@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { Btn, ErrorText } from '@/components/lw/ui';
+import { PushSettings } from '@/components/push-settings';
 import { resendVerification } from '@/features/auth/authThunks';
 import { updateProfile } from '@/features/settings/settingsThunks';
 import { useSession } from '@/hooks/use-session';
@@ -98,6 +99,8 @@ export default function Profile({ mustVerifyEmail }: { mustVerifyEmail: boolean 
                     </Btn>
                 </div>
             </form>
+
+            <PushSettings className="mt-6 max-w-xl rounded-[22px] border border-line p-6" />
         </>
     );
 }

@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    // POST /api/broadcasting/auth, for the live updates of the back office.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']])
     ->withMiddleware(function (Middleware $middleware): void {
         // Requests from the React app (SANCTUM_STATEFUL_DOMAINS) get the session,
         // cookie encryption and CSRF checks, so they sign in with cookies.

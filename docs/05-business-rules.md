@@ -66,6 +66,14 @@ before** multiplying.
 - **Buy-X-get-1 hints** in the cart: if `q mod (X+1) = X`, show "add 1 more and it is free". Otherwise show
   "every (X+1)th {unit} is free", prefixed by "N {unit}s free ·" when N > 0.
 
+### 3.4 Telling buyers
+
+- The switch **Notify buyers** of an offer sends one notification to the buyers of **approved** stores who turned notifications on. It is off for a new offer.
+- An offer that runs is announced when it is saved or turned on. A scheduled one is announced **at 9:00 at the store** on its first day, because offers
+  start at midnight.
+- **Once per offer.** Changing, pausing or resuming it sends nothing more.
+- Buyers read the badge, what the offer is on and its last day. The name of the offer is not in the notification.
+
 ## 4. Sold by the dozen: lip gloss, lip oil and hair beads
 
 These products are sold **by the dozen only**, with no displays or cartons. Only perfume is sold another way (by the bottle or the
@@ -237,6 +245,19 @@ stateDiagram-v2
 - **Certificates:** a store can have at most 5 waiting for review.
 - **On hold:** the store can sign in and see prices but cannot order. It is used when a certificate expires (manual in v1; the
   job only marks *Certificate expiring*) or for payment issues.
+
+### 8.4 Alerts on devices
+
+| For the admins | When |
+|---|---|
+| Zelle or check order | When it is placed |
+| Card order | Once Stripe charged the card. Unfinished card orders send nothing |
+| Account application | When a store applies, also when it applies again |
+
+- They go to full admins. The super admin and packing-only staff get none. Confirming a payment, packing and shipping send them nothing.
+- **Buyers** get one when their order ships, with the carrier and the tracking number: everybody of the store, also while it is on hold. A pickup
+  order has no tracking number, so its store gets the email only.
+- Every open screen of the back office follows changes by itself, for all staff.
 
 ## 9. Numbers, rankings and helpers
 

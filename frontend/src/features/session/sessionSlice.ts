@@ -14,12 +14,14 @@ type SessionState = {
 const guest: SessionData = {
     name: 'AMANA',
     auth: { user: null },
-    can: { seePrices: false, order: false, staff: false, admin: false, superAdmin: false, packingOnly: false },
+    can: { seePrices: false, order: false, staff: false, admin: false, packingOnly: false },
     cartCount: 0,
     cartQty: {},
     ...rememberedShell(),
     store: { minimum: 0, freeShipping: 0, approvalSla: '', siteName: 'AMANA' },
     passwordRules: '',
+    live: null,
+    push: null,
 };
 
 const initialState: SessionState = { status: 'idle', data: guest, adminCounts: null };
@@ -46,7 +48,15 @@ const sessionSlice = createSlice({
     reducers: {
         /** The API answered 401: the session cookie is gone. */
         sessionEnded: (state) => {
-            state.data = { ...state.data, auth: { user: null }, can: guest.can, cartCount: 0, cartQty: {} };
+            state.data = {
+                ...state.data,
+                auth: { user: null },
+                can: guest.can,
+                cartCount: 0,
+                cartQty: {},
+                live: null,
+                push: null,
+            };
             state.adminCounts = null;
         },
     },

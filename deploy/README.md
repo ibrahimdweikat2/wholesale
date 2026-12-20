@@ -118,6 +118,8 @@ git pull
 bash deploy/here.sh
 ```
 
+When `deploy/server` changed as well, run `bash deploy/here.sh setup` first. Running it without a reason does no harm.
+
 It builds the React app, installs the PHP packages, backs up and updates the database, and switches. Visitors keep the old version until
 the new one is ready. If a step fails, nothing is switched. If the new version does not answer after the switch, the old one comes back
 by itself.
@@ -128,8 +130,9 @@ by itself.
 | `bash deploy/here.sh setup` | After a change in `deploy/server` or `deploy/config.env` |
 | `sudo amana reload` | Apply a change in `.env` |
 | `sudo amana backup` | Back up now |
-| `sudo amana artisan queue:failed` | Emails that could not be sent (`queue:retry all` sends them again) |
+| `sudo amana artisan queue:failed` | Emails and notifications that could not be sent (`queue:retry all` sends them again) |
 | `sudo journalctl -u amana-queue -n 50` | What the queue worker did |
+| `sudo journalctl -u amana-reverb -n 50` | The live updates of the back office |
 | `systemctl list-timers` | Scheduler, backup and certificate renewal |
 
 Logs: `sudo ls /var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/nginx/error.log`.
@@ -161,15 +164,19 @@ Logs: `sudo ls /var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/
 | The browser cannot connect | Ports 80 and 443 in the security group |
 | Signed out at once, or error 419 | The addresses in `.env` must be those of `config.env`, see below |
 | `The new release does not answer` | The old version is live again. Read the newest file in `shared/storage/logs` |
+| New orders do not appear by themselves | `systemctl is-active amana-reverb`. If it is not active, read its log (above). If there is no such service, run `bash deploy/here.sh setup`, then `bash deploy/here.sh` |
+| Nobody can turn notifications on | `sudo grep VAPID_PUBLIC_KEY /var/www/amana/shared/.env` must show a key. If not: the same two commands |
 | The React build stops with `Killed` | Too little memory: use a server with 2 GB or more |
 
 ## Later: your own domain
 
 1. Make `A` records for the store and the API to the Elastic IP, for example `example.com` and `api.example.com`.
 2. Change `SITE_DOMAIN` and `API_DOMAIN` in `deploy/config.env`, then `bash deploy/here.sh setup`.
-3. `setup` does not change an existing `.env`. Change these lines there: `APP_URL`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`,
-   `SANCTUM_STATEFUL_DOMAINS`, `SESSION_DOMAIN` (`.example.com`) and `MAIL_FROM_ADDRESS`. Then `sudo amana reload`.
+3. `setup` does not change what is in `.env` already. Change these lines there: `APP_URL`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`,
+   `SANCTUM_STATEFUL_DOMAINS`, `SESSION_DOMAIN` (`.example.com`), `MAIL_FROM_ADDRESS`, `REVERB_PUBLIC_HOST` (the API) and `VAPID_SUBJECT`.
+   Then `sudo amana reload`.
 4. `bash deploy/here.sh`, because the address of the API is built into the React app.
+5. Everybody turns notifications on again: browsers give them to one address, not to a shop.
 
 ## Backups
 

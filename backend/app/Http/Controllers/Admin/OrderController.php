@@ -37,7 +37,7 @@ class OrderController extends Controller
 
         $counts = Order::selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
         $selectedNumber = $this->queryText($request, 'selected', (string) $orders->first()?->number);
-        $selected = $selectedNumber !== '' ? Order::with(['company', 'lines.items', 'events', 'payment'])->where('number', $selectedNumber)->first() : null;
+        $selected = $selectedNumber !== '' ? Order::with(['company', 'lines.items', 'events.actor', 'payment'])->where('number', $selectedNumber)->first() : null;
 
         /** @var User $user */
         $user = $request->user();
@@ -70,10 +70,20 @@ class OrderController extends Controller
                 'events' => $selected->events->map(fn (OrderEvent $e) => [
                     'to' => OrderStatus::from($e->to_status)->adminLabel(),
                     'at' => $e->created_at->setTimezone(BusinessCalendar::timezone())->format('M j, g:i A'),
-                    'note' => $e->note,
+                    'note' => $this->note($e, $user),
                 ]),
             ] : null,
         ]);
+    }
+
+    /** "Marked paid by Sam". The name of a super admin is only for super admins (ADR-032). */
+    private function note(OrderEvent $event, User $reader): ?string
+    {
+        if (! $reader->isSuperAdmin() && $event->actor?->isSuperAdmin() && str_starts_with((string) $event->note, 'Marked paid by ')) {
+            return 'Marked paid';
+        }
+
+        return $event->note;
     }
 
     /** The next step of an order. "expected_status" is the status on the admin's screen: a stale or repeated click changes nothing. */

@@ -41,7 +41,7 @@ The platform has been built in this repository (see the [project README](../READ
 | M4 Checkout and payments | Done (Zelle, check, Stripe card via Cashier when keys are set, stock holds) |
 | M5 Fulfilment and admin | Done (orders pipeline, packing slip PDF, payments, customers, settings, team) |
 | M6 Home content | Done (top bar, appearance with 9 themes, best sellers job, reorder, buyer account pages) |
-| M7 Hardening and launch | Partly: 178 automated tests pass; security review done; visual pass on every page and mobile, accessibility audit, production setup and legal pages remain |
+| M7 Hardening and launch | Partly: 211 automated tests pass; security review done; visual pass on every page and mobile, accessibility audit, production setup and legal pages remain |
 
 Decisions taken during the build are ADR-011 to ADR-015 in [10](10-decisions-and-open-questions.md).
 

@@ -48,6 +48,7 @@ class DemoAccountsSeeder extends Seeder
         }
 
         Notification::fake();
+        config(['broadcasting.default' => 'null']); // and no live updates for each demo order
 
         $staff = [
             ['Owner', 'owner@lumiere.test', Role::SuperAdmin, null],

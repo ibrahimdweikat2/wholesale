@@ -66,6 +66,8 @@ class OfferController extends Controller
                 'ends_at' => $editing->ends_at ? BusinessCalendar::local($editing->ends_at)->toDateString() : null,
                 'show_on_sales' => $editing->show_on_sales,
                 'mention_in_top_bar' => $editing->mention_in_top_bar,
+                'notify_buyers' => $editing->notify_buyers,
+                'notified_on' => $editing->notified_at ? BusinessCalendar::local($editing->notified_at)->format('M j') : null,
             ] : null,
             'today' => BusinessCalendar::local(now())->toDateString(),
         ]);
@@ -75,7 +77,7 @@ class OfferController extends Controller
     {
         $offer = $this->save($request, new Offer(['created_by' => $request->user()->id]));
         Audit::log('offer.created', $offer);
-        $this->toast($offer->name.' is saved. '.($offer->show_on_sales ? 'It shows on the Sales page from '.($offer->startsOn() ?? 'today').'.' : 'It is hidden from the Sales page.'));
+        $this->toast($offer->name.' is saved. '.($offer->show_on_sales ? 'It shows on the Sales page from '.($offer->startsOn() ?? 'today').'.' : 'It is hidden from the Sales page.').$this->notify($offer));
 
         return $this->goTo('/admin/offers');
     }
@@ -84,7 +86,7 @@ class OfferController extends Controller
     {
         $this->save($request, $offer);
         Audit::log('offer.updated', $offer);
-        $this->toast($offer->name.' saved.');
+        $this->toast($offer->name.' saved.'.$this->notify($offer));
 
         return $this->goTo('/admin/offers');
     }
@@ -93,9 +95,20 @@ class OfferController extends Controller
     {
         $offer->update(['paused_at' => $offer->paused_at ? null : now()]);
         Audit::log($offer->paused_at ? 'offer.paused' : 'offer.resumed', $offer);
-        $this->toast($offer->name.($offer->paused_at ? ' is paused.' : ' is running again.'));
+        $this->toast($offer->name.($offer->paused_at ? ' is paused.' : ' is running again.').$this->notify($offer));
 
         return $this->done();
+    }
+
+    /** Tells the buyers when the offer runs already, and says what happens for the message to the admin. */
+    private function notify(Offer $offer): string
+    {
+        if ($offer->notifyBuyers()) {
+            return ' Buyers are being notified.';
+        }
+
+        return $offer->notify_buyers && $offer->notified_at === null && $offer->status() === 'Scheduled'
+            ? ' Buyers are notified on '.$offer->startsOn().' at 9 AM.' : '';
     }
 
     private function save(Request $request, Offer $offer): Offer
@@ -114,6 +127,7 @@ class OfferController extends Controller
             'ends_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:starts_at'],
             'show_on_sales' => ['boolean'],
             'mention_in_top_bar' => ['boolean'],
+            'notify_buyers' => ['boolean'],
         ], ['target_ids.required' => 'Pick what the offer applies to.']);
 
         $type = OfferType::from($data['type']);
@@ -139,6 +153,7 @@ class OfferController extends Controller
                 'ends_at' => isset($data['ends_at']) ? BusinessCalendar::endOfDay($data['ends_at']) : null,
                 'show_on_sales' => (bool) ($data['show_on_sales'] ?? false),
                 'mention_in_top_bar' => (bool) ($data['mention_in_top_bar'] ?? false),
+                'notify_buyers' => (bool) ($data['notify_buyers'] ?? false),
             ])->save();
 
             $offer->targets()->delete();

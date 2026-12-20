@@ -8,7 +8,8 @@ export type Can = {
     order: boolean;
     staff: boolean;
     admin: boolean;
-    superAdmin: boolean;
+    /** Only there for a super admin. */
+    superAdmin?: boolean;
     packingOnly: boolean;
 };
 
@@ -23,6 +24,9 @@ export type TopBar = {
     showEverywhere: boolean;
 } | null;
 
+/** Where the back office listens for changes (backend: SessionPayload::live()). */
+export type Live = { key: string; host: string; port: number; scheme: string; alerts: boolean };
+
 export type AdminCounts = { orders: number; applications: number; payments: number; customers: number };
 
 /** GET /api/session: what every screen shares (backend: App/Support/SessionPayload.php). */
@@ -36,6 +40,10 @@ export type SessionData = {
     theme: { key: string; vars: Record<string, string> };
     store: { minimum: number; freeShipping: number; approvalSla: string; siteName: string };
     passwordRules: string;
+    /** Null for buyers, and on a server without a WebSocket. */
+    live: Live | null;
+    /** What this person can be notified of on their devices, and the key to turn it on. */
+    push: { key: string; topics: ('store' | 'orders' | 'offers')[] } | null;
 };
 
 /** What pages read with useSession(). */
@@ -79,4 +87,3 @@ export type ProductCardData = {
     defaultVariantId: number | null;
     units: UnitInfo[];
 };
-

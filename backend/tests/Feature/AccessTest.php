@@ -7,7 +7,9 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\TeamInvitation;
+use App\Notifications\Notice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\SeedsDemo;
 use Tests\TestCase;
@@ -177,8 +179,7 @@ class AccessTest extends TestCase
         $warehouse = $this->user('warehouse@lumiere.test');
         $this->actingAs($this->user('admin@lumiere.test'));
 
-        $team = collect($this->getJson('/api/admin/settings')->assertOk()->assertJsonPath('canGrantSuperAdmin', false)->json('team'))->pluck('canManage', 'email');
-        $this->assertFalse($team['owner@lumiere.test']);
+        $team = collect($this->getJson('/api/admin/settings')->assertOk()->json('team'))->pluck('canManage', 'email');
         $this->assertFalse($team['admin@lumiere.test']);
         $this->assertTrue($team['warehouse@lumiere.test']);
 
@@ -190,14 +191,42 @@ class AccessTest extends TestCase
         // Not by invitation, not by promotion, and the owner's own account is out of reach.
         $this->postJson('/api/admin/team/invitations', ['name' => 'Boss', 'email' => 'boss@lumiere.test', 'role' => 'super_admin'])->assertJsonValidationErrorFor('role');
         $this->patchJson("/api/admin/team/{$warehouse->id}", ['role' => 'super_admin'])->assertJsonValidationErrorFor('role');
-        $this->patchJson("/api/admin/team/{$owner->id}", ['role' => 'admin'])->assertForbidden();
-        $this->patchJson("/api/admin/team/{$owner->id}", ['role' => 'remove'])->assertForbidden();
+        $this->patchJson("/api/admin/team/{$owner->id}", ['role' => 'admin'])->assertNotFound();
+        $this->patchJson("/api/admin/team/{$owner->id}", ['role' => 'remove'])->assertNotFound();
         $this->assertTrue($owner->fresh()->isSuperAdmin());
 
         // The super admin still can.
         $this->actingAs($owner);
         $this->patchJson("/api/admin/team/{$warehouse->id}", ['role' => 'super_admin'])->assertOk();
         $this->assertTrue($warehouse->fresh()->isSuperAdmin());
+    }
+
+    /** An admin is not told that there is a super admin (ADR-032). */
+    public function test_admins_and_the_packing_team_never_see_the_super_admin(): void
+    {
+        $owner = $this->user('owner@lumiere.test');
+        $owner->update(['name' => 'Olivia Boss']);
+        config(['app.debug' => false]); // as on a server: no stack traces
+        $this->actingAs($owner);
+        $this->postJson('/api/admin/team/invitations', ['name' => 'Second', 'email' => 'second@lumiere.test', 'role' => 'super_admin'])->assertOk();
+        $this->postJson('/api/admin/team/invitations', ['name' => 'New', 'email' => 'new@lumiere.test', 'role' => 'admin'])->assertOk();
+        Notification::assertSentOnDemand(Notice::class, fn (Notice $n, array $channels, object $to) => $to->routes['mail'] === 'new@lumiere.test' && $n->lines === ['You are invited to join AMANA.']);
+        $this->postJson('/api/admin/orders/LW-10482/transition', ['expected_status' => 'awaiting_payment'])->assertOk();
+        $this->assertStringContainsString('Marked paid by Olivia Boss', (string) $this->getJson('/api/admin/orders?selected=LW-10482')->getContent());
+        $this->assertEqualsCanonicalizing(['owner@lumiere.test', 'admin@lumiere.test', 'warehouse@lumiere.test'], array_column($this->getJson('/api/admin/settings')->json('team'), 'email'));
+
+        foreach (['admin@lumiere.test', 'warehouse@lumiere.test'] as $email) {
+            $this->actingAs($this->user($email));
+            foreach (['/api/session', '/api/admin/settings', '/api/admin/overview', '/api/admin/orders?selected=LW-10482', '/api/admin/payments', '/api/admin/applications?tab=approved', '/api/admin/customers', '/api/admin/visitors', '/api/admin/appearance'] as $path) {
+                $json = (string) $this->getJson($path)->getContent();
+                foreach (['Olivia Boss', 'owner@lumiere.test', 'second@lumiere.test', 'super_admin', 'superAdmin', 'SuperAdmin', 'Super admin'] as $trace) {
+                    $this->assertStringNotContainsString($trace, $json, $email.' '.$path);
+                }
+            }
+        }
+        $this->getJson('/api/admin/orders?selected=LW-10482')->assertJsonPath('selected.events.1.note', 'Marked paid');
+        $this->actingAs($this->user('admin@lumiere.test'));
+        $this->assertSame(['new@lumiere.test'], array_column($this->getJson('/api/admin/settings')->json('invites'), 'email'));
     }
 
     public function test_certificates_are_only_served_through_signed_urls(): void

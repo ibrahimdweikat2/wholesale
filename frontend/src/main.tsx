@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import { store } from '@/app/store';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { openFromNotifications, resumePush } from '@/features/push/push';
 import { keepSessionFresh } from '@/features/session/keepSessionFresh';
 import { sessionEnded } from '@/features/session/sessionSlice';
 import { fetchSession } from '@/features/session/sessionThunks';
@@ -27,11 +28,13 @@ configureHttp({ onUnauthenticated: () => store.dispatch(sessionEnded()) });
 const justVerified = new URLSearchParams(window.location.search).get('verified') === '1';
 
 void store.dispatch(fetchSession()).then(() => {
+    void resumePush(store.getState().session.data).catch(() => undefined);
     if (justVerified && store.getState().session.data.auth.user?.emailVerified) {
         toast.success('Your email address is verified.');
     }
 });
 keepSessionFresh(store);
+openFromNotifications();
 
 createRoot(document.getElementById('app')!).render(
     <StrictMode>

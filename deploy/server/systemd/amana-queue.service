@@ -1,5 +1,5 @@
 [Unit]
-Description=AMANA queue worker (all emails)
+Description=AMANA queue worker (emails and notifications)
 After=network-online.target mariadb.service mysqld.service
 Wants=network-online.target
 ConditionPathExists={{APP_DIR}}/current/backend/artisan
@@ -7,8 +7,9 @@ ConditionPathExists={{APP_DIR}}/current/backend/artisan
 [Service]
 User=amana
 WorkingDirectory={{APP_DIR}}/current/backend
+# Orders and emails (default) go before the notifications of an offer to all buyers (bulk).
 # --timeout stays below retry_after (90 s, config/queue.php), so no email is sent twice.
-ExecStart=/usr/bin/php artisan queue:work --tries=3 --backoff=60 --timeout=60 --max-time=3600
+ExecStart=/usr/bin/php artisan queue:work --queue=default,bulk --sleep=1 --tries=3 --backoff=60 --timeout=60 --max-time=3600
 Restart=always
 RestartSec=5
 # Time to finish the email it is sending.

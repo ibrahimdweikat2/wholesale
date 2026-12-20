@@ -1,6 +1,7 @@
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
+import { PushInvite } from '@/components/push-settings';
 import { useSession } from '@/hooks/use-session';
 import { useState } from 'react';
 import { CardOrderControl } from '@/components/lw/product-card';
@@ -49,6 +50,8 @@ export default function Sales({ headline, kinds, items, heroImages }: { headline
                     </div>
                 )}
             </section>
+
+            <PushInvite className="mt-6" />
 
             <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
                 <PillGroup options={kinds} value={kind} onChange={setKind} />

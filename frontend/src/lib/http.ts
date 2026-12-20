@@ -205,23 +205,27 @@ export async function send<T>(
 }
 
 let scopedSignal: AbortSignal | undefined;
+let scopedQuiet = false;
 
 /**
  * Runs `load` so that the GETs it starts can be cancelled with `signal`. Screen
  * thunks use it: leaving a screen (or React's double mount in development)
- * cancels the request before it reaches the API.
+ * cancels the request before it reaches the API. `quiet`: no toast when it fails.
  */
-export function withSignal<T>(signal: AbortSignal, load: () => T): T {
+export function withSignal<T>(signal: AbortSignal, load: () => T, quiet = false): T {
     scopedSignal = signal;
+    scopedQuiet = quiet;
     try {
         return load();
     } finally {
         scopedSignal = undefined;
+        scopedQuiet = false;
     }
 }
 
 export async function get<T>(url: string, config: Partial<AppRequestConfig> = {}): Promise<T> {
-    const response = await http.get<T>(url, { signal: scopedSignal, ...(config as AxiosRequestConfig) });
+    const scope: Partial<AppRequestConfig> = { signal: scopedSignal, quiet: scopedQuiet };
+    const response = await http.get<T>(url, { ...(scope as AxiosRequestConfig), ...(config as AxiosRequestConfig) });
 
     return response.data;
 }

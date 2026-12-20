@@ -206,6 +206,8 @@ Unique `(product_id, type)`.
 | show_on_sales | bool | |
 | mention_in_top_bar | bool | |
 | paused_at | timestamp null | |
+| notify_buyers | bool | Asks for one notification to buyers ([05 §3.4](05-business-rules.md#34-telling-buyers)) |
+| notified_at | timestamp null | When it was sent. It is never sent again |
 | created_by | fk users | |
 
 Status is computed: `paused_at` → Paused; `now < starts_at` → Scheduled; `ends_at < now` → Ended; else Active.
@@ -328,7 +330,7 @@ and the audit trail.
 | `order_rules` | minimum_cents `[25000]`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
 | `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to |
 | `tax` | require_certificate_to_approve `false`, charge_tax_without_certificate `true` |
-| `alerts` | new_order `true`, new_application `true`, offline_payment_paid `false` |
+| `alerts` | new_application `true` |
 | `appearance` | palette `category_pastels` |
 | `calendar` | holidays `[dates]` |
 
@@ -345,6 +347,12 @@ and the audit trail.
 `visited_on` (date, in the time zone of the store), `visitor` (`user:{id}` or `ip:{hash}`), `ip_hash` (HMAC-SHA256 of the address with `APP_KEY`),
 `kind` (`guest`, `buyer`, `staff`, `signed_in`). Unique `(visited_on, visitor)`. One row per visitor and day, written by `App\Services\Visits`
 (see [05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)). Only `guest` and `buyer` rows are counted.
+
+### `push_subscriptions`
+
+One row per device on which somebody turned notifications on ([03 §12](03-architecture.md#12-live-updates-and-notifications)): `subscribable` (the user),
+`endpoint` (unique; the address the browser gave), `public_key`, `auth_token`, `content_encoding`. At most 10 per person. Rows go when the browser
+says that the device is gone, on signing out, and with a new password.
 
 ### `audit_logs` (append-only)
 

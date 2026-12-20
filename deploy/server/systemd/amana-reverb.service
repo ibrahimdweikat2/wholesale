@@ -1,0 +1,18 @@
+[Unit]
+Description=AMANA live updates (WebSocket server of the back office)
+After=network-online.target mariadb.service mysqld.service
+Wants=network-online.target
+# A release from before the live updates does not have it.
+ConditionPathExists={{APP_DIR}}/current/backend/config/reverb.php
+
+[Service]
+User=amana
+WorkingDirectory={{APP_DIR}}/current/backend
+# Only on this server. Browsers reach it through nginx (https://{{API_DOMAIN}}/app/).
+ExecStart=/usr/bin/php artisan reverb:start --host=127.0.0.1 --port={{REVERB_PORT}}
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

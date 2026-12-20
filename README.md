@@ -27,9 +27,10 @@ cd ../frontend
 npm install
 cp .env.example .env          # VITE_API_URL=http://localhost:8000
 
-# Both (from the repository root): API on :8000, queue worker, React on :5173
+# Both (from the repository root): API on :8000, queue worker, live updates on :8090, React on :5173
 cd ..
 npm install
+node scripts/artisan.mjs webpush:vapid   # once: the keys of the notifications
 npm run dev
 ```
 
@@ -45,7 +46,9 @@ out (401/419). The scripts already pin both servers to `localhost`.
 
 Without the root script: `node scripts/serve-api.mjs` (or `php artisan serve --host=localhost --port=8000` in `backend/`) and
 `npm run dev` in `frontend/`.
-Scheduled work (stock holds, best sellers, certificate reminders) needs `php artisan schedule:work` in `backend/`.
+Live updates and notifications also need `node scripts/artisan.mjs reverb:start` and `node scripts/artisan.mjs queue:work --queue=default,bulk`. They are off while
+`REVERB_APP_KEY` and `VAPID_PUBLIC_KEY` are missing in `backend/.env` (see `.env.example`).
+Scheduled work (stock holds, best sellers, certificate reminders, notifications of scheduled offers) needs `php artisan schedule:work` in `backend/`.
 
 ### CORS and sign-in
 

@@ -14,6 +14,7 @@ use App\Http\Controllers\Cart\QuickOrderController;
 use App\Http\Controllers\Checkout\CardPaymentController;
 use App\Http\Controllers\Checkout\CheckoutController;
 use App\Http\Controllers\Checkout\ConfirmationController;
+use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -59,9 +60,11 @@ Route::middleware('guest-only')->group(function () {
 });
 
 /*
-| Profile and password (any signed-in user).
+| Profile, password and notifications on this device (any signed-in user).
 */
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/push-subscription', [PushSubscriptionController::class, 'store'])->middleware('throttle:push');
+    Route::delete('/push-subscription', [PushSubscriptionController::class, 'destroy'])->middleware('throttle:push');
     Route::get('/settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/settings/profile', [ProfileController::class, 'update'])->middleware('throttle:10,60,profile')->name('profile.update'); // a new address gets an email
 

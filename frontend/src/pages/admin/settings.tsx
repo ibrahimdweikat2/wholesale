@@ -12,7 +12,7 @@ type Settings = {
     order_rules: { minimum_cents: number; free_shipping_cents: number; ground_cents: number; express_cents: number; hold_business_days: number; pickup_enabled: boolean; handling_text: string };
     payments: Record<string, string | boolean>;
     tax: { require_certificate_to_approve: boolean; charge_tax_without_certificate: boolean };
-    alerts: { new_order: boolean; new_application: boolean; offline_payment_paid: boolean };
+    alerts: { new_application: boolean };
 };
 
 type Props = {
@@ -21,8 +21,9 @@ type Props = {
     stripeTestMode: boolean;
     stripeWebhook: boolean;
     team: { id: number; initial: string; name: string; email: string; role: string; you: boolean; canManage: boolean }[];
-    invites: { id: number; email: string; role: string; canCancel: boolean }[];
-    canGrantSuperAdmin: boolean;
+    invites: { id: number; email: string; role: string }[];
+    /** Only there for a super admin. */
+    canGrantSuperAdmin?: boolean;
     /** State → sales tax in percent ("6.25"); null = no rate yet. */
     taxRates: Record<string, string | null>;
     timezones: string[];
@@ -31,7 +32,7 @@ type Props = {
 const dollars = (c: number) => (c / 100).toFixed(2);
 
 /** AdminSettings artboard. */
-export default function SettingsPage({ settings, stripeConnected, stripeTestMode, stripeWebhook, team, invites, canGrantSuperAdmin, taxRates, timezones }: Props) {
+export default function SettingsPage({ settings, stripeConnected, stripeTestMode, stripeWebhook, team, invites, canGrantSuperAdmin = false, taxRates, timezones }: Props) {
     const dispatch = useAppDispatch();
     const form = useThunkForm({
         store: settings.store,
@@ -240,13 +241,8 @@ export default function SettingsPage({ settings, stripeConnected, stripeTestMode
 
                 <Card>
                     <h2 id="notify" className="scroll-mt-6 text-lg font-semibold">Emails to the team</h2>
-                    <Switch checked={d.alerts.new_order} onChange={(v) => setGroup('alerts', 'new_order', v)} label="New order" />
-                    <div className="border-t border-line">
-                        <Switch checked={d.alerts.new_application} onChange={(v) => setGroup('alerts', 'new_application', v)} label="New account application" />
-                    </div>
-                    <div className="border-t border-line">
-                        <Switch checked={d.alerts.offline_payment_paid} onChange={(v) => setGroup('alerts', 'offline_payment_paid', v)} label="Zelle or check payment marked as paid" />
-                    </div>
+                    <Switch checked={d.alerts.new_application} onChange={(v) => setGroup('alerts', 'new_application', v)} label="New account application" />
+                    <p className="border-t border-line pt-3 text-[13px] text-mute">New orders send no email. Admins get a notification on the devices where they turned it on.</p>
                 </Card>
 
                 <Card>
@@ -258,11 +254,9 @@ export default function SettingsPage({ settings, stripeConnected, stripeTestMode
                         {invites.map((i) => (
                             <div key={i.id} className="flex items-center justify-between gap-3 border-t border-line py-3 text-sm text-mute">
                                 Invitation sent to {i.email} · {i.role}
-                                {i.canCancel && (
-                                    <button type="button" className="underline" onClick={() => void dispatch(cancelStaffInvitation(i.id))}>
-                                        Cancel
-                                    </button>
-                                )}
+                                <button type="button" className="underline" onClick={() => void dispatch(cancelStaffInvitation(i.id))}>
+                                    Cancel
+                                </button>
                             </div>
                         ))}
                     </div>

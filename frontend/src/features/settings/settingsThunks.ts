@@ -1,5 +1,5 @@
 import { createAppAsyncThunk } from '@/app/createAppAsyncThunk';
-import { createApiThunk } from '@/features/api';
+import { resumePush } from '@/features/push/push';
 import { createScreenThunk, reloadScreen } from '@/features/screens/screenThunks';
 import { fetchSession } from '@/features/session/sessionThunks';
 import { toApiError } from '@/lib/api-error';
@@ -23,4 +23,17 @@ export const updateProfile = createAppAsyncThunk(
     },
 );
 
-export const updatePassword = createApiThunk('settings/updatePassword', settingsApi.updatePassword);
+/** A new password ends the notifications on every device (backend User::booted()). This one is still signed in. */
+export const updatePassword = createAppAsyncThunk(
+    'settings/updatePassword',
+    async (body: Parameters<typeof settingsApi.updatePassword>[0], { getState, rejectWithValue }) => {
+        try {
+            const result = await settingsApi.updatePassword(body);
+            void resumePush(getState().session.data, true).catch(() => undefined);
+
+            return result;
+        } catch (error) {
+            return rejectWithValue(toApiError(error));
+        }
+    },
+);

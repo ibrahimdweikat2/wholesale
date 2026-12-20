@@ -1,5 +1,6 @@
 import { createAppAsyncThunk } from '@/app/createAppAsyncThunk';
 import { createApiThunk } from '@/features/api';
+import { pushEndpoint, resumePush } from '@/features/push/push';
 import { createScreenThunk } from '@/features/screens/screenThunks';
 import { screensCleared } from '@/features/screens/screensSlice';
 import { fetchSession } from '@/features/session/sessionThunks';
@@ -20,7 +21,10 @@ function startSession<Arg>(type: string, call: (arg: Arg) => Promise<{ redirect?
         try {
             const result = await call(arg);
             dispatch(screensCleared());
-            await dispatch(fetchSession());
+            const session = await dispatch(fetchSession());
+            if (fetchSession.fulfilled.match(session)) {
+                void resumePush(session.payload, true).catch(() => undefined);
+            }
             navigateTo(result.redirect ?? '/');
 
             return result;
@@ -36,7 +40,7 @@ export const acceptInvitation = startSession('auth/acceptInvitation', authApi.ac
 
 export const logout = createAppAsyncThunk('auth/logout', async (_: void, { dispatch }) => {
     try {
-        await authApi.logout();
+        await authApi.logout(await pushEndpoint().catch(() => undefined));
     } finally {
         dispatch(screensCleared());
         await dispatch(fetchSession());

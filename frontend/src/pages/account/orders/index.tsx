@@ -2,6 +2,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { LazyImage } from '@/components/lazy-image';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
+import { PushInvite } from '@/components/push-settings';
 import { reorder } from '@/features/cart/cartThunks';
 import { useVisit } from '@/hooks/use-visit';
 import { useState } from 'react';
@@ -31,6 +32,8 @@ export default function MyOrders({ cards, filters, status, orders }: Props) {
                 <StatCard label="On the way" value={cards.onTheWay.value} sub={cards.onTheWay.sub} tint="#D3E6F7" />
                 <StatCard label="Resale certificate" value={cards.certificate.value} sub={cards.certificate.sub} tint="var(--lw-surface)" />
             </div>
+
+            <PushInvite className="mt-5" />
 
             <div className="mt-7">
                 <PillGroup size="sm" options={filters} value={status} onChange={(s) => visit('/account/orders', s === 'all' ? {} : { status: s })} />

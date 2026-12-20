@@ -37,7 +37,15 @@ point() {
 
 restart_services() {
     systemctl reload php-fpm
-    systemctl restart amana-queue
+    systemctl restart amana-queue amana-reverb
+}
+
+# The site works without it, only the back office does not follow by itself. So this is no reason to go back.
+check_live_updates() {
+    sleep 2
+    if [[ -e $APP_DIR/current/backend/config/reverb.php ]] && ! systemctl is-active --quiet amana-reverb; then
+        echo "NOTE: the live updates do not run. See: sudo journalctl -u amana-reverb -n 30" >&2
+    fi
 }
 
 has_certificate() { [[ -e /etc/letsencrypt/live/amana/fullchain.pem ]]; }
@@ -139,6 +147,7 @@ release() {
         echo "Point the DNS records here and run the setup again."
     elif healthy; then
         say "Release $id is live: https://$SITE_DOMAIN"
+        check_live_updates
     elif [[ -n $old ]]; then
         point current "$old"
         restart_services
@@ -179,7 +188,7 @@ artisan() {
 
 case ${1:-} in
     artisan) shift; artisan "$@" ;;
-    reload) artisan optimize; restart_services; healthy || die "The site does not answer. Check $SHARED/.env." ;;
+    reload) artisan optimize; restart_services; healthy || die "The site does not answer. Check $SHARED/.env."; check_live_updates ;;
     rollback) rollback ;;
     backup) backup ;;
     release) [[ $# -eq 2 ]] || { usage; exit 1; }; release "$2" ;;

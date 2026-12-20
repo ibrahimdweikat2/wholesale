@@ -2,6 +2,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { LazyImage } from '@/components/lazy-image';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
+import { PushInvite } from '@/components/push-settings';
 import { decideApplication, transitionOrder } from '@/features/admin/adminThunks';
 import { useSession } from '@/hooks/use-session';
 import { useState } from 'react';
@@ -60,6 +61,8 @@ export default function Overview({ today, sales, stats, apps, payments, packing 
                     </Link>
                 }
             />
+
+            <PushInvite className="mt-[22px]" />
 
             <section className="mt-[22px]">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

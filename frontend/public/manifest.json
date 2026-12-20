@@ -1,0 +1,10 @@
+{
+    "name": "AMANA Trading & Wholesale",
+    "short_name": "AMANA",
+    "id": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "theme_color": "#111111",
+    "icons": [{ "src": "/favicon-192.png", "sizes": "192x192", "type": "image/png" }]
+}

@@ -181,8 +181,8 @@ class AccountLifecycleTest extends TestCase
         $this->deleteJson("/api/account/team/invitations/{$member->id}")->assertOk();
 
         $this->as($this->admin);
-        $this->assertSame(['wrong@example.com' => true, 'boss@example.com' => false], collect($this->getJson('/api/admin/settings')->json('invites'))->pluck('canCancel', 'email')->all());
-        $this->deleteJson("/api/admin/team/invitations/{$boss->id}")->assertForbidden();
+        $this->assertSame(['wrong@example.com'], array_column($this->getJson('/api/admin/settings')->json('invites'), 'email'));
+        $this->deleteJson("/api/admin/team/invitations/{$boss->id}")->assertNotFound();
         $this->deleteJson("/api/admin/team/invitations/{$staff->id}")->assertOk();
 
         $this->assertSame(['boss@example.com'], TeamInvitation::pluck('email')->all());

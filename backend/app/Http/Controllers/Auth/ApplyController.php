@@ -12,6 +12,7 @@ use App\Http\Controllers\Checkout\CheckoutController;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\User;
+use App\Notifications\Alerts;
 use App\Notifications\Mailer;
 use App\Rules\PersonName;
 use App\Support\Settings;
@@ -88,6 +89,7 @@ class ApplyController extends Controller
 
         event(new Registered($user));
         Mailer::applicationReceived($user->company);
+        Alerts::newApplication($user->company);
         Auth::login($user);
 
         return $this->goTo('/account');
@@ -116,6 +118,7 @@ class ApplyController extends Controller
         });
 
         Mailer::applicationReceived($company);
+        Alerts::newApplication($company);
 
         return $this->goTo('/account');
     }

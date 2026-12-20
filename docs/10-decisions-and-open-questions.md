@@ -273,6 +273,31 @@ gets the status *Superseded by ADR-xxx*.
 - **Consequences:** People who share a connection (a shop, a mobile network) are one guest, so the number of guests is a low estimate. There are no numbers
   from before the update. Behind a load balancer or CDN, `TRUSTED_PROXIES` must be set, or all guests count as one.
 
+### ADR-030 — Live updates over a WebSocket, and notifications on devices
+
+- **Status:** Accepted (19 December 2026, asked for by the project owner).
+- **Decision:** The open back office follows changes over a WebSocket (Laravel Reverb). Admins get a notification on their devices for new orders and
+  applications, and buyers for their shipped orders and for offers that ask for it. How it works: [03 §12](03-architecture.md#12-live-updates-and-notifications).
+- **Who:** only admins, by the choice of the owner. The super admin and the packing team see the live screens, without alerts.
+- **Why not ask the API every 10 to 15 seconds:** the owner wants orders to appear at once.
+- **Why not Pusher, Firebase or OneSignal:** Reverb and Web Push do the same on our own server, without a subscription. Only the encrypted message goes
+  through Google, Apple, Mozilla or Microsoft, as with every notification.
+- **Consequences:** One more service on the server. On an iPhone the site has to be on the Home Screen, and Apple decides whether it makes a sound.
+
+### ADR-031 — No emails to the team about orders
+
+- **Status:** Accepted (19 December 2026, asked for by the project owner).
+- **Decision:** New orders and confirmed payments no longer send an email to the team, and their switches in Settings are gone. Admins have the alerts of ADR-030.
+- **Unchanged:** every email to buyers, the email about an application (with its switch), and the reminder that a stock hold ends.
+- **Consequences:** The super admin hears nothing about new orders, except on the open screens.
+
+### ADR-032 — Admins do not see that there is a super admin
+
+- **Status:** Accepted (19 December 2026, asked for by the project owner). Adds to ADR-024.
+- **Decision:** For an admin and the packing team no super admin exists: not in the team, not among the invitations, not in the data of the API. The history of an
+  order says "Marked paid" without the name, and an invitation that a super admin sends comes from the store.
+- **Limit:** An admin who invites the email address of a super admin is told that it already has an account, like for any other address.
+
 ## Part B — Open questions
 
 Placeholders from the design are kept **as is** in the docs and seed data until answered. "Assumed" is what the plan does

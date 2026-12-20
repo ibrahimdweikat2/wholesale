@@ -4,10 +4,11 @@
     "private": true,
     "description": "Runs the Laravel API (backend/) and the React app (frontend/) together.",
     "scripts": {
-        "setup": "cd backend && composer setup && cd ../frontend && npm install",
-        "dev": "concurrently --names api,queue,web --prefix-colors blue,gray,magenta --kill-others-on-fail \"npm:dev:api\" \"npm:dev:queue\" \"npm:dev:web\"",
+        "setup": "cd backend && composer setup && cd .. && node scripts/artisan.mjs webpush:vapid && cd frontend && npm install",
+        "dev": "concurrently --names api,queue,live,web --prefix-colors blue,gray,green,magenta --kill-others-on-fail \"npm:dev:api\" \"npm:dev:queue\" \"npm:dev:live\" \"npm:dev:web\"",
         "dev:api": "node scripts/serve-api.mjs",
-        "dev:queue": "cd backend && php artisan queue:listen --tries=1 --timeout=0",
+        "dev:queue": "node scripts/artisan.mjs queue:listen --queue=default,bulk --tries=1 --timeout=0 --sleep=1",
+        "dev:live": "node scripts/artisan.mjs reverb:start",
         "dev:web": "cd frontend && npm run dev",
         "test": "cd backend && php artisan test && cd ../frontend && npm run build"
     },
