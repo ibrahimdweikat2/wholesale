@@ -53,6 +53,7 @@ const AccountPending = lazyPage(() => import('@/pages/account/pending'));
 const AccountTeam = lazyPage(() => import('@/pages/account/team'));
 const AdminAppearance = lazyPage(() => import('@/pages/admin/appearance'));
 const AdminApplications = lazyPage(() => import('@/pages/admin/applications'));
+const AdminBackups = lazyPage(() => import('@/pages/admin/backups'));
 const AdminBrands = lazyPage(() => import('@/pages/admin/brands'));
 const AdminCategories = lazyPage(() => import('@/pages/admin/categories'));
 const AdminCustomers = lazyPage(() => import('@/pages/admin/customers'));
@@ -251,6 +252,14 @@ export const router = createBrowserRouter([
                             {
                                 path: 'visitors',
                                 element: screen(admin.fetchVisitors, AdminVisitors, <AdminSkeleton detail={false} />),
+                            },
+                            {
+                                path: 'backups',
+                                element: screen(
+                                    admin.fetchBackups,
+                                    AdminBackups,
+                                    <AdminSkeleton stats={false} detail={false} />,
+                                ),
                             },
                             {
                                 path: 'settings',

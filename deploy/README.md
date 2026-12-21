@@ -11,7 +11,7 @@ Without Docker, next to another program if there is one. You connect to the serv
 | `/var/www/amana` | The installed site | **Only the script.** Never put files here yourself |
 | `/var/www/amana/shared/.env` | Settings and secrets of the site (email, Stripe, database) | You, with `nano` |
 | `/var/www/amana/shared/storage` | Uploaded photos, certificates, logs | The site |
-| `/var/backups/amana` | Nightly backups | The script |
+| `/var/backups/amana` | Backups | The script |
 
 nginx never serves the clone. It serves `/var/www/amana/current`, the version that the script built last.
 
@@ -130,7 +130,7 @@ by itself.
 | `sudo amana backup` | Back up now |
 | `sudo amana artisan queue:failed` | Emails that could not be sent (`queue:retry all` sends them again) |
 | `sudo journalctl -u amana-queue -n 50` | What the queue worker did |
-| `systemctl list-timers` | Scheduler, backup and certificate renewal |
+| `systemctl list-timers` | Scheduler and certificate renewal |
 
 Logs: `sudo ls /var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/nginx/error.log`.
 
@@ -173,8 +173,13 @@ Logs: `sudo ls /var/www/amana/shared/storage/logs` (Laravel, PHP) and `/var/log/
 
 ## Backups
 
-Every night at 07:30 UTC the database and the uploaded files go to `/var/backups/amana`, kept for 14 days. They are on the same disk as the
-site: set `BACKUP_S3` in `config.env`, or turn on EBS snapshots, so that losing the server does not lose them too. To restore:
+**Nothing is backed up by itself**, except the database before each update. The super admin makes a backup with the button on Admin → Backups
+(or you, with `sudo amana backup`): the database and the uploaded files go to `/var/backups/amana`. The 5 newest are kept, and the 5 newest of updates.
+They are on the same disk as the site: download them, set `BACKUP_S3` in `config.env`, or turn on EBS snapshots, so that losing the server does not lose
+them too.
+
+A server from before 21 December 2026 needs `bash deploy/here.sh setup` once. It stops the nightly backup and makes the button work. To see what a
+backup did: `sudo journalctl -u amana-backup -n 50`. To restore:
 
 ```bash
 sudo systemctl stop amana-queue amana-schedule.timer

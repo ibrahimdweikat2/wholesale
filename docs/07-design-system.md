@@ -163,7 +163,8 @@ Everything is disabled under `prefers-reduced-motion: reduce`.
 | Component | Props (main) | Used on |
 |---|---|---|
 | `TopBar` | text, mobileText, link, color | Storefront layout |
-| `StoreHeader` | cartCount, user, search | All storefront pages (desktop nav + mobile "Open menu") |
+| `StoreHeader` | cartCount, user, search | All storefront pages. From 1024 px: logo, links with icons, search, account actions. Below: logo and search only |
+| `BottomNav` | user, cartCount | Storefront below 1024 px, except checkout: five tabs pinned to the bottom (ADR-030). Its height is the CSS variable `--lw-bottom-nav`, which the store layout and the toasts make room for |
 | `SearchBox` | placeholder, suggestions | Header |
 | `Price` | cents, wasCents?, unit, hidden | Everywhere; renders the blurred placeholder when `hidden` |
 | `ProductCard` | product, units, badge, deal, onAdd | Home, Catalog, Sales, related |

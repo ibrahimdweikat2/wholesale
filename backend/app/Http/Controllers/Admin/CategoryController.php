@@ -8,6 +8,7 @@ use App\Enums\TileColor;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\CatalogPhotos;
 use App\Services\DozenRule;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
@@ -110,10 +111,11 @@ class CategoryController extends Controller
             $category->sort = max(0, (int) Category::max('sort')) + 1;
         }
         if ($request->hasFile('cover')) {
+            $photo = app(CatalogPhotos::class)->convert($request->file('cover'), 'cover');
             if ($category->cover_path) {
                 Storage::disk('public')->delete($category->cover_path);
             }
-            $category->cover_path = $request->file('cover')->store('categories', 'public') ?: null;
+            $category->cover_path = app(CatalogPhotos::class)->save($photo, 'categories');
         }
         DB::transaction(function () use ($category, $changed, $mode) {
             $category->save();

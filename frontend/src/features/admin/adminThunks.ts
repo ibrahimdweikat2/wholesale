@@ -20,6 +20,7 @@ export const fetchOffers = createScreenThunk('admin/offers', (arg) => adminApi.g
 export const fetchTopBar = createScreenThunk('admin/topBar', (arg) => adminApi.getScreen(arg));
 export const fetchAppearance = createScreenThunk('admin/appearance', (arg) => adminApi.getScreen(arg));
 export const fetchVisitors = createScreenThunk('admin/visitors', (arg) => adminApi.getScreen(arg));
+export const fetchBackups = createScreenThunk('admin/backups', (arg) => adminApi.getScreen(arg));
 
 /** Changes in the back office reload the screen and the sidebar counts. */
 function adminChange<Returned, Arg>(
@@ -60,6 +61,10 @@ export const saveSettings = adminChange('admin/saveSettings', adminApi.saveSetti
 export const inviteStaff = adminChange('admin/inviteStaff', adminApi.inviteStaff);
 export const cancelStaffInvitation = adminChange('admin/cancelStaffInvitation', adminApi.cancelStaffInvitation);
 export const updateStaff = adminChange('admin/updateStaff', adminApi.updateStaff);
+
+// Backups
+export const requestBackup = createApiThunk('admin/requestBackup', adminApi.requestBackup, { reload: true });
+export const backupLink = createApiThunk('admin/backupLink', adminApi.backupLink);
 
 // Store content
 export const createProduct = createApiThunk('admin/createProduct', adminApi.createProduct);

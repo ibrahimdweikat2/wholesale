@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\BackupController;
 use App\Http\Controllers\Admin\OrderController;
 use App\Http\Controllers\CheckPhotoController;
 use App\Http\Controllers\DocumentFileController;
@@ -25,6 +26,11 @@ Route::get('/payments/{payment}/check-photo', CheckPhotoController::class)->midd
 Route::get('/admin/orders/{order}/packing-slip', [OrderController::class, 'packingSlip'])
     ->middleware(['auth', 'staff:fulfilment'])
     ->name('admin.orders.slip');
+
+// nginx gives this path to PHP processes of its own, without a time limit (deploy/server/nginx/https.conf).
+Route::get('/admin/backups/{backup}/{part}', [BackupController::class, 'download'])
+    ->middleware(['auth', 'staff:super', 'signed'])
+    ->name('admin.backups.download');
 
 Route::get('/', fn () => redirect()->away(frontend_url()));
 

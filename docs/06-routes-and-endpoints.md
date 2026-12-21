@@ -130,6 +130,9 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | POST | `/admin/top-bar` | `Admin\TopBarController@publish` | Creates a new message row; earlier rows become history |
 | GET/PUT | `/admin/appearance` | `Admin\AppearanceController` | `staff:super`; body `palette` ∈ the 9 keys |
 | GET | `/admin/visitors` | `Admin\VisitorController` | `staff:super`; visitors today and per month |
+| GET/POST | `/admin/backups` | `Admin\BackupController` | `staff:super`; list and status, or ask for a backup |
+| POST | `/admin/backups/{backup}/{part}/link` | `Admin\BackupController@link` | `staff:super`; body `password`; answers a link for 2 minutes. `part` is `database` or `files` |
+| GET | `/admin/backups/{backup}/{part}` (browser route) | `Admin\BackupController@download` | `staff:super`, signed, only for the person who asked |
 | GET | `/horizon` | Horizon | gate `viewHorizon` = super admin |
 
 ## 8. Webhooks

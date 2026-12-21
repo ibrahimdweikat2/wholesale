@@ -1,7 +1,11 @@
 [Unit]
 Description=AMANA backup (database and uploaded files)
-ConditionPathExists={{APP_DIR}}/current/backend/artisan
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/amana backup
+# "amana backup" removes the request. Also when it could not even start, or amana-backup.path would start this again and again.
+ExecStopPost=/usr/bin/rm -f {{APP_DIR}}/shared/storage/framework/backup-request
+# The store goes first.
+Nice=10
+IOSchedulingClass=idle

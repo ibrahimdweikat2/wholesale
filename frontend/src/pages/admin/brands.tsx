@@ -58,8 +58,9 @@ export default function Brands({ brands }: { brands: Brand[] }) {
                             {logo ? <LazyImage src={logo} alt="" className="size-24 rounded-full object-cover" /> : <Initial letter={(d.name || 'N').charAt(0).toUpperCase()} color="#F9D3DF" size={96} />}
                             <div className="flex-[1_1_220px]">
                                 <Btn variant="outline" onClick={() => file.current?.click()}>Upload logo</Btn>
-                                <input ref={file} type="file" accept="image/png,image/svg+xml,image/jpeg,image/webp" className="hidden" aria-label="Brand logo" onChange={(e) => form.setData('logo', e.target.files?.[0] ?? null)} />
-                                <div className="mt-1.5 text-xs text-mute">PNG or SVG, square. Until you upload one, the first letter shows.</div>
+                                <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Brand logo" onChange={(e) => form.setData('logo', e.target.files?.[0] ?? null)} />
+                                <div className="mt-1.5 text-xs text-mute">PNG, JPG or WebP, square. Until you upload one, the first letter shows.</div>
+                                <ErrorText message={form.errors.logo} />
                             </div>
                         </div>
                         <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">

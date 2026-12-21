@@ -1,4 +1,25 @@
-import { Menu, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import {
+    BadgeCheck,
+    BadgePercent,
+    ClipboardCheck,
+    CreditCard,
+    DatabaseBackup,
+    Eye,
+    LayoutDashboard,
+    LogOut,
+    Megaphone,
+    Menu,
+    Package,
+    Palette,
+    Settings,
+    Shapes,
+    ShoppingBag,
+    Store,
+    UserRound,
+    Users,
+    X,
+} from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
@@ -24,7 +45,7 @@ const NEUTRAL: Record<string, string> = {
     '--lw-on-dark': '#FFFFFF',
 };
 
-type Item = { href: string; label: string; count?: number; tint?: string; exact?: boolean };
+type Item = { href: string; label: string; icon: LucideIcon; count?: number; tint?: string; exact?: boolean };
 
 export default function AdminLayout({ children }: { children?: ReactNode }) {
     const { auth, can, adminCounts } = useSession();
@@ -44,23 +65,28 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
 
     const operations: Item[] = can.admin
         ? [
-              { href: '/admin', label: 'Overview', exact: true },
-              { href: '/admin/orders', label: 'Orders', count: adminCounts?.orders },
-              { href: '/admin/applications', label: 'Applications', count: adminCounts?.applications, tint: '#F9D3DF' },
-              { href: '/admin/payments', label: 'Payments', count: adminCounts?.payments, tint: '#FCDCC5' },
-              { href: '/admin/customers', label: 'Customers', count: adminCounts?.customers, tint: '#F6EBB5' },
-              ...(can.superAdmin ? [{ href: '/admin/visitors', label: 'Visitors' }] : []),
-              { href: '/admin/settings', label: 'Settings' },
+              { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
+              { href: '/admin/orders', label: 'Orders', icon: ShoppingBag, count: adminCounts?.orders },
+              { href: '/admin/applications', label: 'Applications', icon: ClipboardCheck, count: adminCounts?.applications, tint: '#F9D3DF' },
+              { href: '/admin/payments', label: 'Payments', icon: CreditCard, count: adminCounts?.payments, tint: '#FCDCC5' },
+              { href: '/admin/customers', label: 'Customers', icon: Users, count: adminCounts?.customers, tint: '#F6EBB5' },
+              ...(can.superAdmin
+                  ? [
+                        { href: '/admin/visitors', label: 'Visitors', icon: Eye },
+                        { href: '/admin/backups', label: 'Backups', icon: DatabaseBackup },
+                    ]
+                  : []),
+              { href: '/admin/settings', label: 'Settings', icon: Settings },
           ]
-        : [{ href: '/admin/orders', label: 'Orders', count: adminCounts?.orders }];
+        : [{ href: '/admin/orders', label: 'Orders', icon: ShoppingBag, count: adminCounts?.orders }];
 
     const content: Item[] = [
-        { href: '/admin/products', label: 'Products' },
-        { href: '/admin/categories', label: 'Categories' },
-        { href: '/admin/brands', label: 'Brands' },
-        { href: '/admin/offers', label: 'Offers' },
-        { href: '/admin/top-bar', label: 'Home top bar' },
-        ...(can.superAdmin ? [{ href: '/admin/appearance', label: 'Appearance' }] : []),
+        { href: '/admin/products', label: 'Products', icon: Package },
+        { href: '/admin/categories', label: 'Categories', icon: Shapes },
+        { href: '/admin/brands', label: 'Brands', icon: BadgeCheck },
+        { href: '/admin/offers', label: 'Offers', icon: BadgePercent },
+        { href: '/admin/top-bar', label: 'Home top bar', icon: Megaphone },
+        ...(can.superAdmin ? [{ href: '/admin/appearance', label: 'Appearance', icon: Palette }] : []),
     ];
 
     const isActive = (i: Item) => (i.exact ? url === i.href || url.startsWith(i.href + '?') : url.startsWith(i.href));
@@ -71,9 +97,10 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
             href={i.href}
             onClick={() => setOpen(false)}
             aria-current={isActive(i) ? 'page' : undefined}
-            className={cn('flex min-h-[42px] items-center justify-between rounded-xl px-3.5 text-sm font-medium text-white hover:bg-white/10', isActive(i) && 'bg-white/15')}
+            className={cn('flex min-h-[42px] items-center gap-2.5 rounded-xl px-3.5 text-sm font-medium text-white hover:bg-white/10', isActive(i) && 'bg-white/15')}
         >
-            {i.label}
+            <i.icon className="size-[17px] shrink-0 opacity-85" aria-hidden />
+            <span className="flex-1">{i.label}</span>
             {i.count !== undefined && i.count > 0 && (
                 i.tint ? (
                     <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-xs font-semibold text-[#111]" style={{ background: i.tint }}>
@@ -108,13 +135,16 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
                     <div className="mt-6 border-t border-white/15 px-3.5 pt-3.5 text-[13px] text-[#D9D8D3]">
                         {known ? `${auth.user?.name ?? ''} · ${auth.user?.roleLabel ?? ''}` : <span className="inline-block h-3 w-32 animate-pulse rounded-full bg-white/15" />}
                     </div>
-                    <Link href="/" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                    <Link href="/" className="flex min-h-9 items-center gap-2.5 rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        <Store className="size-[15px] shrink-0" aria-hidden />
                         View the store
                     </Link>
-                    <Link href="/settings/profile" className="flex min-h-9 items-center rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                    <Link href="/settings/profile" className="flex min-h-9 items-center gap-2.5 rounded-xl px-3.5 text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        <UserRound className="size-[15px] shrink-0" aria-hidden />
                         My profile
                     </Link>
-                    <button type="button" onClick={() => void dispatch(logout())} className="flex min-h-9 items-center rounded-xl px-3.5 text-left text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                    <button type="button" onClick={() => void dispatch(logout())} className="flex min-h-9 items-center gap-2.5 rounded-xl px-3.5 text-left text-[13px] text-[#D9D8D3] hover:bg-white/10">
+                        <LogOut className="size-[15px] shrink-0" aria-hidden />
                         Sign out
                     </button>
                 </nav>

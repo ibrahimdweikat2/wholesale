@@ -1,19 +1,21 @@
-import { LogOut, Menu, Search, X } from 'lucide-react';
+import { BadgePercent, LayoutGrid, LogOut, Package, Search, Star } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { useAppDispatch } from '@/app/hooks';
 import { Link } from '@/components/link';
 import { HeaderActionsSkeleton } from '@/components/skeletons';
 import { logout } from '@/features/auth/authThunks';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useSession, useSessionKnown } from '@/hooks/use-session';
 import { useVisit } from '@/hooks/use-visit';
 import { Logo } from '@/components/lw/logo';
 import { cn } from '@/lib/utils';
 
+/** Header links from `lg` (1024 px) up. On phones and tablets the BottomNav takes their place (ADR-030). */
 const NAV = [
-    { href: '/catalog', label: 'Catalog' },
-    { href: '/sales', label: 'Sales', pill: true },
-    { href: '/#best', label: 'Best sellers' },
+    { href: '/catalog', label: 'Catalog', icon: LayoutGrid },
+    { href: '/sales', label: 'Sales', icon: BadgePercent, pill: true },
+    { href: '/#best', label: 'Best sellers', icon: Star },
 ];
 
 export function TopBar() {
@@ -41,7 +43,7 @@ export function StoreHeader({ minimal = false }: { minimal?: boolean }) {
     const known = useSessionKnown();
     const url = useLocation().pathname;
     const visit = useVisit();
-    const [open, setOpen] = useState(false);
+    const mobile = useIsMobile();
     const [q, setQ] = useState('');
     const user = auth.user;
     const dispatch = useAppDispatch();
@@ -49,16 +51,12 @@ export function StoreHeader({ minimal = false }: { minimal?: boolean }) {
 
     const signOut = () => {
         setLeaving(true);
-        void dispatch(logout()).finally(() => {
-            setLeaving(false);
-            setOpen(false);
-        });
+        void dispatch(logout()).finally(() => setLeaving(false));
     };
 
     const search = (e: React.FormEvent) => {
         e.preventDefault();
         visit('/catalog', q ? { q } : {});
-        setOpen(false);
     };
 
     if (minimal) {
@@ -114,7 +112,6 @@ export function StoreHeader({ minimal = false }: { minimal?: boolean }) {
                     </Link>
                 </>
             )}
-            {/* On phones it is in the menu. */}
             {user && (
                 <button
                     type="button"
@@ -133,65 +130,50 @@ export function StoreHeader({ minimal = false }: { minimal?: boolean }) {
 
     return (
         <header className="border-b border-line bg-canvas">
-            <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-4 px-4 py-3.5 md:gap-5 md:px-8">
-                <button type="button" className="btn flex size-11 items-center justify-center rounded-full bg-surface md:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} onClick={() => setOpen(!open)}>
-                    {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
-                </button>
+            {/* Phones and tablets: one row, logo and search. The links and account actions are in the BottomNav. */}
+            <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-3 px-4 py-2.5 md:gap-5 md:px-8 md:py-3.5">
                 <Link href="/" aria-label="AMANA home">
-                    <Logo className="h-11 md:h-[52px]" />
+                    <Logo className="h-10 md:h-[52px]" />
                 </Link>
-                <nav aria-label="Main" className="hidden items-center gap-4 text-sm font-medium md:flex">
+                <nav aria-label="Main" className="hidden items-center gap-4 text-sm font-medium lg:flex">
                     {NAV.map((n) => (
                         <Link
                             key={n.href}
                             href={n.href}
-                            className={cn(n.pill ? '-my-1.5 rounded-full bg-blush px-3 py-1.5 text-[#111]' : 'hover:underline', url.startsWith(n.href) && n.href !== '/' && 'underline')}
+                            aria-current={url.startsWith(n.href) ? 'page' : undefined}
+                            className={cn(
+                                'inline-flex items-center gap-1.5',
+                                n.pill ? '-my-1.5 rounded-full bg-blush px-3 py-1.5 text-[#111]' : 'hover:underline',
+                                url.startsWith(n.href) && 'underline',
+                            )}
                         >
+                            <n.icon className="size-4" aria-hidden />
                             {n.label}
                         </Link>
                     ))}
                     {user && !can.staff && (
-                        <Link href="/account/orders" className="hover:underline">
+                        <Link
+                            href="/account/orders"
+                            aria-current={url.startsWith('/account/orders') ? 'page' : undefined}
+                            className={cn('inline-flex items-center gap-1.5 hover:underline', url.startsWith('/account/orders') && 'underline')}
+                        >
+                            <Package className="size-4" aria-hidden />
                             Orders
                         </Link>
                     )}
                 </nav>
-                <form onSubmit={search} className="order-last flex h-11 min-w-0 flex-[1_1_200px] items-center md:flex-[1_1_140px] gap-2.5 rounded-full bg-surface px-4 text-sm text-mute md:order-none">
+                <form onSubmit={search} className="flex h-11 min-w-0 flex-[1_1_120px] items-center gap-2.5 rounded-full bg-surface px-4 text-sm text-mute md:flex-[1_1_140px]">
                     <Search className="size-[18px] shrink-0" aria-hidden />
                     <input
                         aria-label="Search the catalog"
                         value={q}
                         onChange={(e) => setQ(e.target.value)}
-                        placeholder="Search by product, brand or item no."
+                        placeholder={mobile ? 'Search products' : 'Search by product, brand or item no.'}
                         className="w-full bg-transparent text-ink outline-none placeholder:text-mute"
                     />
                 </form>
-                <div className="ml-auto md:ml-0">{right}</div>
+                <div className="hidden lg:block">{right}</div>
             </div>
-            {open && (
-                <nav aria-label="Menu" className="flex animate-pop flex-col border-t border-line px-4 pt-2 pb-4 md:hidden">
-                    {NAV.map((n) => (
-                        <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="border-b border-line py-3.5 text-base font-medium">
-                            {n.label}
-                        </Link>
-                    ))}
-                    {user && !can.staff && (
-                        <Link href="/account/orders" onClick={() => setOpen(false)} className="border-b border-line py-3.5 text-base font-medium">
-                            My orders
-                        </Link>
-                    )}
-                    {user ? (
-                        <button type="button" onClick={signOut} disabled={leaving} className="flex items-center gap-2.5 py-3.5 text-left text-base font-medium">
-                            <LogOut className="size-[18px]" aria-hidden />
-                            Sign out
-                        </button>
-                    ) : (
-                        <Link href="/login" onClick={() => setOpen(false)} className="py-3.5 text-base font-medium">
-                            Sign in
-                        </Link>
-                    )}
-                </nav>
-            )}
         </header>
     );
 }

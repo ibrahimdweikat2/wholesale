@@ -121,7 +121,9 @@ install -d -m 755 "$APP_DIR" "$APP_DIR/releases" "$SHARED" /var/www/letsencrypt
 install -d -m 755 -o amana -g amana "$SHARED"/storage{,/app,/app/public,/framework}
 # Certificates, check photos, sessions and logs: not for nginx or any other user.
 install -d -m 700 -o amana -g amana "$SHARED"/storage/{app/private,logs,framework/cache,framework/cache/data,framework/sessions,framework/views}
-install -d -m 700 "$BACKUP_DIR"
+# The site may read the backups (the Backups page), but not change them.
+install -d -m 750 -o root -g amana "$BACKUP_DIR"
+find "$BACKUP_DIR" -maxdepth 1 -type f -exec chgrp amana {} + -exec chmod 640 {} +
 
 if [[ $fresh_database == yes ]]; then
     say "Starting MariaDB"
@@ -185,8 +187,11 @@ install -m 644 "$HERE/amana.conf" /etc/amana.conf
 for unit in "$HERE"/systemd/*; do
     render "systemd/$(basename "$unit")" >"/etc/systemd/system/$(basename "$unit")"
 done
+# Until December 2026 a backup was made every night. Now the super admin starts it on the Backups page.
+systemctl disable --now amana-backup.timer &>/dev/null || true
+rm -f /etc/systemd/system/amana-backup.timer
 systemctl daemon-reload
-systemctl enable --now amana-schedule.timer amana-backup.timer
+systemctl enable --now amana-schedule.timer amana-backup.path
 systemctl enable amana-queue
 
 say "Configuring nginx"

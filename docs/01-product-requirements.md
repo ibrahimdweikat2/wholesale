@@ -32,7 +32,7 @@ Give the wholesaler's team a simple back office that turns orders into packed, s
 | **Buyer — member** | Store staff invited by the owner | Browse with prices, build carts, place orders, see the store's orders. |
 | **Admin** | Wholesaler staff | Overview, orders, applications, payments, customers, settings, products, categories, brands, offers, the home top bar, and the team (admins and packing-only). |
 | **Admin — packing only** | Warehouse lead | Packing queue and order fulfilment steps only (paid → packing → shipped → delivered, tracking, packing slip). |
-| **Super admin** | Business owner | Everything an admin can do, plus appearance (theme), the number of visitors and giving, changing or removing the super admin role ([ADR-024](10-decisions-and-open-questions.md)). |
+| **Super admin** | Business owner | Everything an admin can do, plus appearance (theme), the number of visitors, backups and giving, changing or removing the super admin role ([ADR-024](10-decisions-and-open-questions.md)). |
 
 > The design shows team roles in *Admin — settings → Team*: "Super admin", "Admin", "Admin · packing only".
 
@@ -218,6 +218,11 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - AC: Only the super admin sees how many people visit the site: today, this month, last month and a table of the last 12 months, each split into signed-in and guests.
 - AC: A person with an account counts once a day, whatever device they use. A guest counts once a day per IP address ([05 §9](05-business-rules.md#9-numbers-rankings-and-helpers)).
 
+**Backups** *(added; not in the design)*
+
+- AC: Only the super admin makes a backup (database, photos and documents) with one button, sees its progress and the list of backups. Nothing is backed up by itself, except the database before an update of the site.
+- AC: A download asks for the password every time. The page warns when the last full backup is older than 7 days.
+
 ## 4. Notifications (email)
 
 | Trigger | To | Notes |
@@ -241,7 +246,8 @@ Each story links to its artboard. Acceptance criteria (AC) are the testable mini
 - **Security:** see [03-architecture.md §9](03-architecture.md#9-security).
 - **Reliability:** order placement and payment confirmation are idempotent. Stripe webhooks are retried safely.
 - **Auditability:** every admin action that changes money, status or access is logged with actor and timestamp.
-- **Responsive:** every buyer screen works at 390 px wide, as drawn in the mobile artboards (hamburger menu, stacked layouts, horizontally scrolling tables inside a box).
+- **Responsive:** every buyer screen works at 390 px wide, as drawn in the mobile artboards (stacked layouts, horizontally scrolling tables inside a box).
+  Phones and tablets navigate with a bar pinned to the bottom of the screen instead of the artboards' hamburger menu (ADR-030).
 
 ## 6. Phase 2 (explicitly later)
 

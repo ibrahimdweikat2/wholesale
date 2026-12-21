@@ -64,5 +64,9 @@ export const adminApi = {
         send<Done>(id ? 'put' : 'post', id ? `/api/admin/offers/${id}` : '/api/admin/offers', body, { quiet: true }),
     toggleOffer: (id: number) => send<Done>('post', `/api/admin/offers/${id}/toggle`),
     publishTopBar: (body: Body) => send<Done>('post', '/api/admin/top-bar', body, { quiet: true }),
+    requestBackup: () => send<Done>('post', '/api/admin/backups'),
+    /** A link to the file that works for 2 minutes. Needs the password of the super admin. */
+    backupLink: ({ id, part, password }: { id: string; part: string; password: string }) =>
+        send<Done<{ url: string }>>('post', `/api/admin/backups/${id}/${part}/link`, { password }, { quiet: true }),
     saveAppearance: (body: { palette: string }) => send<Done>('put', '/api/admin/appearance', body),
 };

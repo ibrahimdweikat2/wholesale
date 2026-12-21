@@ -1,0 +1,8 @@
+[Unit]
+Description=Start an AMANA backup when the super admin asks for one
+
+[Path]
+PathExists={{APP_DIR}}/shared/storage/framework/backup-request
+
+[Install]
+WantedBy=multi-user.target

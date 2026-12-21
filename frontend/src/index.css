@@ -209,6 +209,9 @@
 
     body {
         @apply bg-canvas text-ink;
+        /* viewport-fit=cover (index.html) lets the page run under the iPhone notch in landscape: keep content clear of it. */
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
     }
 
     a {
@@ -224,6 +227,17 @@
     :focus-visible {
         outline: 2px solid var(--lw-ink);
         outline-offset: 2px;
+    }
+}
+
+/*
+| Height of the BottomNav (components/lw/bottom-nav.tsx, ADR-030): 1 px border, 6 px, 48 px tabs, then the larger of 6 px
+| and the iPhone home bar. Set below 1024 px (phones and tablets) while the bar is on the page; the store layout and the
+| toasts make room for it.
+*/
+@media (width < 64rem) {
+    :root:has([data-bottom-nav]) {
+        --lw-bottom-nav: calc(55px + max(6px, env(safe-area-inset-bottom)));
     }
 }
 

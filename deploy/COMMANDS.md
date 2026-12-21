@@ -129,7 +129,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://api.amana.13.48.132.165.sslip.i
 # The services: must print "active" four times (use mariadb in place of mysqld on a server with MariaDB)
 systemctl is-active nginx php-fpm mysqld amana-queue
 
-# The planned work (scheduler, backup, certificate) and when it runs next
+# The planned work (scheduler, certificate) and when it runs next
 systemctl list-timers --no-pager
 
 # What the scheduler does, and when
@@ -180,11 +180,14 @@ sudo amana artisan queue:flush
 
 ## 7. Backup and restore
 
-A backup is made every night at 07:30 UTC and kept for 14 days.
+Backups are made by hand: the super admin on Admin → Backups, or here. The 5 newest are kept. Before an update the database is backed up by itself.
 
 ```bash
 # Make one now (database and uploaded files)
 sudo amana backup
+
+# What the last one did, when it failed
+sudo journalctl -u amana-backup -n 50 --no-pager
 
 # List the backups
 sudo ls -lh /var/backups/amana

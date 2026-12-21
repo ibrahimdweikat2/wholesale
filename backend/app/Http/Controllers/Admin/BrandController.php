@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Brand;
+use App\Services\CatalogPhotos;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -84,10 +85,11 @@ class BrandController extends Controller
             $brand->slug = Str::slug($data['name']).(Brand::where('slug', Str::slug($data['name']))->exists() ? '-'.Str::random(4) : '');
         }
         if ($request->hasFile('logo')) {
+            $photo = app(CatalogPhotos::class)->convert($request->file('logo'), 'logo', CatalogPhotos::LOGO);
             if ($brand->logo_path) {
                 Storage::disk('public')->delete($brand->logo_path);
             }
-            $brand->logo_path = $request->file('logo')->store('brands', 'public') ?: null;
+            $brand->logo_path = app(CatalogPhotos::class)->save($photo, 'brands');
         }
         $brand->save();
     }

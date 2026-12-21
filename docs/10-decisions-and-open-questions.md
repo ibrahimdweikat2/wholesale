@@ -210,6 +210,7 @@ gets the status *Superseded by ADR-xxx*.
 - **Kept for the super admin:**
   - Appearance (theme), by the owner's choice.
   - Visitors (ADR-029).
+  - Backups (ADR-031).
   - Giving the super admin role, and changing or removing a super admin. Otherwise any admin could lock the owner out of the store.
 
 ---
@@ -272,6 +273,41 @@ gets the status *Superseded by ADR-xxx*.
 - **Staff are left out:** their own work would make up most of the numbers of a new shop.
 - **Consequences:** People who share a connection (a shop, a mobile network) are one guest, so the number of guests is a low estimate. There are no numbers
   from before the update. Behind a load balancer or CDN, `TRUSTED_PROXIES` must be set, or all guests count as one.
+
+### ADR-030 — Phones and tablets get a navigation bar at the bottom; menu links get icons
+
+- **Status:** Accepted (21 December 2026, chosen by the project owner from a mockup, `mockup/nav-icons-and-bottom-bar.html`).
+  Replaces the "Open menu" button of the mobile artboards (docs/02).
+- **Decision:** Below 1024 px (phones and tablets) the storefront shows a bar pinned to the bottom of the screen with five tabs, and
+  the header is one row: logo and search. From 1024 px up the header is unchanged. The tabs depend on who is signed in:
+  - Guest: Home, Catalog, Sales, Apply, Sign in.
+  - Buyer: Home, Catalog, Sales, Order (with the number of cart lines; the account page while the store is not approved), Account.
+  - Staff: Home, Catalog, Sales, Admin, Account (their profile).
+- **Icons:** every link of the header, the account menu and the admin menu has a Lucide icon before its label. They take the text color, so
+  they follow the active theme.
+- **Not shown:** in checkout (the footer is hidden there too), on the sign-in and apply pages, and in the back office. The admin menu
+  has 14 links, too many for a bar, so it keeps its own menu on phones.
+- **Consequences:**
+  - "Best sellers" is no longer a link on phones; it is a section of the home page. "Sign out" is in the account menu.
+  - The page keeps room for the bar under the footer, and toasts are raised above it (`--lw-bottom-nav`, docs/07 §5).
+  - `viewport-fit=cover` lets the bar sit above the iPhone home bar; the body keeps clear of the notch in landscape.
+
+### ADR-031 — Backups are made by hand, by the super admin
+
+- **Status:** Accepted (21 December 2026, asked for by the project owner). Replaces the backup of every night.
+- **Decision:** The super admin starts a backup on Admin → Backups and can download it after entering the password. Only the backup of the database
+  before each update of the site is still made by itself, because it protects the update.
+- **The site gets no root rights:** it writes a request file, `amana-backup.path` starts `amana backup` as root, and the site may only read the result.
+- **Kept by number, not by age:** the 5 newest full backups and the 5 newest of updates. With an age limit the only backup could be deleted.
+- **Consequences:** Without a click there is no new backup, and a broken server loses everything since the last one. The page warns after 7 days.
+  The copies are on the disk of the site, so they must be downloaded, or `BACKUP_S3` set.
+
+### ADR-032 — Catalog photos become WebP when they are uploaded
+
+- **Status:** Accepted (21 December 2026, asked for by the project owner).
+- **Decision:** Product photos, category covers and brand logos are made smaller and saved as one WebP file (docs/03 §7), with GD, which PHP has already.
+  One size instead of the three that were planned: simpler, and small enough for this catalog.
+- **Consequences:** The original is not kept on the server. Photos from before this change stay as they are until they are uploaded again.
 
 ## Part B — Open questions
 

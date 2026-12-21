@@ -22,7 +22,7 @@ source /etc/amana.conf # SITE_DOMAIN, API_DOMAIN, APP_DIR, BACKUP_DIR, BACKUP_S3
 RELEASES=$APP_DIR/releases
 SHARED=$APP_DIR/shared
 KEEP_RELEASES=5
-KEEP_BACKUP_DAYS=14
+KEEP_BACKUPS=5
 
 as_app() { runuser -u amana -- env HOME=/var/lib/amana "$@"; }
 
@@ -56,31 +56,96 @@ healthy() {
     return 1
 }
 
-# A subshell: the umask stays in here.
+# Read by the Backups page of the site (backend/app/Services/Backups.php).
+backup_status() {
+    printf '{"state":"%s","at":%s,"reason":"%s","cloud":"%s"}\n' "$1" "$(date +%s)" "${2:-}" "${3:-}" >"$BACKUP_DIR/status.json.new"
+    chgrp amana "$BACKUP_DIR/status.json.new"
+    mv -f "$BACKUP_DIR/status.json.new" "$BACKUP_DIR/status.json"
+}
+
+# "backup" makes a full backup, "backup database" the one before an update. A subshell: umask and trap stay in here.
 backup() (
-    local stamp part
-    stamp=$(date -u +%Y%m%d-%H%M%S)
-    umask 077
+    full=yes
+    if [[ ${1:-} == database ]]; then full=no; fi
+    stamp=
+    cloud=
+    reason=error
+    # The site (group amana) may read the backups, to download them, but not change them.
+    umask 027
     mkdir -p "$BACKUP_DIR"
+
+    # One at a time.
+    exec 8>/run/lock/amana-backup
+    flock 8
+    trap 'backup_ended $?' EXIT
+    stamp=$(date -u +%Y%m%d-%H%M%S)
+
+    if [[ $full == yes ]]; then
+        backup_status running
+        # Only now: the page must never see neither the request nor "running".
+        rm -f "${SHARED:?}/storage/framework/backup-request"
+        # A full disk would stop the site itself.
+        need=$(($(du -sm "$SHARED/storage/app" | cut -f1) + 500))
+        free=$(df -Pm "$BACKUP_DIR" | awk 'NR == 2 {print $4}')
+        if [[ $free -lt $need ]]; then
+            reason=disk
+            die "Only $free MB of disk is free, and this backup may need $need MB. Nothing was backed up."
+        fi
+    fi
 
     # Written under another name first: a file without .part is always complete.
     if [[ $INSTALL_DATABASE == yes ]]; then
         part=$BACKUP_DIR/database-$stamp.sql.gz
         "$(command -v mariadb-dump || command -v mysqldump)" --defaults-file=/etc/amana-mysql.cnf \
             --single-transaction --quick --no-tablespaces amana | gzip >"$part.part"
+        chgrp amana "$part.part"
         mv "$part.part" "$part"
     fi
-    if [[ ${1:-} != database ]]; then
+    if [[ $full == yes ]]; then
         part=$BACKUP_DIR/files-$stamp.tar.gz
         tar -czf "$part.part" -C "$SHARED/storage" app
+        chgrp amana "$part.part"
         mv "$part.part" "$part"
         if [[ -n $BACKUP_S3 ]]; then
-            aws s3 cp "$BACKUP_DIR" "$BACKUP_S3" --recursive --exclude '*' --include "*-$stamp.*" --only-show-errors
+            cloud=copied
+            if ! aws s3 cp "$BACKUP_DIR" "$BACKUP_S3" --recursive --exclude '*' --include "*-$stamp.*" --only-show-errors; then
+                cloud=failed
+                echo "WARNING: the backup was made, but it could not be copied to $BACKUP_S3." >&2
+            fi
         fi
     fi
-    find "$BACKUP_DIR" -type f -mtime "+$KEEP_BACKUP_DAYS" -delete
+    prune_backups
     echo "Backup $stamp is in $BACKUP_DIR"
 )
+
+# Half a backup is removed again: nobody should count on it.
+backup_ended() {
+    if [[ $1 -ne 0 && -n $stamp ]]; then
+        rm -f "${BACKUP_DIR:?}/database-$stamp.sql.gz" "${BACKUP_DIR:?}/database-$stamp.sql.gz.part" \
+            "${BACKUP_DIR:?}/files-$stamp.tar.gz" "${BACKUP_DIR:?}/files-$stamp.tar.gz.part"
+    fi
+    if [[ $full == yes ]]; then
+        if [[ $1 -eq 0 ]]; then backup_status done '' "$cloud"; else backup_status failed "$reason"; fi
+    fi
+}
+
+# Keeps the newest full backups and, apart from them, the newest ones made by updates. By number, not by age: backups
+# are made by hand, so the only one may be old.
+prune_backups() {
+    local file stamp full=0 updates=0
+    for file in "$BACKUP_DIR"/{database,files}-*.gz; do
+        if [[ $file =~ -([0-9]{8}-[0-9]{6})\.(sql|tar)\.gz$ ]]; then echo "${BASH_REMATCH[1]}"; fi
+    done | sort -ru | while read -r stamp; do
+        if [[ -e $BACKUP_DIR/files-$stamp.tar.gz ]]; then
+            full=$((full + 1))
+            if [[ $full -le $KEEP_BACKUPS ]]; then continue; fi
+        else
+            updates=$((updates + 1))
+            if [[ $updates -le $KEEP_BACKUPS ]]; then continue; fi
+        fi
+        rm -f "${BACKUP_DIR:?}/files-$stamp.tar.gz" "${BACKUP_DIR:?}/database-$stamp.sql.gz"
+    done
+}
 
 release() {
     local archive=$1 id new old

@@ -93,6 +93,7 @@ export default function Categories({ categories, tileColors, dozenModes }: { cat
                             <Btn size="sm" variant="outline" onClick={() => file.current?.click()}>{preview ? 'Replace photo' : 'Upload photo'}</Btn>
                             <input ref={file} type="file" accept="image/*" className="hidden" aria-label="Cover photo" onChange={(e) => form.setData('cover', e.target.files?.[0] ?? null)} />
                         </div>
+                        <ErrorText message={form.errors.cover} />
                         <div className="mt-3">
                             <Switch checked={d.show_on_home} onChange={(v) => form.setData('show_on_home', v)} label="Show as a tile on the home page" />
                         </div>

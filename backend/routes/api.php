@@ -107,7 +107,7 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
 
 /*
 | Admin back office. fulfilment = any staff; admin = full admins and the super admin;
-| super = super admin (appearance, visitors).
+| super = super admin (appearance, visitors, backups).
 | Only a super admin may grant, change or remove the super admin role (SettingsController).
 */
 Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(function () {
@@ -168,5 +168,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
         Route::get('/appearance', [Admin\ContentController::class, 'appearance'])->name('admin.appearance');
         Route::put('/appearance', [Admin\ContentController::class, 'saveAppearance']);
         Route::get('/visitors', Admin\VisitorController::class)->name('admin.visitors');
+        Route::get('/backups', [Admin\BackupController::class, 'index'])->name('admin.backups');
+        Route::post('/backups', [Admin\BackupController::class, 'store'])->middleware('throttle:10,60,backups');
+        // The file itself is a browser route (routes/web.php).
+        Route::post('/backups/{backup}/{part}/link', [Admin\BackupController::class, 'link'])->middleware('throttle:6,1,backup-link');
     });
 });

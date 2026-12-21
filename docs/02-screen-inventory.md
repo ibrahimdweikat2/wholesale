@@ -76,7 +76,7 @@ Every admin page shares `layouts/admin-layout` (dark sidebar, nav counters from 
 ## 4. Super admin (canvas page "Super admin")
 
 The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin layout** shows two nav groups:
-*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Visitors* and *Appearance* are for super admins only; packing-only staff see only Orders.
+*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Visitors*, *Backups* and *Appearance* are for super admins only; packing-only staff see only Orders.
 
 | Artboard | Route | Page component | Props | Key interactions |
 |---|---|---|---|---|
@@ -88,6 +88,7 @@ The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin lay
 | [SuperAnnouncement](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperAnnouncement) | `GET /admin/top-bar`, `POST /admin/top-bar` | `admin/top-bar` | `current`, `history[]`, `colors[]` | Text length hints, link, color, show switches, "Use again", desktop and phone previews, publish |
 | **Appearance** *(added)* | `GET/PUT /admin/appearance` | `admin/appearance` | `palettes[]` (9 token sets), `current` | Pick a palette; the preview grid looks like the *Palettes* artboard; save, which busts the theme cache |
 | **Visitors** *(added)* | `GET /admin/visitors` | `admin/visitors` | `today`, `months[]` (newest first, at most 12), `since`, `timezone` | Read only: three numbers and a table with a bar per month (no bars on a phone) |
+| **Backups** *(added)* | `GET /admin/backups` | `admin/backups` | `available`, `status`, `last`, `overdue`, `backups[]` (newest first), `timezone` | Back up now; download the database or the files after the password. Reloads every 3 s while a backup runs |
 
 ## 5. Shared UI (every buyer page)
 
@@ -108,7 +109,7 @@ components. Mobile-specific patterns seen in the design:
 
 | Artboard | Route | Mobile specifics |
 |---|---|---|
-| [HomeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-HomeMobile) | `/` | Hamburger "Open menu" opens a slide-down `<nav aria-label="Menu">`; compact top bar text (`text_mobile`); sections stack |
+| [HomeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-HomeMobile) | `/` | Navigation bar pinned to the bottom, replacing the artboard's "Open menu" (ADR-030); header is logo and search; compact top bar text (`text_mobile`); sections stack |
 | [CatalogMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CatalogMobile) | `/catalog` | Filters in a collapsible panel; 2-column card grid; "Your order" pill with count |
 | [ProductMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductMobile) | `/products/{slug}` | Gallery on top, color grid in one column, add button and total stay together |
 | [ProductPerfumeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductPerfumeMobile) | `/products/{slug}` | Same as the perfume desktop layout, stacked |
@@ -128,4 +129,4 @@ Main, Palettes, HomeMobile, Apply, SignIn, Sales, Catalog, Product, ProductPerfu
 Account, CatalogMobile, ProductMobile, ProductPerfumeMobile, ProductKayaliMobile, SalesMobile, CartMobile,
 CheckoutMobile, AccountMobile, Admin, AdminOrders, AdminApplications, AdminPayments, AdminCustomers,
 AdminSettings, SuperProducts, SuperCategories, SuperBrands, SuperOffers, SuperAnnouncement.
-Added: Appearance, Visitors, Products list, the account sub-pages, order detail and the checkout confirmation route.
+Added: Appearance, Visitors, Backups, Products list, the account sub-pages, order detail and the checkout confirmation route.

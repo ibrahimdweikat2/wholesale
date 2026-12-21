@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\ProductMedia;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
+use App\Services\CatalogPhotos;
 use App\Services\DozenRule;
 use App\Services\Stock;
 use App\Support\Audit;
@@ -224,7 +225,12 @@ class ProductController extends Controller
         $this->checkPrices($units, $mode, $data['status'] === ProductStatus::Active->value);
         $this->checkVariants($data['variants'] ?? [], $product);
 
-        DB::transaction(function () use ($data, $units, $single, $product, $request, $stock, $mode, &$moved) {
+        $photos = [];
+        foreach ($request->file('photos', []) as $i => $file) {
+            $photos[] = app(CatalogPhotos::class)->convert($file, 'photos.'.$i);
+        }
+
+        DB::transaction(function () use ($data, $units, $single, $product, $request, $stock, $mode, $photos, &$moved) {
             $isNew = ! $product->exists;
             $pairs = fn (array $rows) => collect($rows)->filter(fn ($r) => filled($r['k'] ?? null) && filled($r['v'] ?? null))
                 ->mapWithKeys(fn ($r) => [Str::snake((string) $r['k']) => $r['v']])->all();
@@ -310,10 +316,10 @@ class ProductController extends Controller
                 }
             }
             $next = count($order);
-            foreach ($request->file('photos', []) as $file) {
+            foreach ($photos as $photo) {
                 ProductMedia::create([
                     'product_id' => $product->id,
-                    'path' => $file->store('products/'.$product->id, 'public'),
+                    'path' => app(CatalogPhotos::class)->save($photo, 'products/'.$product->id),
                     'alt' => $product->name,
                     'sort' => $next++,
                 ]);

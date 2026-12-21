@@ -9,6 +9,9 @@ function Toaster({ ...props }: ToasterProps) {
             position="bottom-right"
             richColors
             closeButton
+            // Above the phone BottomNav where it is shown (--lw-bottom-nav, index.css); the usual 32 px / 16 px elsewhere.
+            offset={{ bottom: 'calc(32px + var(--lw-bottom-nav, 0px))' }}
+            mobileOffset={{ bottom: 'calc(16px + var(--lw-bottom-nav, 0px))' }}
             style={
                 {
                     '--normal-bg': '#ffffff',

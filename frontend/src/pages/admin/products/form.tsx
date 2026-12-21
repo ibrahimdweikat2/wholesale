@@ -129,6 +129,7 @@ export default function ProductForm({ product, units, brands, categories, baseUn
         form.setData('category_id', id);
         if (!unitChoices(catMode).includes(d.base_unit)) setBaseUnit('pack');
     };
+    const photoError = Object.entries(err).find(([k]) => k === 'photos' || k.startsWith('photos.'))?.[1];
     const cover = media[0]?.url ?? (d.photos[0] ? URL.createObjectURL(d.photos[0]) : null);
 
     return (
@@ -180,7 +181,7 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                             </button>
                             <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" aria-label="Product photos" onChange={(e) => form.setData('photos', [...d.photos, ...Array.from(e.target.files ?? [])])} />
                         </div>
-                        <ErrorText message={err['photos.0']} />
+                        <ErrorText message={photoError} />
                     </Card>
 
                     <Card>

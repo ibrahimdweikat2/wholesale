@@ -153,9 +153,9 @@ frontend/                    # React app
 - **Gates and abilities**, shared to the frontend as `can.*`:
   - `see-prices`: staff, or a buyer whose company is `approved` or `on_hold`.
   - `order`: a buyer whose company is `approved` (not on hold), with email verified.
-  - `admin`: role admin or super_admin, for the back office including store content (not appearance or visitors) and the team. `packing` scope only
+  - `admin`: role admin or super_admin, for the back office including store content (not appearance, visitors or backups) and the team. `packing` scope only
     reaches fulfilment routes.
-  - `superAdmin`: role super_admin. Extra rights: appearance, visitors, and to give, change or remove the super admin role (ADR-024).
+  - `superAdmin`: role super_admin. Extra rights: appearance, visitors, backups, and to give, change or remove the super admin role (ADR-024).
 - **Policies** for `Order`, `Company`, `Application`, `BusinessDocument`, `Product`, `Offer`, `Payment`. A buyer can only
   see their own company's orders and documents.
 
@@ -208,7 +208,7 @@ sequenceDiagram
 | Job | Trigger | Purpose |
 |---|---|---|
 | `SendNotification*` | queued from actions | All emails |
-| `GenerateImageConversions` | product/brand/category media upload | thumb (160), card (600), zoom (1600), WebP |
+| `CatalogPhotos` (in the request, not queued) | product/brand/category photo upload | One WebP file, longest side 1600 px (logos 800), quality 80, turned upright. Photos above 40 megapixels are refused. The original is not kept. Check photos and certificates are never changed |
 | `orders:process-holds` | every 15 min | Ask Stripe about unpaid card orders older than 60 min: mark paid, or cancel and release stock |
 | `WarnStockHoldsExpiring` | hourly | Email the buyer and admins 1 business day before a Zelle/check hold ends |
 | `ReleaseExpiredStockHolds` | hourly | Release reserved stock when the hold has expired; flag the order *Hold expired* for admin review |
@@ -239,7 +239,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Sessions | A changed or reset password ends every other session, on the API (Sanctum) and on the web routes that serve private files (`authenticateSessions()`) |
 | Email address of an account | Changing it needs the password; the old address is told, the new one gets a verification link. An invitation never reuses an account whose address was not verified |
 | Emails in our name | Invitations only from approved stores with a verified owner, 20 an hour per store. Names of people cannot hold links (`PersonName`), and typed text is never a link in an email (`Markdown::withSecuredEncoding()`) |
-| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance and visitors behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
+| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance, visitors and backups behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
 | Addresses of visitors | The visitor count (`site_visits`) keeps a keyed hash of the IP address, never the address |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
 | Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, HSTS in production. The web server sets those of the React app (§10.1) |
@@ -248,7 +248,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Secrets | `.env` only, never committed. Stripe keys separate for staging and production |
 | Demo accounts | Known password, one super admin: the seeder refuses to make them unless `APP_ENV` is `local`. The first super admin of a server comes from `php artisan admin:invite` |
 | Packages | Run `composer audit` and `npm audit` before every release |
-| Backups | Daily DB snapshots (14 days), S3 versioning on the private bucket |
+| Backups | Made by hand by the super admin ([ADR-031](10-decisions-and-open-questions.md)); the 5 newest are kept. The site only leaves a request file, systemd runs the backup as root |
 
 ## 10. Environments and deployment
 
@@ -256,7 +256,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 |---|---|---|
 | local | Development | Laravel Herd or Sail, MySQL, Redis, Mailpit, Stripe CLI for webhooks |
 | staging | QA and client review | Stripe test mode, seeded design catalog, password-protected |
-| production | Live | Stripe live mode, CDN, daily backups |
+| production | Live | Stripe live mode, CDN, backups by hand |
 
 - **Hosting:** one Amazon Linux 2023 server on EC2, without Docker ([ADR-027](10-decisions-and-open-questions.md)). Scripts and steps: [`deploy/`](../deploy/README.md).
 - **CI** (GitHub Actions) on every PR: `pint --test`, `phpstan` (Larastan), `tsc --noEmit`, `eslint`, `pest`, `npm run build`.

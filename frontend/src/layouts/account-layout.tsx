@@ -1,3 +1,4 @@
+import { ClipboardCheck, FileText, KeyRound, LogOut, MapPin, Package, UserRound, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { useAppDispatch } from '@/app/hooks';
@@ -9,12 +10,12 @@ import { useSession, useSessionKnown } from '@/hooks/use-session';
 import { cn } from '@/lib/utils';
 
 const LINKS = [
-    { href: '/account/orders', label: 'Orders' },
-    { href: '/account/addresses', label: 'Addresses' },
-    { href: '/account/documents', label: 'Business documents' },
-    { href: '/account/team', label: 'Team members' },
-    { href: '/settings/profile', label: 'Profile' },
-    { href: '/settings/security', label: 'Password' },
+    { href: '/account/orders', label: 'Orders', icon: Package },
+    { href: '/account/addresses', label: 'Addresses', icon: MapPin },
+    { href: '/account/documents', label: 'Business documents', icon: FileText },
+    { href: '/account/team', label: 'Team members', icon: Users },
+    { href: '/settings/profile', label: 'Profile', icon: UserRound },
+    { href: '/settings/security', label: 'Password', icon: KeyRound },
 ];
 
 /** Buyer account side navigation (Account artboard). Staff see only profile/password. */
@@ -29,7 +30,7 @@ export default function AccountLayout({ children }: { children?: ReactNode }) {
         ? LINKS.slice(4)
         : approved
           ? LINKS
-          : [{ href: '/account', label: 'Application' }, ...LINKS.slice(2)];
+          : [{ href: '/account', label: 'Application', icon: ClipboardCheck }, ...LINKS.slice(2)];
 
     return (
         <div className="mx-auto flex max-w-[1280px] flex-col gap-8 px-4 pt-8 pb-20 md:flex-row md:px-8">
@@ -59,18 +60,20 @@ export default function AccountLayout({ children }: { children?: ReactNode }) {
                                     href={l.href}
                                     aria-current={url.startsWith(l.href) ? 'page' : undefined}
                                     className={cn(
-                                        'flex min-h-[42px] items-center rounded-xl px-3.5 text-sm font-medium hover:bg-surface',
+                                        'flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 text-sm font-medium hover:bg-surface',
                                         url.startsWith(l.href) && 'bg-surface',
                                     )}
                                 >
+                                    <l.icon className="size-4 shrink-0" aria-hidden />
                                     {l.label}
                                 </Link>
                             ))}
                             <button
                                 type="button"
                                 onClick={() => void dispatch(logout())}
-                                className="flex min-h-[42px] items-center rounded-xl px-3.5 text-left text-sm font-medium text-mute hover:bg-surface"
+                                className="flex min-h-[42px] items-center gap-2 rounded-xl px-3.5 text-left text-sm font-medium text-mute hover:bg-surface"
                             >
+                                <LogOut className="size-4 shrink-0" aria-hidden />
                                 Sign out
                             </button>
                         </nav>
