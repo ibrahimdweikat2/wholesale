@@ -5,7 +5,6 @@ import { RouterProvider } from 'react-router/dom';
 import { store } from '@/app/store';
 import { PAGE_SAID } from '@/components/head';
 import { Toaster } from '@/components/ui/sonner';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { keepSessionFresh } from '@/features/session/keepSessionFresh';
 import { sessionEnded } from '@/features/session/sessionSlice';
 import { fetchSession } from '@/features/session/sessionThunks';
@@ -37,11 +36,9 @@ keepSessionFresh(store);
 createRoot(document.getElementById('app')!).render(
     <StrictMode>
         <Provider store={store}>
-            <TooltipProvider delayDuration={0}>
-                <RouterProvider router={router} />
-                <Toaster />
-                <div id={PAGE_SAID} className="sr-only" aria-live="polite" />
-            </TooltipProvider>
+            <RouterProvider router={router} />
+            <Toaster />
+            <div id={PAGE_SAID} className="sr-only" aria-live="polite" />
         </Provider>
     </StrictMode>,
 );

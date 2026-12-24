@@ -8,11 +8,14 @@ use App\Exceptions\BusinessRuleViolation;
 use App\Http\Controllers\Checkout\CheckoutController;
 use App\Http\Controllers\Controller;
 use App\Models\BusinessDocument;
+use App\Models\Company;
 use App\Models\User;
 use App\Notifications\Mailer;
 use App\Services\ApplicationReview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class DocumentController extends Controller
@@ -48,25 +51,31 @@ class DocumentController extends Controller
         $data = $request->validate([
             'certificate' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,heic', 'max:10240'],
             'issuing_state' => ['nullable', Rule::in(CheckoutController::states())],
-            'expires_at' => ['nullable', 'date', 'after:today'],
+            'expires_at' => ['bail', 'nullable', 'date_format:Y-m-d', 'after:today'],
         ]);
 
         $file = $request->file('certificate');
         $company = $user->company;
-        if ($company->certificatesToReview()->count() >= self::MAX_WAITING) {
-            throw new BusinessRuleViolation('You already sent '.self::MAX_WAITING.' certificates. We will review those first.');
-        }
-        $company->documents()->create([
-            'type' => 'resale_certificate',
-            'disk' => 'local',
-            'path' => $file->store('certificates/'.$company->id, 'local'),
-            'original_name' => $file->getClientOriginalName(),
-            'mime' => (string) $file->getMimeType(),
-            'size_bytes' => (int) $file->getSize(),
-            'issuing_state' => $data['issuing_state'] ?? null,
-            'expires_at' => $data['expires_at'] ?? null,
-            'status' => DocumentStatus::PendingReview,
-        ]);
+        DB::transaction(function () use ($company, $file, $data) {
+            // Many uploads at the same moment would all find room under the limit.
+            Company::query()->lockForUpdate()->findOrFail($company->id);
+            if ($company->certificatesToReview()->count() >= self::MAX_WAITING) {
+                throw new BusinessRuleViolation('You already sent '.self::MAX_WAITING.' certificates. We will review those first.');
+            }
+
+            $company->documents()->create([
+                'type' => 'resale_certificate',
+                'disk' => 'local',
+                'path' => $file->store('certificates/'.$company->id, 'local'),
+                // The name comes from the buyer's computer and can be longer than the column.
+                'original_name' => Str::limit($file->getClientOriginalName(), 200, '…'),
+                'mime' => (string) $file->getMimeType(),
+                'size_bytes' => (int) $file->getSize(),
+                'issuing_state' => $data['issuing_state'] ?? null,
+                'expires_at' => $data['expires_at'] ?? null,
+                'status' => DocumentStatus::PendingReview,
+            ]);
+        });
         $review->documentUploaded($company);
         if (in_array($company->status, [CompanyStatus::Approved, CompanyStatus::OnHold], true)) {
             Mailer::certificateUploaded($company);

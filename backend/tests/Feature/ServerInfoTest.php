@@ -118,10 +118,11 @@ class ServerInfoTest extends TestCase
             ->assertJsonPath('memory.swap_used', (2097148 - 1835004) * 1024)
             ->assertJsonPath('programs.0', ['name' => 'mariadbd', 'processes' => 1, 'memory' => 180000 * 1024])
             ->assertJsonPath('programs.1', ['name' => 'php-fpm', 'processes' => 3, 'memory' => 120000 * 1024])
-            // The tests use SQLite, so there is no database server to look for.
+            // With SQLite there is no database server to look for.
             ->assertJsonPath('services', [
                 ['label' => 'Web server (nginx)', 'running' => true],
                 ['label' => 'PHP (php-fpm)', 'running' => true],
+                ...(config('database.default') === 'sqlite' ? [] : [['label' => 'Database', 'running' => true]]),
                 ['label' => 'Emails (queue worker)', 'running' => true],
             ]);
 
@@ -130,7 +131,7 @@ class ServerInfoTest extends TestCase
         $this->assertSame('Amazon Linux 2023.6.20241212', $system['Operating system']);
         $this->assertStringEndsWith('(3 days 4 hours)', $system['Running since']);
         // A database in memory has no size on the disk.
-        $this->assertSame(['Photos and documents', 'Logs'], collect($page->json('site'))->pluck('label')->all());
+        $this->assertSame(config('database.default') === 'sqlite' ? ['Photos and documents', 'Logs'] : ['Database', 'Photos and documents', 'Logs'], collect($page->json('site'))->pluck('label')->all());
     }
 
     public function test_cpu_use_is_the_busy_time_between_two_readings(): void

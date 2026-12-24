@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Models\Concerns\OwnedThrough;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -29,7 +30,15 @@ use Illuminate\Support\Carbon;
  */
 class Payment extends Model
 {
+    use OwnedThrough;
+
     protected $guarded = [];
+
+    /** @return array{class-string<Order>, string} */
+    protected static function owner(): array
+    {
+        return [Order::class, 'order_id'];
+    }
 
     protected function casts(): array
     {

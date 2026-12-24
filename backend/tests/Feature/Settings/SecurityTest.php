@@ -37,13 +37,13 @@ class SecurityTest extends TestCase
         $this->actingAs($user)
             ->putJson('/api/settings/password', [
                 'current_password' => 'password',
-                'password' => 'new-password',
-                'password_confirmation' => 'new-password',
+                'password' => 'New-Pass-2026',
+                'password_confirmation' => 'New-Pass-2026',
             ])
             ->assertOk()
             ->assertJsonPath('toast.message', 'Password updated.');
 
-        $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
+        $this->assertTrue(Hash::check('New-Pass-2026', $user->refresh()->password));
     }
 
     public function test_correct_password_must_be_provided_to_update_password()
@@ -53,8 +53,8 @@ class SecurityTest extends TestCase
         $this->actingAs($user)
             ->putJson('/api/settings/password', [
                 'current_password' => 'wrong-password',
-                'password' => 'new-password',
-                'password_confirmation' => 'new-password',
+                'password' => 'New-Pass-2026',
+                'password_confirmation' => 'New-Pass-2026',
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors('current_password');

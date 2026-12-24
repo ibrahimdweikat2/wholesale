@@ -19,7 +19,7 @@ if (! function_exists('money')) {
 }
 
 if (! function_exists('frontend_url')) {
-    /** Absolute URL of a page of the React app, for example frontend_url('/account/orders/LW-1042'). */
+    /** Absolute URL of a page of the React app, for example frontend_url('/account/orders/AW-10482'). */
     function frontend_url(string $path = ''): string
     {
         $base = (string) config('app.frontend_url');

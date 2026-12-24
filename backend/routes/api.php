@@ -56,8 +56,8 @@ Route::middleware('guest-only:reapply')->group(function () {
     Route::post('/apply', [ApplyController::class, 'store'])->middleware('throttle:apply')->name('apply.store');
 });
 Route::middleware('guest-only')->group(function () {
-    Route::get('/invitations/{token}', [InvitationController::class, 'show'])->name('invitations.show');
-    Route::post('/invitations/{token}', [InvitationController::class, 'store'])->name('invitations.accept');
+    Route::get('/invitations/{token}', [InvitationController::class, 'show'])->middleware('throttle:open-invitation')->name('invitations.show');
+    Route::post('/invitations/{token}', [InvitationController::class, 'store'])->middleware('throttle:open-invitation')->name('invitations.accept');
 });
 
 /*
@@ -102,10 +102,10 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
         Route::post('/cart/lines', [CartLineController::class, 'store'])->name('cart.lines.store');
         Route::patch('/cart/lines/{line}', [CartLineController::class, 'update'])->name('cart.lines.update');
         Route::delete('/cart/lines/{line}', [CartLineController::class, 'destroy'])->name('cart.lines.destroy');
-        Route::post('/cart/quick-order', [QuickOrderController::class, 'store'])->name('cart.quick');
-        Route::post('/cart/quick-order/check', [QuickOrderController::class, 'check'])->name('cart.quick.check');
+        Route::post('/cart/quick-order', [QuickOrderController::class, 'store'])->middleware('throttle:quick-order')->name('cart.quick');
+        Route::post('/cart/quick-order/check', [QuickOrderController::class, 'check'])->middleware('throttle:quick-order')->name('cart.quick.check');
         Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout');
-        Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.store');
+        Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:checkout')->name('checkout.store');
         Route::get('/checkout/orders/{order}/pay', [CardPaymentController::class, 'show'])->name('checkout.pay');
     });
 });
@@ -140,7 +140,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
         Route::post('/certificates/{document}/reject', [Admin\CustomerController::class, 'rejectCertificate']);
         Route::get('/settings', [Admin\SettingsController::class, 'edit'])->name('admin.settings');
         Route::put('/settings', [Admin\SettingsController::class, 'update']);
-        Route::post('/team/invitations', [Admin\SettingsController::class, 'invite']);
+        Route::post('/team/invitations', [Admin\SettingsController::class, 'invite'])->middleware('throttle:staff-invitations');
         Route::delete('/team/invitations/{invitation}', [Admin\SettingsController::class, 'cancelInvitation']);
         Route::patch('/team/{member}', [Admin\SettingsController::class, 'updateMember']);
 

@@ -2,6 +2,7 @@ import { createAppAsyncThunk } from '@/app/createAppAsyncThunk';
 import { createApiThunk } from '@/features/api';
 import { createScreenThunk } from '@/features/screens/screenThunks';
 import { screensCleared } from '@/features/screens/screensSlice';
+import { forgetDevice } from '@/features/session/forgetDevice';
 import { fetchSession } from '@/features/session/sessionThunks';
 import { toApiError } from '@/lib/api-error';
 import { navigateTo } from '@/lib/navigation';
@@ -39,6 +40,7 @@ export const logout = createAppAsyncThunk('auth/logout', async (_: void, { dispa
     try {
         await authApi.logout();
     } finally {
+        forgetDevice();
         dispatch(screensCleared());
         await dispatch(fetchSession());
         navigateTo('/');

@@ -144,8 +144,8 @@ frontend/                    # React app
 | `SESSION_DOMAIN` | `null` | `.shop.com` |
 | `SESSION_SECURE_COOKIE` | `false` | `true` |
 
-- `config/cors.php`: paths `api/*` and `sanctum/csrf-cookie`, the exact origins above (never `*`),
-  `supports_credentials: true`, `Content-Disposition` exposed.
+- `config/cors.php`: paths `api/*` and `sanctum/csrf-cookie`, the exact origins above (an entry with `*` is left out),
+  only the methods and headers that the app uses, `supports_credentials: true`, `Content-Disposition` exposed.
 - The React app calls `GET /sanctum/csrf-cookie` at start-up, sends every request with `withCredentials` and copies the
   `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header (`withXSRFToken`). After sign-in it fetches the cookie again; on 419 it
   fetches it and retries once.
@@ -158,6 +158,10 @@ frontend/                    # React app
   - `admin`: role admin or super_admin, for the back office including store content (not appearance, visitors, server or backups) and the team. `packing` scope only
     reaches fulfilment routes.
   - `superAdmin`: role super_admin. Extra rights: appearance, visitors, server, backups, and to give, change or remove the super admin role (ADR-024).
+- **Own data only, below the pages.** MySQL cannot lock rows per person, so the models do it: while a buyer is signed in, every query of
+  `Order`, `Payment`, `OrderEvent`, `Address`, `BusinessDocument`, `TeamInvitation`, `AccountApplication`, `Cart`, `CartLine` and `Company` finds
+  only rows of their own store, and a row of another store cannot be saved (`App\Models\Concerns\OwnedByCompany`, `OwnedThrough`,
+  [ADR-037](10-decisions-and-open-questions.md)). Staff, commands, the queue and webhooks see everything. A new model with rows of a store needs one of the two.
 - **Policies** for `Order`, `Company`, `Application`, `BusinessDocument`, `Product`, `Offer`, `Payment`. A buyer can only
   see their own company's orders and documents.
 
@@ -218,11 +222,14 @@ sequenceDiagram
 | `CertificateExpiryReminders` | daily | Email stores 30 days before the certificate expires; mark the company *certificate expiring* |
 | `ExpireNewBadges` | daily | Clear `is_new` after `new_until` |
 
+| `forget-suspicious` | daily, 03:00 | Delete `suspicious.*` lines older than 90 days from `audit_logs` |
+
 Offer status (Scheduled/Active/Ended) is **computed at read time** from dates and the pause flag, so it needs no job.
 
 ## 8. Caching
 
-- `settings`, `theme`, `top_bar`, `home:categories`, `home:brand_strip`: cached forever and busted when saved.
+- Settings are read from their table once per request. They are not in the cache: that is a table too, and filling it while an order is placed
+  could lock two orders against each other.
 - Home *best sellers* and *new products*: cached 10 min, with **separate keys for priced and unpriced viewers**.
 - Catalog queries are not cached in v1. Add indexes instead (see [04](04-data-model.md)).
 
@@ -236,17 +243,27 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Check photos | Show bank account numbers: private disk, served by `CheckPhotoController` to full admins and the store itself (not to packing-only staff), never cached |
 | Uploads | Validate mime + extension (pdf, jpg, png, heic) and size (≤ 10 MB). Store under random names. Certificates: at most 5 waiting for review and 10 uploads an hour per store |
 | Prices and stock | Server-side gating (§5). Never shipped to unauthorized viewers; the exact stock of a color neither, they get *In stock*, *Low stock* or *Out of stock* |
-| Sign-in | 5 tries a minute per email and address, and 20 a minute (100 an hour) per address over all accounts. `POST /apply`: 5 an hour per address. Email verification required before ordering. No two-factor sign-in, by the owner's choice (ADR-026) |
+| Sign-in | 5 wrong passwords close the account for 15 minutes, from whatever computers they come (`App\Services\SignInLock`, [ADR-036](10-decisions-and-open-questions.md)). An email without an account gets the same answers in the same time. 20 tries a minute (100 an hour) per address over all accounts. `POST /apply`: 5 an hour per address. Email verification required before ordering. No two-factor sign-in, by the owner's choice (ADR-026) |
+| Passwords | 12 to 72 characters with a small and a capital letter, a number and a sign (`AppServiceProvider`), and in production not on the list of leaked passwords. The screens show these rules from `GET /api/session`. Stored with bcrypt |
 | Password reset | The same answer whether or not the email has an account; 6 requests a minute, 30 an hour per address |
-| Sessions | A changed or reset password ends every other session, on the API (Sanctum) and on the web routes that serve private files (`authenticateSessions()`) |
+| Sessions | Encrypted in the database, 2 hours without use. "Keep me signed in" is off at first, lasts 30 days for stores and does not work for staff. The cookies are encrypted, `HttpOnly`, `Secure` and `SameSite=Lax`; JavaScript can only read `XSRF-TOKEN`. A changed or reset password ends every other session, on the API (Sanctum) and on the web routes that serve private files (`authenticateSessions()`) |
 | Email address of an account | Changing it needs the password; the old address is told, the new one gets a verification link. An invitation never reuses an account whose address was not verified |
 | Emails in our name | Invitations only from approved stores with a verified owner, 20 an hour per store. Names of people cannot hold links (`PersonName`), and typed text is never a link in an email (`Markdown::withSecuredEncoding()`) |
 | Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance, visitors, server and backups behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
 | Addresses of visitors | The visitor count (`site_visits`) keeps a keyed hash of the IP address, never the address |
+| Limits | 300 requests a minute per account, or per address when signed out (`throttle:api`); lower ones for orders, quick order, invitations, sign-in and uploads ([06 §1](06-routes-and-endpoints.md)). In front of PHP, nginx stops an address above 20 a second (`deploy/server/nginx/https.conf`) |
+| Forms | Every rule is checked on the server, with a largest value for each number and text. `RubbishTest` sends wrong values to every address that writes, and none may answer 500 |
+| SQL | Eloquent and the query builder with bindings. Raw parts hold no input |
+| Two at the same moment | Orders, carts, payments, applications, invitations, addresses and staff roles are changed under a row lock that is taken **before** any other read of the transaction |
+| Suspicious activity | `App\Support\Suspicious` writes `suspicious.*` lines to `audit_logs`: many wrong passwords from one address, a store in the back office, the number of something of another store, a changed signed link, an unsigned Stripe message, too many requests. Never what was typed. `php artisan security:report` shows them |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
-| Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, HSTS in production. The web server sets those of the React app (§10.1) |
+| What the browser keeps | `localStorage`: colors, menu and store details that everybody can see, and the ticks of the packing list. `sessionStorage`: the quick order list. "Sign out" removes the ticks and the list (`forgetDevice.ts`). Never a password, token or personal data. Answers to a signed-in person carry `Cache-Control: no-store` |
+| Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, no camera, microphone or place, not for pages of other sites, HSTS in production. JSON may not load or run anything (`default-src 'none'`). The web server sets those of the React app (§10.1) |
 | Webhooks | Stripe signature verification (refused without a secret); status read back from Stripe; idempotency by event id |
 | Audit | `audit_logs` row for: approve/decline/request document, hold/reactivate, mark paid/received/cleared, order transitions, settings/theme/top bar/offer changes, team invites and role changes, changed email addresses. The notes of `order_events` go to staff only |
+| HTTPS and debug | Port 80 only redirects. In production Laravel writes every link with https, and debug pages stay off whatever `APP_DEBUG` says |
+| Pages of packages | Only what we use: Cashier's payment page and Laravel's `/storage` route for the private disk are switched off |
+| Settings of the server | `php artisan security:check` looks at them after every deploy and says what to correct |
 | Secrets | `.env` only, never committed. Stripe keys separate for staging and production |
 | Demo accounts | Known password, one super admin: the seeder refuses to make them unless `APP_ENV` is `local`. The first super admin of a server comes from `php artisan admin:invite` |
 | Packages | Run `composer audit` and `npm audit` before every release |
@@ -257,7 +274,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 
 | Env | Purpose | Notes |
 |---|---|---|
-| local | Development | Laravel Herd or Sail, MySQL, Redis, Mailpit, Stripe CLI for webhooks |
+| local | Development | Laravel Herd or XAMPP, MySQL, Redis, Mailpit, Stripe CLI for webhooks |
 | staging | QA and client review | Stripe test mode, seeded design catalog, password-protected |
 | production | Live | Stripe live mode, CDN, backups by hand |
 
@@ -273,10 +290,11 @@ Besides the addresses in §5.1, `backend/.env` needs:
 
 | Setting | Value | Without it |
 |---|---|---|
-| `APP_ENV` | `production` | Weak passwords are accepted and the demo accounts can be seeded |
-| `APP_DEBUG` | `false` | Errors show code, paths and settings to visitors |
+| `APP_ENV` | `production` | Leaked passwords are accepted and the demo accounts can be seeded |
+| `APP_DEBUG` | `false` | Nothing: production ignores it. But `APP_ENV` must be right |
 | `LOG_LEVEL` | `warning` | The log fills with debug lines |
 | `SESSION_SECURE_COOKIE` | `true` | The session cookie can travel over plain HTTP |
+| `SESSION_ENCRYPT` | `true`, also when it is not there | Whoever has a backup can read the sessions |
 | `TRUSTED_PROXIES` | Addresses of the load balancer or CDN (`config/trustedproxy.php`), empty without one | Behind a proxy all visitors share one address, and with it the sign-in and apply limits |
 | `STRIPE_WEBHOOK_SECRET` | From Stripe | Every webhook is refused |
 
@@ -299,6 +317,7 @@ server {
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Permissions-Policy 'camera=(), microphone=(), geolocation=(), usb=(), payment=(self "https://js.stripe.com")' always;
 
     location / { try_files $uri /index.html; }
 }

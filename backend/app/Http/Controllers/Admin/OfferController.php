@@ -19,33 +19,43 @@ use App\Support\Money;
 use App\Support\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class OfferController extends Controller
 {
-    public function index(Request $request, HomeContent $home): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $editing = Offer::with('targets')->find((int) $this->queryText($request, 'edit'));
+        $offers = Offer::with('targets')->orderByRaw('CASE WHEN ends_at IS NOT NULL AND ends_at < ? THEN 1 ELSE 0 END', [now()])->latest('id')->get();
+        $products = Product::active()->with(['media', 'sellingUnits'])->orderBy('name')->get();
+        $categories = Category::orderBy('name')->get();
+        $brands = Brand::orderBy('name')->get();
+        // Of offers for one product, which may be out of the store by now.
+        $names = Product::whereIn('id', $offers->filter(fn (Offer $o) => $o->target_type === OfferTarget::Products)->flatMap(fn (Offer $o) => $o->targetIds())->unique())->pluck('name', 'id');
 
         return $this->page([
-            'offers' => Offer::with('targets')->orderByRaw('CASE WHEN ends_at IS NOT NULL AND ends_at < ? THEN 1 ELSE 0 END', [now()])->latest('id')->get()
-                ->map(fn (Offer $o) => [
-                    'id' => $o->id,
-                    'name' => $o->name,
-                    'badge' => $o->badgeText(),
-                    'on' => $this->scopeText($o, $home->productsOf($o)->count()),
-                    'dates' => match (true) {
-                        $o->endsOn() === null => $o->startsOn() ? 'From '.$o->startsOn() : 'No last day',
-                        $o->startsOn() === null => 'Until '.$o->endsOn(),
-                        default => $o->startsOn().' to '.$o->endsOn(),
-                    },
-                    'state' => $o->status(),
-                    'starts' => $o->startsOn(),
-                ]),
+            'offers' => $offers->map(fn (Offer $o) => [
+                'id' => $o->id,
+                'name' => $o->name,
+                'badge' => $o->badgeText(),
+                'on' => $this->scopeText($o, $o->among($products)->count(), match ($o->target_type) {
+                    OfferTarget::Products => $names,
+                    OfferTarget::Category => $categories->pluck('name', 'id'),
+                    OfferTarget::Brand => $brands->pluck('name', 'id'),
+                }),
+                'dates' => match (true) {
+                    $o->endsOn() === null => $o->startsOn() ? 'From '.$o->startsOn() : 'No last day',
+                    $o->startsOn() === null => 'Until '.$o->endsOn(),
+                    default => $o->startsOn().' to '.$o->endsOn(),
+                },
+                'state' => $o->status(),
+                'starts' => $o->startsOn(),
+            ]),
             'targets' => [
-                'products' => Product::active()->with(['media', 'sellingUnits'])->orderBy('name')->get()->map(fn (Product $p) => [
+                'products' => $products->map(fn (Product $p) => [
                     'id' => $p->id, 'name' => $p->name, 'img' => $p->coverUrl(),
                     // For what one order step holds: 12 packs of beads, one bottle of perfume.
                     'price' => $p->enabledUnits()->first()->price_cents ?? 0, 'lot' => $p->enabledUnits()->first()?->lot() ?? 1,
@@ -54,8 +64,8 @@ class OfferController extends Controller
                     'dozen' => $p->enabledUnits()->first()?->isDozen() ?? false,
                     'cartonPrice' => $p->unit(SellingUnitType::Carton)?->price_cents,
                 ]),
-                'category' => Category::orderBy('name')->get()->map(fn (Category $c) => ['id' => $c->id, 'name' => $c->name, 'img' => $c->coverUrl()]),
-                'brand' => Brand::orderBy('name')->get()->map(fn (Brand $b) => ['id' => $b->id, 'name' => $b->name, 'img' => null]),
+                'category' => $categories->map(fn (Category $c) => ['id' => $c->id, 'name' => $c->name, 'img' => $c->coverUrl()]),
+                'brand' => $brands->map(fn (Brand $b) => ['id' => $b->id, 'name' => $b->name, 'img' => null]),
             ],
             'editing' => $editing ? [
                 'id' => $editing->id,
@@ -128,20 +138,23 @@ class OfferController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'badge' => ['nullable', 'string', 'max:40'],
             'type' => ['required', Rule::enum(OfferType::class)],
-            'value' => ['required', 'numeric', 'min:0'],
-            'min_qty' => ['nullable', 'integer', 'min:1'],
+            'value' => ['required', 'numeric', 'min:0', 'max:100000'],
+            'min_qty' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'target_type' => ['required', Rule::enum(OfferTarget::class)],
-            'target_ids' => ['required', 'array', 'min:1'],
+            'target_ids' => ['required', 'array', 'min:1', 'max:5000'],
             'target_ids.*' => ['integer'],
             'unit_scope' => ['required', Rule::enum(OfferUnitScope::class)],
-            'starts_at' => ['nullable', 'date_format:Y-m-d'],
-            'ends_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:starts_at'],
+            'starts_at' => ['bail', 'nullable', 'string', 'date_format:Y-m-d'],
+            'ends_at' => ['bail', 'nullable', 'string', 'date_format:Y-m-d'],
             'show_on_sales' => ['boolean'],
             'poster' => ['boolean'],
         ], [
             'target_ids.required' => 'Choose at least one.',
-            'ends_at.after_or_equal' => 'The last day must come after the first day.',
         ]);
+        // Not with the rule "after_or_equal:starts_at": it reads the first day even when that is no date.
+        if (isset($data['starts_at'], $data['ends_at']) && $data['ends_at'] < $data['starts_at']) {
+            throw ValidationException::withMessages(['ends_at' => 'The last day must come after the first day.']);
+        }
 
         $type = OfferType::from($data['type']);
         $value = match ($type) {
@@ -153,7 +166,17 @@ class OfferController extends Controller
             throw ValidationException::withMessages(['value' => 'It cannot be more than 100%.']);
         }
 
-        DB::transaction(function () use ($offer, $data, $type, $value) {
+        $ids = array_unique(array_map('intval', $data['target_ids']));
+        $found = match (OfferTarget::from($data['target_type'])) {
+            OfferTarget::Category => Category::whereKey($ids),
+            OfferTarget::Brand => Brand::whereKey($ids),
+            OfferTarget::Products => Product::whereKey($ids),
+        };
+        if ($found->count() !== count($ids)) {
+            throw ValidationException::withMessages(['target_ids' => 'One of these does not exist any more. Open the page again.']);
+        }
+
+        DB::transaction(function () use ($offer, $data, $ids, $type, $value) {
             $offer->fill([
                 'name' => $data['name'],
                 'badge' => $data['badge'] ?? null,
@@ -168,7 +191,7 @@ class OfferController extends Controller
             ])->save();
 
             $offer->targets()->delete();
-            foreach (array_unique($data['target_ids']) as $id) {
+            foreach ($ids as $id) {
                 $offer->targets()->create(['target_id' => $id]);
             }
         });
@@ -176,16 +199,17 @@ class OfferController extends Controller
         return $offer->refresh();
     }
 
-    /** "Hair beads, 5 products". $count: the products in the store that it lowers now. */
-    private function scopeText(Offer $o, int $count): string
+    /**
+     * "Hair beads, 5 products".
+     *
+     * @param  int  $count  the products in the store that it lowers now
+     * @param  Collection<array-key, string>  $all  id => name of the products, categories or brands
+     */
+    private function scopeText(Offer $o, int $count, Collection $all): string
     {
         $ids = $o->targetIds();
         $products = $count === 1 ? '1 product' : $count.' products';
-        $names = match ($o->target_type) {
-            OfferTarget::Products => count($ids) === 1 ? Product::find($ids[0])->name ?? '' : '',
-            OfferTarget::Category => Category::whereIn('id', $ids)->pluck('name')->implode(', '),
-            OfferTarget::Brand => Brand::whereIn('id', $ids)->pluck('name')->implode(', '),
-        };
+        $names = $o->target_type === OfferTarget::Products && count($ids) !== 1 ? '' : $all->only($ids)->implode(', ');
 
         return $names === '' ? $products : ($o->target_type === OfferTarget::Products ? $names : $names.', '.$products);
     }

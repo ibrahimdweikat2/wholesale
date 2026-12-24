@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\DocumentStatus;
+use App\Models\Concerns\OwnedByCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\URL;
 /**
  * @property int $id
  * @property int $company_id
+ * @property string $type
  * @property string $disk
  * @property string $path
  * @property string $original_name
@@ -21,6 +23,8 @@ use Illuminate\Support\Facades\URL;
  */
 class BusinessDocument extends Model
 {
+    use OwnedByCompany;
+
     protected $guarded = [];
 
     protected function casts(): array

@@ -140,6 +140,20 @@
     color: var(--lw-muted);
     font-size: 0.9375rem;
 }
+.password-rules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+}
+.password-rules > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.password-rules > .done {
+    color: var(--lw-ok);
+    font-weight: 700;
+}
 .input {
     width: 100%;
     min-height: 50px;

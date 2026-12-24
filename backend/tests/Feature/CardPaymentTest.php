@@ -216,8 +216,7 @@ class CardPaymentTest extends TestCase
     public function test_other_stores_cannot_open_the_pay_screen(): void
     {
         $order = $this->placeCardOrder();
-        $other = User::whereNotNull('company_id')->where('company_id', '!=', $this->buyer->company_id)->get()->first(fn (User $u) => $u->canOrder());
-        $this->assertNotNull($other);
+        $other = $this->user('glow@lumiere.test');
 
         $this->flushSession();
         $this->actingAs($other)->getJson("/api/checkout/orders/{$order->number}/pay")->assertNotFound();

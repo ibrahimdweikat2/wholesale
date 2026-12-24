@@ -32,6 +32,7 @@ class CustomerController extends Controller
                 ->orWhereHas('addresses', fn ($a) => $a->where('state', strtoupper($q))->orWhere('city', 'like', '%'.$q.'%'))
                 ->orWhereHas('users', fn ($u) => $u->where('email', 'like', '%'.$q.'%'))))
             ->withCount('orders')
+            ->withSum(['orders as spent_cents' => fn ($o) => $o->bought()], 'total_cents')
             ->withMax('orders', 'placed_at')
             ->withCount('certificatesToReview')
             ->with(['addresses', 'documents'])
@@ -48,7 +49,7 @@ class CustomerController extends Controller
                 'where' => $store ? $store->city.', '.$store->state : '',
                 'type' => $c->business_type->label(),
                 'orders' => $c->orders_count,
-                'spent' => Money::format($c->spentCents()),
+                'spent' => Money::format((int) $c->getAttribute('spent_cents')),
                 'last' => $c->orders_max_placed_at ? BusinessCalendar::local(Carbon::parse($c->orders_max_placed_at, 'UTC'))->format('M j, Y') : null,
                 'statusKey' => $status,
                 'status' => $this->stateWords($c, $status),
@@ -105,7 +106,7 @@ class CustomerController extends Controller
                 $cert->isCurrent() => $cert->expires_at ? 'Good until '.$cert->expires_at->format('F j, Y') : 'Valid, with no end date',
                 default => 'Ended'.($cert->expires_at ? ' on '.$cert->expires_at->format('F j, Y') : ''),
             },
-            'certEnded' => $c->currentCertificate() === null && $c->documents()->where('type', 'resale_certificate')->whereIn('status', [DocumentStatus::Accepted, DocumentStatus::Expired])->exists(),
+            'certEnded' => $c->currentCertificate() === null && $c->hadCertificate(),
             'recent' => $c->orders->sortByDesc('placed_at')->take(10)->map(fn (Order $o) => [
                 'number' => $o->number,
                 'date' => BusinessCalendar::local($o->placed_at)->format('M j, Y'),

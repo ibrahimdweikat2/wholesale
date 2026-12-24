@@ -35,10 +35,12 @@ class InvitationController extends Controller
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120', new PersonName],
-            'password' => ['required', 'confirmed', Password::defaults(), 'min:8'],
+            'password' => ['required', 'string', 'confirmed', Password::defaults()],
         ]);
 
         $user = DB::transaction(function () use ($invite, $data) {
+            // The link works once, also when it is sent twice at the same moment.
+            $invite = TeamInvitation::open()->lockForUpdate()->find($invite->id) ?? abort(404);
             $user = User::query()->where('email', $invite->email)->lockForUpdate()->first();
             abort_if($user && ! $user->hasNoStore(), 422, 'An account with this email already exists.');
 

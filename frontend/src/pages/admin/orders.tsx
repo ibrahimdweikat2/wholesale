@@ -10,6 +10,7 @@ import { Button, ButtonLink, DataTable, Note, SelectField, Status, TextField, Tr
 import { OrderStatus } from '@/components/lw/order-status';
 import { OrderTotals } from '@/components/lw/order-summary';
 import { cancelOrder, extendHold, transitionOrder } from '@/features/admin/adminThunks';
+import { PACKED_TICKS } from '@/features/session/forgetDevice';
 import { useSession } from '@/hooks/use-session';
 import { useVisit } from '@/hooks/use-visit';
 import { apiUrl } from '@/lib/http';
@@ -472,7 +473,7 @@ function WaitingForMoney({
     );
 }
 
-const PACKED = (number: string) => `packed:${number}`;
+const PACKED = (number: string) => PACKED_TICKS + number;
 
 function readPacked(number: string): number[] {
     try {

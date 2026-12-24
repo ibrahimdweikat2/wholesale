@@ -188,7 +188,7 @@ class OrderSafetyTest extends TestCase
         $refused('has no price yet');
         $line->sellingUnit->update(['price_cents' => 2400]);
 
-        $this->assertSame($orders, Order::count());
+        $this->assertSame($orders, Order::withoutGlobalScopes()->count());
         $this->checkout()->assertOk();
     }
 
@@ -213,6 +213,18 @@ class OrderSafetyTest extends TestCase
             $this->assertSame('Your order is empty.', $e->getMessage());
         }
         $this->assertInstanceOf(Order::class, $other, 'the submit that came first went through');
+    }
+
+    public function test_a_new_order_starts_with_aw_and_goes_on_from_the_older_lw_orders(): void
+    {
+        $this->assertSame('LW-10482', Order::orderByDesc('number')->value('number'));
+
+        $first = app(PlaceOrder::class)->handle($this->buyer, $this->input());
+        $this->assertSame('AW-10483', $first->number);
+
+        $this->actingAs($this->buyer)->postJson('/api/account/orders/LW-10482/reorder')->assertOk();
+        $second = app(PlaceOrder::class)->handle($this->buyer, $this->input());
+        $this->assertSame('AW-10484', $second->number);
     }
 
     public function test_two_stores_never_get_the_same_order_number(): void

@@ -99,9 +99,8 @@ class CheckPaymentTest extends TestCase
         $this->get($url)->assertForbidden();
         $this->getJson('/api/admin/orders?selected='.$order->number)->assertJsonPath('selected.checkPhoto', null);
 
-        $other = User::whereNotNull('company_id')->where('company_id', '!=', $this->buyer->company_id)->get()->first(fn (User $u) => $u->canOrder());
-        $this->as($other);
-        $this->get($url)->assertForbidden();
+        $this->as($this->user('glow@lumiere.test'));
+        $this->get($url)->assertNotFound();
         $this->replace($order)->assertNotFound();
 
         $this->app['auth']->forgetGuards();

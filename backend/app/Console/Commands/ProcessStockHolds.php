@@ -41,7 +41,7 @@ class ProcessStockHolds extends Command
         }
 
         $warned = 0;
-        $open = Order::with('company')->where('status', OrderStatus::AwaitingPayment)
+        $open = Order::with(['company', 'payment'])->where('status', OrderStatus::AwaitingPayment)
             ->whereIn('payment_method', [PaymentMethod::Zelle, PaymentMethod::Check])
             ->whereNotNull('hold_expires_at')->whereNull('hold_expired_at')->get();
 

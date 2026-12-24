@@ -25,12 +25,18 @@ below are written **without** the `/api` prefix, because they are also the paths
 | `staff:admin` | `EnsureStaff` | Super admin, or admin without the `packing` scope |
 | `staff:super` | `EnsureStaff` | `role = super_admin` |
 | `staff:fulfilment` | `EnsureStaff` | Admin, super admin, or admin with `packing` scope |
+| `throttle:api` | RateLimiter | Every `/api` route: 300 per minute per account, per IP when signed out |
+| `throttle:checkout`, `throttle:quick-order` | RateLimiter | 10 and 30 per minute per account. A quick order has up to 300 lines |
+| `throttle:open-invitation`, `throttle:staff-invitations` | RateLimiter | 20 per minute per IP; 30 per hour per account |
 | `throttle:apply` | RateLimiter | 5 per hour per IP |
-| `throttle:login` | RateLimiter | 5 per minute per email and IP; 20 per minute and 100 per hour per IP |
+| `throttle:login` | RateLimiter | 20 per minute and 100 per hour per IP. Apart from it, 5 wrong passwords close an account for 15 minutes: 422 with `errors.locked` |
 | `throttle:password-reset` | RateLimiter | Forgot and reset password together: 6 per minute, 30 per hour per IP |
 | `throttle:team-invitations`, `throttle:certificates` | RateLimiter | 20 and 10 per hour per store |
 
 A reached limit answers **429**; the app shows "Too many attempts".
+
+`EnsureStaff`, `EnsureBuyer` and `EnsureCanOrder` run before the order or store in the address is looked up, so a 403 or 404 does not tell which
+numbers exist. `EveryRouteTest` reads the list of routes itself: a new route without protection fails there.
 
 ## 2. Public storefront
 
@@ -154,7 +160,7 @@ A reached limit answers **429**; the app shows "Too many attempts".
 |---|---|---|---|
 | POST | `/stripe/webhook` | Cashier webhook controller, plus a `WebhookReceived` listener (`HandleStripeEvent`) | `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded` |
 
-CSRF is excluded for this route only. The signature is verified with the webhook secret; without `STRIPE_WEBHOOK_SECRET` the answer is
+The route is registered in `bootstrap/app.php` without a middleware group, so it has no session and needs no CSRF token; Cashier's own routes are off. The signature is verified with the webhook secret; without `STRIPE_WEBHOOK_SECRET` the answer is
 403. The payment is read from Stripe again instead of trusting the payload. Processing is idempotent by event id (`processed_webhooks`).
 
 ## 9. Policies (summary)

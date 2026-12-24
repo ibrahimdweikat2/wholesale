@@ -6,7 +6,9 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\ShippingMethod;
+use App\Models\Concerns\OwnedByCompany;
 use App\Support\Money;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -50,6 +52,8 @@ use Illuminate\Support\Carbon;
  */
 class Order extends Model
 {
+    use OwnedByCompany;
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -74,6 +78,16 @@ class Order extends Model
     public function getRouteKeyName(): string
     {
         return 'number';
+    }
+
+    /**
+     * Orders that were paid for, or are on the way: what a store has really bought.
+     *
+     * @param  Builder<Order>  $query
+     */
+    public function scopeBought(Builder $query): void
+    {
+        $query->whereNotIn('status', [OrderStatus::Cancelled, OrderStatus::AwaitingPayment]);
     }
 
     /** @return BelongsTo<Company, $this> */

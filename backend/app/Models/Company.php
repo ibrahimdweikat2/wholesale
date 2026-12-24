@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Enums\BusinessType;
 use App\Enums\CompanyStatus;
 use App\Enums\DocumentStatus;
-use App\Enums\OrderStatus;
+use App\Models\Concerns\OwnedByCompany;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -30,7 +30,13 @@ use Laravel\Cashier\Billable;
  */
 class Company extends Model
 {
-    use Billable;
+    use Billable, OwnedByCompany;
+
+    /** The store itself. */
+    protected static function companyColumn(): string
+    {
+        return 'id';
+    }
 
     protected $guarded = [];
 
@@ -93,6 +99,11 @@ class Company extends Model
     /** The latest accepted resale certificate that has not expired. */
     public function currentCertificate(): ?BusinessDocument
     {
+        // Admin → Customers loads the documents of all stores at once.
+        if ($this->relationLoaded('documents')) {
+            return $this->documents->filter(fn (BusinessDocument $d) => $d->type === 'resale_certificate' && $d->isCurrent())->sortByDesc('id')->first();
+        }
+
         return $this->documents()
             ->where('type', 'resale_certificate')
             ->where('status', DocumentStatus::Accepted)
@@ -137,6 +148,16 @@ class Company extends Model
         return $this->currentCertificate() !== null;
     }
 
+    /** We accepted a certificate of this store once, also when it has ended by now. */
+    public function hadCertificate(): bool
+    {
+        $was = [DocumentStatus::Accepted, DocumentStatus::Expired];
+
+        return $this->relationLoaded('documents')
+            ? $this->documents->contains(fn (BusinessDocument $d) => $d->type === 'resale_certificate' && in_array($d->status, $was, true))
+            : $this->documents()->where('type', 'resale_certificate')->whereIn('status', $was)->exists();
+    }
+
     /** Customer list status (derived): active, expiring or hold. */
     public function customerStatus(): string
     {
@@ -148,7 +169,7 @@ class Company extends Model
         $cert = $this->currentCertificate();
         $expiring = $cert !== null
             ? $cert->expires_at !== null && $cert->expires_at->lte(now()->addDays(60))
-            : $this->documents()->where('type', 'resale_certificate')->whereIn('status', [DocumentStatus::Accepted, DocumentStatus::Expired])->exists();
+            : $this->hadCertificate();
         if ($expiring) {
             return 'expiring';
         }
@@ -163,9 +184,7 @@ class Company extends Model
 
     public function spentCents(): int
     {
-        return (int) $this->orders()
-            ->whereNotIn('status', [OrderStatus::Cancelled->value, OrderStatus::AwaitingPayment->value])
-            ->sum('total_cents');
+        return (int) $this->orders()->bought()->sum('total_cents');
     }
 
     public function stripeName(): ?string

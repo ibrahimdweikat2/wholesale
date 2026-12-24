@@ -61,8 +61,8 @@ class PasswordResetTest extends TestCase
             $this->postJson('/api/auth/reset-password', [
                 'token' => $notification->token,
                 'email' => $user->email,
-                'password' => 'password',
-                'password_confirmation' => 'password',
+                'password' => 'Store-Pass-2027',
+                'password_confirmation' => 'Store-Pass-2027',
             ])->assertOk();
 
             return true;
@@ -76,8 +76,8 @@ class PasswordResetTest extends TestCase
         $this->postJson('/api/auth/reset-password', [
             'token' => 'invalid-token',
             'email' => $user->email,
-            'password' => 'newpassword123',
-            'password_confirmation' => 'newpassword123',
+            'password' => 'Store-Pass-2027',
+            'password_confirmation' => 'Store-Pass-2027',
         ])->assertUnprocessable()->assertJsonValidationErrors('email');
     }
 }

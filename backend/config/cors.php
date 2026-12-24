@@ -20,16 +20,18 @@ return [
 
     'paths' => ['api/*', 'sanctum/csrf-cookie'],
 
-    'allowed_methods' => ['*'],
+    'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
 
+    // "*" is left out: with cookies it would let any site act as the person who is signed in.
     'allowed_origins' => array_values(array_filter(array_map(
         'trim',
         explode(',', (string) env('CORS_ALLOWED_ORIGINS', env('FRONTEND_URL', 'http://localhost:5173'))),
-    ))),
+    ), fn (string $origin) => $origin !== '' && ! str_contains($origin, '*'))),
 
     'allowed_origins_patterns' => [],
 
-    'allowed_headers' => ['*'],
+    // What the React app sends (frontend/src/lib/http.ts).
+    'allowed_headers' => ['Accept', 'Content-Type', 'X-Requested-With', 'X-XSRF-TOKEN'],
 
     // Lets the SPA read the file name of PDF and document downloads.
     'exposed_headers' => ['Content-Disposition'],

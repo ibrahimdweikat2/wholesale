@@ -35,7 +35,7 @@ class OrderFlowTest extends TestCase
         $this->postJson('/api/apply', [
             'store_name' => 'New Glow Store', 'business_type' => 'beauty_supply', 'ein' => '12-3456789',
             'line1' => '1 Main St', 'city' => 'Austin', 'state' => 'TX', 'zip' => '78701',
-            'name' => 'Nia Owner', 'email' => 'nia@example.com', 'password' => 'password123', 'attest' => '1',
+            'name' => 'Nia Owner', 'email' => 'nia@example.com', 'password' => 'Store-Pass-2026', 'attest' => '1',
         ])->assertOk()->assertJsonPath('redirect', '/account');
 
         $user = $this->user('nia@example.com');

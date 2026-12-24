@@ -121,7 +121,8 @@ final class Sales
     private function paid(CarbonImmutable $from, CarbonImmutable $until): Builder
     {
         return Payment::query()->whereIn('status', [PaymentStatus::Paid, PaymentStatus::Cleared])
-            ->whereHas('order', fn ($q) => $q->where('status', '!=', OrderStatus::Cancelled))
+            // Not "has an order that is not cancelled": the database would then start with every order there is.
+            ->whereDoesntHave('order', fn ($q) => $q->where('status', OrderStatus::Cancelled))
             ->where('confirmed_at', '>=', $from->utc())
             ->where('confirmed_at', '<', $until->utc());
     }

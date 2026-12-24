@@ -100,6 +100,9 @@ Once email works, invite people in **Admin → Settings** instead.
 ```bash
 # Forgot the password, and email does not work yet: prints a link to choose a new one (valid for 60 minutes)
 sudo amana artisan tinker --execute='$u = App\Models\User::where("email", "you@example.com")->firstOrFail(); echo frontend_url("/reset-password/".Password::createToken($u)."?email=".urlencode($u->email));'
+
+# "Too many wrong passwords": opens the account again without waiting 15 minutes
+sudo amana artisan account:unlock you@example.com
 ```
 
 ## 3. Settings, email and Stripe
@@ -137,6 +140,12 @@ sudo amana artisan schedule:list
 
 # Restart the worker that sends the emails
 sudo systemctl restart amana-queue
+
+# Are the settings safe for a live store? Says what to correct. Also runs at the end of every "bash deploy/here.sh"
+sudo amana artisan security:check
+
+# Who tried things they should not: wrong passwords, the back office, orders of other stores (--days=30 for a month)
+sudo amana artisan security:report
 
 # Close the shop for a moment (the API answers 503), and open it again
 sudo amana artisan down
@@ -345,5 +354,5 @@ sudo amana artisan admin:invite you@example.com "YOUR NAME"
 | `sudo git pull`, `sudo bash deploy/here.sh` | The files then belong to root and the next version stops. Both work without `sudo` |
 | `sudo rm -rf /var/www/amana` | Deletes the photos, the resale certificates and the settings. The old versions there are removed by themselves |
 | `sudo amana artisan key:generate` | With another key, the EINs of the stores cannot be read again |
-| `sudo amana artisan migrate:fresh`, `db:wipe` | Made to delete all data. The site refuses them on the server |
+| `sudo amana artisan migrate:fresh`, `db:wipe` | Made to delete all data. The site refuses them on the server. To begin with an empty site on purpose: [START-OVER.md](START-OVER.md) |
 | `sudo dnf upgrade` without a snapshot | Also updates nginx, PHP and the database of the other program |

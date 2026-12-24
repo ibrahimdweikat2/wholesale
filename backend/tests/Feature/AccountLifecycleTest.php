@@ -97,6 +97,7 @@ class AccountLifecycleTest extends TestCase
 
         // The update of 19 December 2026 turns it off once, also where it was saved as on.
         (require database_path('migrations/2026_12_19_000100_make_certificates_optional.php'))->up();
+        app()->forgetScopedInstances(); // the update runs on its own, before the next request
         $this->getJson('/api/admin/applications')->assertJsonPath('certificateRequired', false);
 
         // Not required: the account opens, but the rejected certificate still makes nothing tax-free.
@@ -163,7 +164,7 @@ class AccountLifecycleTest extends TestCase
     {
         $this->invitation(['email' => 'glow@lumiere.test', 'company_id' => $this->user('buyer@lumiere.test')->company_id]);
 
-        $this->postJson('/api/invitations/token', ['name' => 'X', 'password' => 'password123', 'password_confirmation' => 'password123'])->assertUnprocessable();
+        $this->postJson('/api/invitations/token', ['name' => 'X', 'password' => 'Store-Pass-2026', 'password_confirmation' => 'Store-Pass-2026'])->assertUnprocessable();
 
         $this->assertSame('Glow Beauty Supply', $this->user('glow@lumiere.test')->company->display_name);
     }
@@ -247,6 +248,6 @@ class AccountLifecycleTest extends TestCase
         TeamInvitation::where('email', $email)->latest('id')->firstOrFail()->update(['token_hash' => hash('sha256', 'token')]);
         $this->signOut();
 
-        return $this->postJson('/api/invitations/token', ['name' => 'Sam', 'password' => 'password123', 'password_confirmation' => 'password123']);
+        return $this->postJson('/api/invitations/token', ['name' => 'Sam', 'password' => 'Store-Pass-2026', 'password_confirmation' => 'Store-Pass-2026']);
     }
 }

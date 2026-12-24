@@ -47,8 +47,8 @@ class CheckoutController extends Controller
         $addresses = $company->addresses()->orderByDesc('is_default')->orderBy('id')->get();
         $tax = [];
         $taxMissing = [];
-        foreach ($addresses->pluck('state', 'id')->all() + ['pickup' => null] as $key => $state) {
-            $quote = Tax::quote($company, $summary->subtotalCents, $state);
+        $quotes = Tax::quotes($company, $summary->subtotalCents, $addresses->pluck('state', 'id')->all() + ['pickup' => null]);
+        foreach ($quotes as $key => $quote) {
             $tax[(string) $key] = $quote['cents'];
             if ($quote['missing'] !== null) {
                 $taxMissing[(string) $key] = Tax::missingText($quote['missing']);
@@ -84,7 +84,7 @@ class CheckoutController extends Controller
                 'tax' => (object) $tax,
                 // Destinations whose state has no tax rate: the order cannot be placed there, and why.
                 'taxMissing' => (object) $taxMissing,
-                'exempt' => $company->isTaxExempt(),
+                'exempt' => $quotes['pickup']['exempt'],
             ],
             'groundOnly' => $summary->groundOnly,
             'states' => self::states(),

@@ -214,6 +214,9 @@ release() {
 
     if [[ -n $old ]]; then point previous "$old"; fi
     prune
+
+    say "Checking the security settings"
+    artisan security:check || echo "The site is live, but correct the problems above: sudo nano $SHARED/.env, then sudo amana reload."
 }
 
 # Keeps the newest releases, and always the two that are in use.

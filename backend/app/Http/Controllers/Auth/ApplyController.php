@@ -65,7 +65,7 @@ class ApplyController extends Controller
             'ein' => ['required', 'string', self::EIN],
             'name' => ['required', 'string', 'max:120', new PersonName],
             'email' => ['required', 'string', 'email', 'max:190', 'unique:users,email'],
-            'password' => ['required', Password::defaults(), 'min:8'],
+            'password' => ['required', 'string', Password::defaults()],
         ], self::MESSAGES);
 
         $user = DB::transaction(function () use ($data) {

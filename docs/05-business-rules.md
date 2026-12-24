@@ -244,7 +244,7 @@ stateDiagram-v2
 
 ## 9. Numbers, rankings and helpers
 
-- **Order number:** `LW-` + a zero-padded sequence starting at `[10000]`, assigned in the placement transaction.
+- **Order number:** `AW-` + a sequence starting at `[10000]`, assigned in the placement transaction. Older orders keep `LW-`; the count goes on from them.
 - **Best sellers this month:** on the 1st of each month, rank active products for the previous calendar month by
   **reorders** (the number of distinct companies that bought the product in 2 or more orders), ties broken by units sold. Store the top 10
   in `best_seller_rankings`. When the ranking is shorter, the home page fills it up to 10 with the products that sold best since the start of last month (`BestSellers`). #1 is "Most reordered".

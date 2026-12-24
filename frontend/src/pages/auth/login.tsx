@@ -9,7 +9,7 @@ import { useThunkForm } from '@/hooks/use-thunk-form';
 export default function Login() {
     // "Your password has been reset." after the reset screen.
     const status = (useLocation().state as { status?: string } | null)?.status;
-    const form = useThunkForm({ email: '', password: '', remember: true });
+    const form = useThunkForm({ email: '', password: '', remember: false });
 
     // Signs in with the session cookie, loads the session, then opens the screen the API names.
     const submit = (e: FormEvent) => {
@@ -23,6 +23,19 @@ export default function Login() {
             {status && (
                 <Note tone="ok" className="mt-6" role="status">
                     {status}
+                </Note>
+            )}
+            {/* After 5 wrong passwords (backend App\Services\SignInLock). */}
+            {form.errors.locked && (
+                <Note tone="bad" className="mt-6" role="alert">
+                    <b>{form.errors.locked}</b>
+                    <p>
+                        You do not want to wait?{' '}
+                        <Link href="/forgot-password" className="font-bold text-link underline">
+                            Make a new password
+                        </Link>
+                        . That opens your account right away.
+                    </p>
                 </Note>
             )}
             <form onSubmit={submit} className="card stack mt-6 items-stretch gap-6">
@@ -55,6 +68,7 @@ export default function Login() {
                         name="remember"
                         checked={form.data.remember}
                         onChange={(e) => form.setData('remember', e.target.checked)}
+                        hint="Stores stay signed in for 30 days. Not for a computer that other people use."
                     >
                         Keep me signed in on this device
                     </CheckRow>

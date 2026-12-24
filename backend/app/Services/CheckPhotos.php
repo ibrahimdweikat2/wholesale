@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\BusinessRuleViolation;
+use App\Models\Order;
 use App\Models\Payment;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -24,6 +27,19 @@ final class CheckPhotos
         'check_photo.mimes' => 'The check photo must be a JPG, PNG or WebP image.',
         'check_photo.max' => 'The check photo must be 10 MB or smaller.',
     ];
+
+    /** A new photo from the store, as long as nobody has taken the check to the bank. The order is held, as OrderWorkflow does. */
+    public function replace(Payment $payment, UploadedFile $photo): void
+    {
+        DB::transaction(function () use ($payment, $photo) {
+            Order::query()->lockForUpdate()->findOrFail($payment->order_id);
+            $payment = Payment::query()->findOrFail($payment->id);
+            if (! $payment->acceptsCheckPhoto()) {
+                throw new BusinessRuleViolation('This check is already deposited, so its photo cannot be changed.');
+            }
+            $this->save($payment, $photo);
+        });
+    }
 
     /** Store the photo, replacing an earlier one. */
     public function save(Payment $payment, UploadedFile $photo): void

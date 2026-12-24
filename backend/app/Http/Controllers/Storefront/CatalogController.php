@@ -4,13 +4,11 @@ namespace App\Http\Controllers\Storefront;
 
 use App\Domain\Pricing\OfferResolver;
 use App\Enums\DozenMode;
-use App\Enums\OfferTarget;
 use App\Http\Controllers\Controller;
 use App\Http\Presenters\ProductPresenter;
 use App\Models\BestSellerRanking;
 use App\Models\Brand;
 use App\Models\Category;
-use App\Models\Offer;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
@@ -140,19 +138,6 @@ class CatalogController extends Controller
     /** @return list<int> */
     private function saleProductIds(OfferResolver $offers): array
     {
-        $ids = [];
-        foreach ($offers->live() as $offer) {
-            /** @var Offer $offer */
-            $targets = $offer->targetIds();
-            $q = Product::active();
-            $q = match ($offer->target_type) {
-                OfferTarget::Products => $q->whereIn('id', $targets),
-                OfferTarget::Category => $q->whereIn('category_id', $targets),
-                OfferTarget::Brand => $q->whereIn('brand_id', $targets),
-            };
-            $ids = array_merge($ids, $q->pluck('id')->all());
-        }
-
-        return array_values(array_unique(array_map('intval', $ids)));
+        return array_values(Product::active()->inOffers($offers->live())->pluck('id')->map(fn ($id) => (int) $id)->all());
     }
 }

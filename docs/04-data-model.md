@@ -242,7 +242,7 @@ Status is computed: `paused_at` → Paused; `now < starts_at` → Scheduled; `en
 
 | Column | Type | Notes |
 |---|---|---|
-| number | string unique | `LW-10482` (sequence starts at `[10000]`) |
+| number | string unique | `AW-10482` (sequence starts at `[10000]`; older orders keep `LW-`) |
 | company_id, placed_by | fk | |
 | status | enum | `awaiting_payment`, `paid`, `packing`, `shipped`, `delivered`, `cancelled` |
 | payment_method | enum | `card`, `zelle`, `check` |
@@ -262,7 +262,7 @@ Status is computed: `paused_at` → Paused; `now < starts_at` → Scheduled; `en
 | placed_at, paid_at, packing_at, shipped_at, delivered_at, cancelled_at | timestamps | |
 | cancel_reason | string null | |
 
-Indexes: `(status, placed_at)`, `(company_id, placed_at)`, `payment_method`.
+Indexes: `(status, placed_at)`, `(company_id, placed_at)`, `placed_at`, `payment_method`.
 
 ### `order_lines`
 
@@ -307,6 +307,8 @@ and the audit trail.
 | received_at, confirmed_at | timestamp null | |
 | confirmed_by | fk users null | |
 
+Indexes: `(status, confirmed_at)` for the sales figures, `(method, created_at)` for the list of card payments.
+
 ### `processed_webhooks`
 
 `id` (Stripe event id, primary key), `type`, `processed_at`. Used for idempotency.
@@ -332,7 +334,7 @@ the offer), `image_path`, `image_phone_path`, `alt` (own pictures), `is_on`, `so
 
 ### `settings`
 
-`group`, `key`, `value` (json), `updated_by`. Unique `(group, key)`. Accessed through a typed, cached `Settings` service.
+`group`, `key`, `value` (json), `updated_by`. Unique `(group, key)`. Accessed through the typed `Settings` service, which reads the table once per request.
 
 | Group | Keys (defaults are design placeholders) |
 |---|---|
@@ -363,6 +365,13 @@ the offer), `image_path`, `image_phone_path`, `alt` (own pictures), `is_on`, `so
 
 `actor_id`, `action` (for example `application.approved`, `payment.marked_paid`, `order.transitioned`, `settings.updated`),
 `subject_type`, `subject_id`, `changes` (json before/after), `ip`, `created_at`.
+
+Actions that start with `suspicious.` are written by `App\Support\Suspicious` and deleted after 90 days; the others stay.
+
+**Indexes in general.** MySQL and MariaDB index every foreign key themselves. The others were chosen with `EXPLAIN` on MariaDB with 60,000 orders,
+3,000 stores and 150,000 log lines (migration `2026_12_24_000500_add_missing_indexes`): the admin overview needs a quarter of the time. Also there:
+`business_documents (type, status, company_id)` and `account_applications (submitted_at)`. Searching inside a text (`LIKE '%…%'`) reads the whole table
+by nature: under 0.1 seconds with these numbers.
 
 ## 7. Seed data
 

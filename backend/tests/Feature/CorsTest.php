@@ -24,8 +24,8 @@ class CorsTest extends TestCase
             ->assertNoContent()
             ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:5173')
             ->assertHeader('Access-Control-Allow-Credentials', 'true')
-            ->assertHeader('Access-Control-Allow-Methods', 'POST')
-            ->assertHeader('Access-Control-Allow-Headers', 'content-type,x-xsrf-token,x-requested-with');
+            ->assertHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE')
+            ->assertHeader('Access-Control-Allow-Headers', 'accept, content-type, x-requested-with, x-xsrf-token');
     }
 
     public function test_simple_requests_from_the_react_app_get_the_cors_headers(): void
@@ -53,7 +53,9 @@ class CorsTest extends TestCase
 
     public function test_the_origin_is_never_a_wildcard(): void
     {
-        $this->assertNotContains('*', config('cors.allowed_origins'));
+        foreach (['origins', 'methods', 'headers'] as $what) {
+            $this->assertNotContains('*', config('cors.allowed_'.$what));
+        }
         $this->assertTrue(config('cors.supports_credentials'));
     }
 }

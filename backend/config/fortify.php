@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\TextInAuthForms;
 use Laravel\Fortify\Features;
 
 return [
@@ -106,7 +107,7 @@ return [
     |
     */
 
-    'middleware' => ['web', 'throttle:password-reset'],
+    'middleware' => ['web', 'throttle:password-reset', TextInAuthForms::class],
 
     /*
     |--------------------------------------------------------------------------

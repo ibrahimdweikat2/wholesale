@@ -1,8 +1,8 @@
 import type { FormEvent } from 'react';
 import { Head } from '@/components/head';
 import { Button, Note, ShowPassword, TextField } from '@/components/lw/kit';
+import { NewPasswordField } from '@/components/lw/new-password';
 import { acceptInvitation } from '@/features/auth/authThunks';
-import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import AuthLayout from '@/layouts/auth-layout';
 
@@ -16,7 +16,6 @@ type Props = {
 };
 
 export default function Invitation({ token, email, name, joining, access }: Props) {
-    const { passwordRules } = useSession();
     const form = useThunkForm({ name: name ?? '', password: '' });
 
     const submit = (e: FormEvent) => {
@@ -51,14 +50,10 @@ export default function Invitation({ token, email, name, joining, access }: Prop
                 <input type="hidden" name="username" autoComplete="username" value={email} readOnly />
                 <ShowPassword>
                     {(type) => (
-                        <TextField
+                        <NewPasswordField
                             label="Make a password"
-                            hint="8 letters or numbers, or more"
                             type={type}
                             name="password"
-                            autoComplete="new-password"
-                            passwordrules={passwordRules}
-                            required
                             value={form.data.password}
                             error={form.errors.password}
                             onChange={(e) => form.setData('password', e.target.value)}

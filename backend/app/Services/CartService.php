@@ -14,11 +14,24 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
 use App\Models\User;
+use Closure;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/** Cart mutations: lines with color splits, quick order and reorder. */
+/**
+ * Cart mutations: lines with color splits, quick order and reorder.
+ *
+ * Every change holds the cart (change()): two tabs, a double click, or a line that is added while the order is being
+ * placed wait for each other, and each one starts from what the one before left behind.
+ */
 final class CartService
 {
+    /** Every line costs work: a longer list is sent in parts. */
+    public const QUICK_LINES = 300;
+
+    /** @var Collection<int, Product>|null */
+    private ?Collection $catalog = null;
+
     public function cartFor(User $user): Cart
     {
         return Cart::firstOrCreate(['user_id' => $user->id], ['company_id' => $user->company_id]);
@@ -45,8 +58,7 @@ final class CartService
             $items = [$this->defaultVariant($product)->id => $qty];
         }
 
-        return DB::transaction(function () use ($user, $product, $unit, $items) {
-            $cart = $this->cartFor($user);
+        return $this->change($this->cartFor($user), function (Cart $cart) use ($product, $unit, $items) {
             /** @var CartLine|null $line */
             $line = $cart->lines()->where('product_id', $product->id)->where('selling_unit_id', $unit->id)->first();
 
@@ -80,11 +92,10 @@ final class CartService
     public function setLineItems(User $user, Product $product, SellingUnit $unit, array $items): ?CartLine
     {
         $items = array_filter(array_map('intval', $items), fn ($q) => $q > 0);
-        $cart = $this->cartFor($user);
-        $line = $cart->lines()->where('product_id', $product->id)->where('selling_unit_id', $unit->id)->first();
+        $line = fn (Cart $cart) => $cart->lines()->where('product_id', $product->id)->where('selling_unit_id', $unit->id);
 
         if ($items === []) {
-            $line?->delete();
+            $this->change($this->cartFor($user), fn (Cart $cart) => $line($cart)->delete());
 
             return null;
         }
@@ -93,19 +104,40 @@ final class CartService
         $this->assertSellable($product, $unit);
         $this->assertQuantities($product, $unit, $items);
 
-        return DB::transaction(function () use ($cart, $line, $product, $unit, $items) {
-            $line ??= $cart->lines()->create([
+        return $this->change($this->cartFor($user), function (Cart $cart) use ($line, $product, $unit, $items) {
+            $line = $line($cart)->first() ?? $cart->lines()->create([
                 'product_id' => $product->id, 'selling_unit_id' => $unit->id, 'quantity' => 0,
             ]);
-            $line->items()->delete();
             $this->writeItems($line, $product, $items);
 
             return $line->refresh();
         });
     }
 
-    /** Change a line's total quantity by stepping (cart page stepper). */
+    /** Card steppers: change the line of this product and unit by ±delta, or start it. */
+    public function adjust(User $user, Product $product, SellingUnit $unit, int $delta): void
+    {
+        $this->change($this->cartFor($user), function (Cart $cart) use ($user, $product, $unit, $delta) {
+            $line = $cart->lines()->where('product_id', $product->id)->where('selling_unit_id', $unit->id)->first();
+            if ($line) {
+                $this->setQuantity($line, $line->quantity + $delta);
+            } elseif ($delta > 0) {
+                $this->addLine($user, $product, $unit, [], $delta);
+            }
+        });
+    }
+
+    /** Change a line's total quantity by stepping (cart page stepper). Null when the line is gone. */
     public function updateQuantity(CartLine $line, int $quantity): ?CartLine
+    {
+        return $this->change($line->cart, function (Cart $cart) use ($line, $quantity) {
+            $line = $cart->lines()->find($line->id); // removed, or ordered, in another tab
+
+            return $line ? $this->setQuantity($line, $quantity) : null;
+        });
+    }
+
+    private function setQuantity(CartLine $line, int $quantity): ?CartLine
     {
         if ($quantity <= 0) {
             $line->delete();
@@ -143,7 +175,7 @@ final class CartService
     /** Products, colors and units can be switched off, and stock can run out, while they wait in a cart. */
     public function assertOrderable(Cart $cart): void
     {
-        $cart->loadMissing(['lines.product.variants', 'lines.sellingUnit', 'lines.items']);
+        $cart->loadMissing(['lines.product.variants', 'lines.product.category', 'lines.sellingUnit', 'lines.items']);
 
         foreach ($cart->lines as $line) {
             try {
@@ -162,7 +194,10 @@ final class CartService
      */
     public function quickOrder(User $user, string $text): array
     {
-        return array_map(fn (string $raw) => $this->quickOrderLine($user, $raw), $this->quickOrderLines($text));
+        $lines = $this->quickOrderLines($text);
+        $products = $this->productsIn($lines);
+
+        return $this->change($this->cartFor($user), fn () => array_map(fn (string $raw) => $this->quickOrderLine($user, $raw, $products), $lines));
     }
 
     /**
@@ -172,8 +207,11 @@ final class CartService
      */
     public function readQuickOrder(string $text): array
     {
-        return array_map(function (string $raw) {
-            $read = $this->readQuickOrderLine($raw);
+        $lines = $this->quickOrderLines($text);
+        $products = $this->productsIn($lines);
+
+        return array_map(function (string $raw) use ($products) {
+            $read = $this->readQuickOrderLine($raw, $products);
             if ($read['ok'] && $read['product'] && $read['unit']) {
                 try {
                     $this->assertSellable($read['product'], $read['unit']);
@@ -185,7 +223,7 @@ final class CartService
             }
 
             return $read;
-        }, $this->quickOrderLines($text));
+        }, $lines);
     }
 
     /** @return list<string> */
@@ -196,14 +234,48 @@ final class CartService
         if ($lines !== [] && preg_match('/^(?:sku|item(?: number)?)(?:[\s,;][a-z\s,;]*)?$/i', $lines[0])) {
             array_shift($lines);
         }
+        if (count($lines) > self::QUICK_LINES) {
+            throw new BusinessRuleViolation('That is a list of '.count($lines).' lines. Send up to '.self::QUICK_LINES.' at a time.');
+        }
 
         return $lines;
     }
 
-    /** @return array{line: string, ok: bool, message: string} */
-    private function quickOrderLine(User $user, string $raw): array
+    /**
+     * "MX488, 2 dozen" → item number, quantity, word.
+     *
+     * Item numbers are free text ("AB/12.5"): everything up to the separator, or without one up to the last number.
+     *
+     * @return array{string, int, string}|null
+     */
+    private function splitQuickOrderLine(string $raw): ?array
     {
-        $read = $this->readQuickOrderLine($raw);
+        return preg_match('/^(.+?)\s*[,;\t]\s*(\d{1,6})\s*[,;]?\s*([A-Za-z]*)$/', $raw, $m)
+            || preg_match('/^(.+)\s+(\d{1,6})\s*([A-Za-z]*)$/', $raw, $m) ? [trim($m[1]), (int) $m[2], $m[3]] : null;
+    }
+
+    /**
+     * The products of all lines in one query.
+     *
+     * @param  list<string>  $lines
+     * @return Collection<string, Product> by item number in small letters
+     */
+    private function productsIn(array $lines): Collection
+    {
+        $numbers = array_filter(array_map(fn (string $raw) => mb_strtolower($this->splitQuickOrderLine($raw)[0] ?? ''), $lines), fn (string $n) => $n !== '');
+
+        return Product::active()->with(['variants', 'sellingUnits', 'category', 'media'])
+            ->whereIn(DB::raw('lower(item_number)'), array_values(array_unique($numbers)))->get()
+            ->toBase()->keyBy(fn (Product $p) => mb_strtolower($p->item_number));
+    }
+
+    /**
+     * @param  Collection<string, Product>  $products
+     * @return array{line: string, ok: bool, message: string}
+     */
+    private function quickOrderLine(User $user, string $raw, Collection $products): array
+    {
+        $read = $this->readQuickOrderLine($raw, $products);
         if (! $read['ok'] || ! $read['product'] || ! $read['unit']) {
             return ['line' => $raw, 'ok' => false, 'message' => $read['message']];
         }
@@ -216,32 +288,35 @@ final class CartService
         return ['line' => $raw, 'ok' => true, 'message' => $read['message']];
     }
 
-    /** @return array{line: string, ok: bool, message: string, product: Product|null, unit: SellingUnit|null, quantity: int, items: array<int, int>, similar: list<Product>} */
-    private function readQuickOrderLine(string $raw): array
+    /**
+     * @param  Collection<string, Product>  $products
+     * @return array{line: string, ok: bool, message: string, product: Product|null, unit: SellingUnit|null, quantity: int, items: array<int, int>, similar: list<Product>}
+     */
+    private function readQuickOrderLine(string $raw, Collection $products): array
     {
         /** @param list<Product> $similar */
         $no = fn (string $message, array $similar = []): array => ['line' => $raw, 'ok' => false, 'message' => $message, 'product' => null, 'unit' => null, 'quantity' => 0, 'items' => [], 'similar' => array_values($similar)];
 
-        // Item numbers are free text ("AB/12.5"): everything up to the separator, or without one up to the last number.
-        if (! preg_match('/^(.+?)\s*[,;\t]\s*(\d{1,6})\s*[,;]?\s*([A-Za-z]*)$/', $raw, $m)
-            && ! preg_match('/^(.+)\s+(\d{1,6})\s*([A-Za-z]*)$/', $raw, $m)) {
+        $parts = $this->splitQuickOrderLine($raw);
+        if ($parts === null) {
             return $no('Write it as "item number, quantity", for example "MX488, 2 dozen".');
         }
+        [$number, $count, $word] = $parts;
 
-        $product = Product::active()->with(['variants', 'sellingUnits', 'category', 'media'])->whereRaw('lower(item_number) = ?', [mb_strtolower(trim($m[1]))])->first();
+        $product = $products->get(mb_strtolower($number));
         if (! $product) {
-            return $no('We could not find “'.$m[1].'”.', $this->similarItems($m[1]));
+            return $no('We could not find “'.$number.'”.', $this->similarItems($number));
         }
 
-        $type = $this->unitFromWord($m[3]);
+        $type = $this->unitFromWord($word);
         $unit = $product->unit($type);
         if (! $unit) {
             return $no($product->name.' is not sold by the '.$type->value.'.'.($product->unit(SellingUnitType::Single)?->isDozen() ? ' Order it by the dozen.' : ''));
         }
 
         // "4 dozen" of beads is 48 packs; "24 pieces" of a gloss sold by the dozen is 2 dozen.
-        $word = strtolower(rtrim($m[3], 's'));
-        $pieces = (int) $m[2] * match (true) {
+        $word = strtolower(rtrim($word, 's'));
+        $pieces = $count * match (true) {
             // A product counted in dozens: "2 dozen" is 2 of its base unit, not 24.
             in_array($word, ['dozen', 'dz'], true) && $product->base_unit !== BaseUnit::Dozen => SellingUnit::DOZEN,
             $unit->isWholeDozen() && in_array($word, ['piece', 'pc', 'pack', 'bottle'], true) => 1,
@@ -252,7 +327,7 @@ final class CartService
         if ($type === SellingUnitType::Single && $pieces % $unit->base_qty !== 0) {
             return $no($product->name.' is sold by the dozen: 12, 24, 36 pieces and so on.');
         }
-        $qty = $type === SellingUnitType::Single ? intdiv($pieces, $unit->base_qty) : (int) $m[2];
+        $qty = $type === SellingUnitType::Single ? intdiv($pieces, $unit->base_qty) : $count;
 
         return ['line' => $raw, 'ok' => true, 'message' => 'Added '.$qty.' '.$unit->words($qty, $product).' of '.$product->name.'.', 'product' => $product, 'unit' => $unit, 'quantity' => $qty, 'items' => [], 'similar' => []];
     }
@@ -265,13 +340,13 @@ final class CartService
     private function similarItems(string $typed): array
     {
         $typed = mb_strtolower(mb_substr(trim($typed), 0, 60));
-        $near = Product::active()->get(['id', 'name', 'item_number'])
-            ->map(function (Product $p) use ($typed) {
-                $item = mb_strtolower($p->item_number);
-                $holds = strlen($typed) >= 2 && (str_contains($item, $typed) || str_contains($typed, $item) || str_contains(mb_strtolower($p->name), $typed));
+        $this->catalog ??= Product::active()->get(['id', 'name', 'item_number'])->toBase();
+        $near = $this->catalog->map(function (Product $p) use ($typed) {
+            $item = mb_strtolower($p->item_number);
+            $holds = strlen($typed) >= 2 && (str_contains($item, $typed) || str_contains($typed, $item) || str_contains(mb_strtolower($p->name), $typed));
 
-                return ['product' => $p, 'far' => $holds ? 0 : levenshtein($typed, $item)];
-            })
+            return ['product' => $p, 'far' => $holds ? 0 : levenshtein($typed, $item)];
+        })
             ->filter(fn (array $x) => $x['far'] <= min(2, intdiv(strlen($typed), 2)))
             ->sortBy('far')->take(3);
 
@@ -318,6 +393,20 @@ final class CartService
     }
 
     // ---------------------------------------------------------------------
+
+    /**
+     * Holds the cart while it changes. The cart exists before the transaction starts, and locking it is the first thing
+     * inside: MySQL shows a transaction the data as it was at its first ordinary read.
+     *
+     * @template T
+     *
+     * @param  Closure(Cart): T  $change
+     * @return T
+     */
+    private function change(Cart $cart, Closure $change): mixed
+    {
+        return DB::transaction(fn () => $change(Cart::query()->lockForUpdate()->findOrFail($cart->id)), attempts: 3);
+    }
 
     private function assertSellable(Product $product, SellingUnit $unit): void
     {

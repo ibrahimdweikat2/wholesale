@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { Button, Note, ShowPassword, TextField } from '@/components/lw/kit';
+import { NewPasswordField } from '@/components/lw/new-password';
 import { resendVerification } from '@/features/auth/authThunks';
 import { updatePassword, updateProfile } from '@/features/settings/settingsThunks';
 import { useSession } from '@/hooks/use-session';
@@ -144,14 +145,7 @@ function NewPassword({ email }: { email: string }) {
                                 autoComplete="current-password"
                                 {...text('current_password')}
                             />
-                            <TextField
-                                label="New password"
-                                hint="8 letters or numbers, or more"
-                                type={type}
-                                autoComplete="new-password"
-                                passwordrules={passwordRules}
-                                {...text('password')}
-                            />
+                            <NewPasswordField label="New password" type={type} {...text('password')} />
                             <TextField
                                 label="New password again"
                                 hint="To be sure there is no typing mistake"

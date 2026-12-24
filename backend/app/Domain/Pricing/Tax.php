@@ -15,21 +15,30 @@ final class Tax
     /** @return array{exempt: bool, rate_bp: int, cents: int, missing: string|null} missing = the state that has no rate */
     public static function quote(Company $company, int $subtotalCents, ?string $state): array
     {
-        if ($company->isTaxExempt()) {
-            return ['exempt' => true, 'rate_bp' => 0, 'cents' => 0, 'missing' => null];
+        return self::quotes($company, $subtotalCents, [$state])[0];
+    }
+
+    /**
+     * The same for many destinations at once, under the keys they came with.
+     *
+     * @template TKey of array-key
+     *
+     * @param  array<TKey, string|null>  $states
+     * @return array<TKey, array{exempt: bool, rate_bp: int, cents: int, missing: string|null}>
+     */
+    public static function quotes(Company $company, int $subtotalCents, array $states): array
+    {
+        $exempt = $company->isTaxExempt();
+        if ($exempt || ! Settings::get('tax.charge_tax_without_certificate')) {
+            return array_map(fn () => ['exempt' => $exempt, 'rate_bp' => 0, 'cents' => 0, 'missing' => null], $states);
         }
 
-        if (! Settings::get('tax.charge_tax_without_certificate')) {
-            return ['exempt' => false, 'rate_bp' => 0, 'cents' => 0, 'missing' => null];
-        }
+        $states = array_map(fn (?string $state) => strtoupper((string) ($state ?: Settings::get('store.warehouse_state'))), $states);
+        $rates = TaxRate::whereIn('state', array_unique($states))->pluck('rate_bp', 'state')->map(fn ($rate) => (int) $rate)->all();
 
-        $state = strtoupper((string) ($state ?: Settings::get('store.warehouse_state')));
-        $rate = TaxRate::where('state', $state)->value('rate_bp');
-        if ($rate === null) {
-            return ['exempt' => false, 'rate_bp' => 0, 'cents' => 0, 'missing' => $state];
-        }
-
-        return ['exempt' => false, 'rate_bp' => (int) $rate, 'cents' => (int) round($subtotalCents * (int) $rate / 10000), 'missing' => null];
+        return array_map(fn (string $state) => isset($rates[$state])
+            ? ['exempt' => false, 'rate_bp' => $rates[$state], 'cents' => (int) round($subtotalCents * $rates[$state] / 10000), 'missing' => null]
+            : ['exempt' => false, 'rate_bp' => 0, 'cents' => 0, 'missing' => $state], $states);
     }
 
     /** What the buyer reads when their state has no rate yet. */

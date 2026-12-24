@@ -7,6 +7,7 @@ use App\Models\AccountApplication;
 use App\Models\Company;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\SignInLock;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
 use App\Support\Settings;
@@ -232,6 +233,20 @@ final class Mailer
                 'Your '.Settings::get('store.site_name').' account now signs in with '.$after.' instead of this address.',
                 'If you did not do this, somebody else has used your account. Tell us right away'.(filter_var($support, FILTER_VALIDATE_EMAIL) ? ' at '.$support : '').'.',
             ],
+        ));
+    }
+
+    /** At most one a day (SignInLock). */
+    public static function signInClosed(User $user): void
+    {
+        $user->notify(new Notice(
+            'Somebody typed a wrong password '.SignInLock::TRIES.' times',
+            [
+                'To keep your '.Settings::get('store.site_name').' account safe, nobody can sign in to it for '.SignInLock::MINUTES.' minutes.',
+                'Was it you? Wait '.SignInLock::MINUTES.' minutes, or make a new password now. That opens your account right away.',
+            ],
+            'Make a new password', frontend_url('/forgot-password'),
+            ['Was it not you? None of these tries got into your account. You do not have to do anything.'],
         ));
     }
 

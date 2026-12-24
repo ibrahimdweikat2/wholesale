@@ -93,6 +93,25 @@ class Product extends Model
     }
 
     /**
+     * Products that at least one of these offers is for: one query, however many offers there are.
+     *
+     * @param  Builder<Product>  $query
+     * @param  iterable<Offer>  $offers
+     */
+    public function scopeInOffers(Builder $query, iterable $offers): void
+    {
+        $ids = ['id' => [], 'category_id' => [], 'brand_id' => []];
+        foreach ($offers as $offer) {
+            array_push($ids[$offer->target_type->productColumn()], ...$offer->targetIds());
+        }
+        $query->where(function (Builder $w) use ($ids) {
+            foreach ($ids as $column => $values) {
+                $w->orWhereIn('products.'.$column, array_unique($values));
+            }
+        });
+    }
+
+    /**
      * Products with a color under its warning level: the same rule as ProductVariant::isLow(), in SQL so it can be paged.
      *
      * @param  Builder<Product>  $query

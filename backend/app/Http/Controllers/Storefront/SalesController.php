@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Storefront;
 
-use App\Enums\OfferTarget;
 use App\Enums\OfferType;
 use App\Http\Controllers\Controller;
 use App\Http\Presenters\ProductPresenter;
@@ -23,13 +22,9 @@ class SalesController extends Controller
         $cards = [];
         $advertised = [];
         $seen = [];
+        $all = Product::active()->inOffers($offers)->with(['brand', 'category', 'media', 'variants', 'sellingUnits'])->orderBy('name')->get();
         foreach ($offers as $offer) {
-            $ids = $offer->targetIds();
-            $products = Product::active()->with(['brand', 'category', 'media', 'variants', 'sellingUnits'])
-                ->when($offer->target_type === OfferTarget::Products, fn ($q) => $q->whereIn('id', $ids))
-                ->when($offer->target_type === OfferTarget::Category, fn ($q) => $q->whereIn('category_id', $ids))
-                ->when($offer->target_type === OfferTarget::Brand, fn ($q) => $q->whereIn('brand_id', $ids))
-                ->orderBy('name')->get();
+            $products = $offer->among($all);
 
             foreach ($products as $product) {
                 $card = $presenter->saleCard($product, $offer, $priced);

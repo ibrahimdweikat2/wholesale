@@ -105,6 +105,18 @@ final class OrderWorkflow
         });
     }
 
+    /** The store changed its mind. Looked at while the order is held: it may have been paid a moment ago. */
+    public function cancelByBuyer(Order $order, User $buyer): void
+    {
+        DB::transaction(function () use ($order, $buyer) {
+            $this->lock($order);
+            if (! $order->buyerMayCancel()) {
+                throw new BusinessRuleViolation('This order cannot be cancelled here any more. Ask us and we help you.');
+            }
+            $this->cancel($order, $buyer, 'Cancelled by the store');
+        });
+    }
+
     public function cancel(Order $order, ?User $actor, string $reason): void
     {
         DB::transaction(function () use ($order, $actor, $reason) {

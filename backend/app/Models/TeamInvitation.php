@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\AdminScope;
 use App\Enums\CompanyRole;
 use App\Enums\Role;
+use App\Models\Concerns\OwnedByCompany;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -26,6 +28,8 @@ use Illuminate\Validation\Rules\Unique;
  */
 class TeamInvitation extends Model
 {
+    use OwnedByCompany;
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -70,9 +74,16 @@ class TeamInvitation extends Model
 
     public static function findByToken(string $token): ?self
     {
-        return self::where('token_hash', hash('sha256', $token))
-            ->whereNull('accepted_at')
-            ->where('expires_at', '>', now())
-            ->first();
+        return self::open()->where('token_hash', hash('sha256', $token))->first();
+    }
+
+    /**
+     * Not used yet, and not older than its 7 days.
+     *
+     * @param  Builder<TeamInvitation>  $query
+     */
+    public function scopeOpen(Builder $query): void
+    {
+        $query->whereNull('accepted_at')->where('expires_at', '>', now());
     }
 }

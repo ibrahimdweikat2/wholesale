@@ -87,8 +87,9 @@ final class PlaceOrder
      */
     private function place(User $user, Cart $cart, array $input): Order
     {
-        $company = $user->company;
+        // First of all: MySQL shows a transaction the data as it was at its first ordinary read.
         $cart = Cart::query()->lockForUpdate()->findOrFail($cart->id);
+        $company = $user->company;
         $summary = $this->pricer->price($cart);
 
         if ($summary->isEmpty()) {
@@ -238,9 +239,9 @@ final class PlaceOrder
 
     private function nextNumber(): string
     {
-        // "LW-10482" → 10482; SUBSTR(...)+0 is numeric in both SQLite and MySQL.
-        $max = (int) Order::query()->selectRaw('MAX(SUBSTR(number, 4) + 0) as n')->value('n');
+        // "AW-10482" → 10482, the same for older orders that start with "LW-". SUBSTR(...)+0 is numeric in SQLite and MySQL.
+        $max = (int) Order::withoutGlobalScope(Order::OWN_STORE)->selectRaw('MAX(SUBSTR(number, 4) + 0) as n')->value('n');
 
-        return 'LW-'.max(10000, $max + 1);
+        return 'AW-'.max(10000, $max + 1);
     }
 }

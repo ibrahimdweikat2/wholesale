@@ -13,25 +13,30 @@ use App\Models\User;
 use App\Notifications\Mailer;
 use App\Support\Audit;
 use App\Support\Settings;
+use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
-/** Account application decisions and customer holds (docs/05 §8.3). */
+/**
+ * Account application decisions and customer holds (docs/05 §8.3).
+ *
+ * Every decision holds the store (decide()) and reads it again first: two admins, or a double click, cannot both decide.
+ */
 final class ApplicationReview
 {
     /** @param array<string, bool> $checklist */
     public function approve(AccountApplication $application, User $actor, array $checklist = [], ?string $certificateExpiry = null): void
     {
-        $this->assertOpen($application);
         $company = $application->company;
-        $certificate = $company->latestCertificate();
-        $problem = $this->certificateProblem($certificate, $certificateExpiry);
 
-        if (Settings::get('tax.require_certificate_to_approve') && $problem !== null) {
-            throw new BusinessRuleViolation($problem.' A current one is required to approve this account.');
-        }
+        $this->decide($company, function () use ($application, $company, $actor, $checklist, $certificateExpiry) {
+            $this->assertOpen($application->refresh());
+            $certificate = $company->latestCertificate();
+            $problem = $this->certificateProblem($certificate, $certificateExpiry);
+            if (Settings::get('tax.require_certificate_to_approve') && $problem !== null) {
+                throw new BusinessRuleViolation($problem.' A current one is required to approve this account.');
+            }
 
-        DB::transaction(function () use ($application, $company, $certificate, $problem, $actor, $checklist, $certificateExpiry) {
             // Without the requirement the account can be approved, but a bad certificate still makes no order tax-free.
             if ($certificate && $problem === null && ($certificateExpiry || $certificate->status !== DocumentStatus::Accepted)) {
                 $this->markAccepted($certificate, $actor, $certificateExpiry);
@@ -51,8 +56,8 @@ final class ApplicationReview
 
     public function requestDocument(AccountApplication $application, User $actor, ?string $note): void
     {
-        $this->assertOpen($application);
-        DB::transaction(function () use ($application, $actor, $note) {
+        $this->decide($application->company, function () use ($application, $actor, $note) {
+            $this->assertOpen($application->refresh());
             $application->update(['status' => ApplicationStatus::InfoRequested, 'decision_note' => $note, 'decided_by' => $actor->id]);
             $application->company->update(['status' => CompanyStatus::InfoRequested]);
         });
@@ -63,8 +68,8 @@ final class ApplicationReview
 
     public function decline(AccountApplication $application, User $actor, string $note): void
     {
-        $this->assertOpen($application);
-        DB::transaction(function () use ($application, $actor, $note) {
+        $this->decide($application->company, function () use ($application, $actor, $note) {
+            $this->assertOpen($application->refresh());
             $application->update([
                 'status' => ApplicationStatus::Declined,
                 'decision_note' => $note,
@@ -82,10 +87,10 @@ final class ApplicationReview
     /** The buyer uploaded the requested document: back to the review queue. */
     public function documentUploaded(Company $company): void
     {
-        if ($company->status !== CompanyStatus::InfoRequested) {
-            return;
-        }
-        DB::transaction(function () use ($company) {
+        $this->decide($company, function () use ($company) {
+            if ($company->status !== CompanyStatus::InfoRequested) {
+                return;
+            }
             $company->update(['status' => CompanyStatus::Pending]);
             $company->applications()->where('status', ApplicationStatus::InfoRequested)->update(['status' => ApplicationStatus::Pending]);
         });
@@ -94,41 +99,63 @@ final class ApplicationReview
     /** A certificate that an approved store sent later, for example because the old one expires. */
     public function acceptCertificate(BusinessDocument $certificate, User $actor, ?string $expiry): void
     {
-        $this->assertRenewal($certificate);
-        $problem = $this->certificateProblem($certificate, $expiry);
-        if ($problem !== null) {
-            throw new BusinessRuleViolation($problem.' Ask the store for a current one.');
-        }
-
-        $this->markAccepted($certificate, $actor, $expiry);
+        $this->decide($certificate->company, function () use ($certificate, $actor, $expiry) {
+            $this->assertRenewal($certificate->refresh());
+            $problem = $this->certificateProblem($certificate, $expiry);
+            if ($problem !== null) {
+                throw new BusinessRuleViolation($problem.' Ask the store for a current one.');
+            }
+            $this->markAccepted($certificate, $actor, $expiry);
+        });
         Audit::log('certificate.accepted', $certificate->company, ['document' => $certificate->id, 'expires_at' => $certificate->expires_at?->toDateString()]);
         Mailer::certificateAccepted($certificate->company);
     }
 
     public function rejectCertificate(BusinessDocument $certificate, User $actor, string $note): void
     {
-        $this->assertRenewal($certificate);
-        $certificate->update(['status' => DocumentStatus::Rejected, 'reviewed_by' => $actor->id, 'reviewed_at' => now()]);
+        $this->decide($certificate->company, function () use ($certificate, $actor) {
+            $this->assertRenewal($certificate->refresh());
+            $certificate->update(['status' => DocumentStatus::Rejected, 'reviewed_by' => $actor->id, 'reviewed_at' => now()]);
+        });
         Audit::log('certificate.rejected', $certificate->company, ['document' => $certificate->id, 'note' => $note]);
         Mailer::certificateRejected($certificate->company, $note);
     }
 
     public function hold(Company $company, User $actor, ?string $reason): void
     {
-        if ($company->status !== CompanyStatus::Approved) {
-            throw new BusinessRuleViolation('Only approved accounts can be put on hold.');
-        }
-        $company->update(['status' => CompanyStatus::OnHold, 'hold_reason' => $reason]);
+        $this->decide($company, function () use ($company, $reason) {
+            if ($company->status !== CompanyStatus::Approved) {
+                throw new BusinessRuleViolation('Only approved accounts can be put on hold.');
+            }
+            $company->update(['status' => CompanyStatus::OnHold, 'hold_reason' => $reason]);
+        });
         Audit::log('company.hold', $company, ['reason' => $reason]);
     }
 
     public function reactivate(Company $company, User $actor): void
     {
-        if ($company->status !== CompanyStatus::OnHold) {
-            throw new BusinessRuleViolation('This account is not on hold.');
-        }
-        $company->update(['status' => CompanyStatus::Approved, 'hold_reason' => null]);
+        $this->decide($company, function () use ($company) {
+            if ($company->status !== CompanyStatus::OnHold) {
+                throw new BusinessRuleViolation('This account is not on hold.');
+            }
+            $company->update(['status' => CompanyStatus::Approved, 'hold_reason' => null]);
+        });
         Audit::log('company.reactivated', $company);
+    }
+
+    /**
+     * Locking the store is the first thing in the transaction: MySQL shows a transaction the data as it was at its first
+     * ordinary read.
+     *
+     * @param  Closure(): void  $decision
+     */
+    private function decide(Company $company, Closure $decision): void
+    {
+        DB::transaction(function () use ($company, $decision) {
+            Company::query()->lockForUpdate()->findOrFail($company->id);
+            $company->refresh();
+            $decision();
+        });
     }
 
     /** Why a certificate cannot be accepted, or null when it can. $expiry is the date the admin read from the file. */

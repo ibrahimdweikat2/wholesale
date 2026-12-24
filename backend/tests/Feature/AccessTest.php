@@ -208,6 +208,6 @@ class AccessTest extends TestCase
         $this->get($doc->signedUrl())->assertOk();
 
         $this->actingAs($this->user('glow@lumiere.test'));
-        $this->get($doc->signedUrl())->assertForbidden();
+        $this->get($doc->signedUrl())->assertNotFound();
     }
 }

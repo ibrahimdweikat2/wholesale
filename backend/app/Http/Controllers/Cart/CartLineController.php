@@ -42,14 +42,7 @@ class CartLineController extends Controller
 
         try {
             if (($data['mode'] ?? 'add') === 'adjust') {
-                // Card steppers: change the line for this product/unit by ±delta.
-                $line = $carts->cartFor($user)->lines()->where('product_id', $product->id)->where('selling_unit_id', $unit->id)->first();
-                $delta = (int) ($data['delta'] ?? 0);
-                if ($line) {
-                    $carts->updateQuantity($line, $line->quantity + $delta);
-                } elseif ($delta > 0) {
-                    $carts->addLine($user, $product, $unit, [], $delta);
-                }
+                $carts->adjust($user, $product, $unit, (int) ($data['delta'] ?? 0));
             } elseif (($data['mode'] ?? 'add') === 'set') {
                 $line = $carts->setLineItems($user, $product, $unit, $items);
                 $this->toast($line ? $product->name.' updated in your order.' : $product->name.' removed from your order.');
@@ -78,10 +71,10 @@ class CartLineController extends Controller
         return $this->cartDone();
     }
 
-    public function destroy(Request $request, CartLine $line): JsonResponse
+    public function destroy(Request $request, CartLine $line, CartService $carts): JsonResponse
     {
         $this->authorizeLine($request, $line);
-        $line->delete();
+        $carts->updateQuantity($line, 0);
 
         return $this->cartDone();
     }

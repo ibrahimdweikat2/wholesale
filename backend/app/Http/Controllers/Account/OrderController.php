@@ -89,11 +89,7 @@ class OrderController extends Controller
         $request->validate(['check_photo' => ['required', ...CheckPhotos::RULES]], CheckPhotos::MESSAGES);
 
         $payment = $order->payment()->firstOrFail();
-        if (! $payment->acceptsCheckPhoto()) {
-            throw new BusinessRuleViolation('This check is already deposited, so its photo cannot be changed.');
-        }
-
-        $checks->save($payment, $request->file('check_photo'));
+        $checks->replace($payment, $request->file('check_photo'));
         $this->toast('We have the photo of your check for '.$order->number.'.');
 
         return $this->done();
@@ -123,11 +119,7 @@ class OrderController extends Controller
     public function cancel(Request $request, Order $order, OrderWorkflow $workflow): JsonResponse
     {
         abort_unless($order->company_id === $request->user()->company_id, 404);
-        if (! $order->buyerMayCancel()) {
-            throw new BusinessRuleViolation('This order cannot be cancelled here any more. Ask us and we help you.');
-        }
-
-        $workflow->cancel($order, $request->user(), 'Cancelled by the store');
+        $workflow->cancelByBuyer($order, $request->user());
         $this->toast('Order '.$order->number.' is cancelled. You do not have to pay it.');
 
         return $this->done();

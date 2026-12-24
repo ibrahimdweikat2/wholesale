@@ -41,6 +41,8 @@ return [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+            // "Keep me signed in": 30 days, in minutes. Never for staff (App\Actions\Fortify\GuardSignIn).
+            'remember' => 60 * 24 * 30,
         ],
     ],
 
@@ -113,5 +115,12 @@ return [
     */
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+
+    /*
+    | A wrong sign-in always takes at least this long, in microseconds. It has to be longer than checking a password
+    | (about 0.3 s), or a quick answer tells that there is no account with that email.
+    */
+
+    'timebox_duration' => 500_000,
 
 ];

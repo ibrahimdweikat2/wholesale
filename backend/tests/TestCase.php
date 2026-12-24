@@ -15,6 +15,9 @@ abstract class TestCase extends BaseTestCase
         // Requests come from the React app, as in the browser: Sanctum treats them
         // as stateful (session cookie) because the Origin is a stateful domain.
         $this->withHeader('Origin', 'http://localhost:5173');
+
+        // A wrong sign-in takes half a second on purpose. Not here.
+        config(['auth.timebox_duration' => 0]);
     }
 
     /** Somebody else signs in: a new browser, with none of the previous person's session. */

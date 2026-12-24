@@ -135,7 +135,7 @@ gets the status *Superseded by ADR-xxx*.
 - **Status:** Accepted (December 2026, chosen by the project owner).
 - **Decision:** The name is **AMANA**, with the owner's "AMANA Trading & Wholesale" logo (replaced in ADR-023). It
   replaces the design's working name, "Lumière Wholesale", on every screen, in emails and on the packing slip.
-- **Consequences:** The design canvas still shows the old name. Order numbers keep the `LW-` prefix and the demo accounts keep
+- **Consequences:** The design canvas still shows the old name. Order numbers start with `AW-` (decided December 24, 2026; older ones keep `LW-`), and the demo accounts keep
   `@lumiere.test`. Code names that nobody sees (`--lw-*` variables, `components/lw`) are unchanged.
 
 ### ADR-018 — No mixed cartons; hair beads by the dozen
@@ -353,6 +353,31 @@ gets the status *Superseded by ADR-xxx*.
   setting for an own picture, so it needs no change of the database.
 - **Consequences:** `home_pictures` takes the place of `home_photos`; the photos that were chosen for beside the title are deleted by the migration. "Open an account" is in the header, in
   "Everything you need to fill your shelves" and in "How to start buying".
+
+### ADR-036 — Sign-in is closed after 5 wrong passwords, and sessions are encrypted
+
+- **Status:** Accepted (24 December 2026, asked for by the project owner).
+- **Why:** The limit was 5 tries a minute per email **and** address. Somebody with many addresses could go on guessing. The screens asked for "8 letters or numbers" while the
+  server wanted 12 with signs. "Keep me signed in" was on by itself and lasted 400 days, also for the super admin.
+- **Decision:** 5 wrong passwords close the account for 15 minutes, also for the right password. The owner of the account gets an email, at most one a day. The password rules stay
+  strong for everybody, and the screens tick them off while typing. Sessions are encrypted in the database. Stores can stay signed in for 30 days, staff never.
+- **The weak side:** whoever knows an email can close that account for a while. So a new password from "I forgot my password" opens it at once, `php artisan account:unlock <email>`
+  does the same on the server, and people who are signed in already notice nothing.
+- **Consequences:** The migration `end_old_sessions` signs everybody out once. Still no two-factor sign-in (ADR-026).
+
+### ADR-037 — The security review: own data in the models, locks before reads, and a log of suspicious activity
+
+- **Status:** Accepted (24 December 2026, asked for by the project owner).
+- **Why:** Every page asked itself whose order it shows; one forgotten question would have shown the order of another store. Eight requests at the same moment lost
+  products from a cart, made two default addresses, passed the limit of five certificates, and left the shop without a super admin when two of them removed each other.
+  Several admin lists asked the database again for every row. Nobody could see that somebody was trying things.
+- **Decision:** The models themselves limit a buyer to the rows of their store. MySQL and MariaDB have no row level security, so this is the lowest place there is. Changes
+  that count something first take a row lock, before any other read: InnoDB shows a transaction the data as it was at its first read. Suspicious requests go to `audit_logs`
+  without what was typed, at the 1st, 10th, 100th… time a day, so an attack cannot fill the table. Settings are not cached any more (see [03 §8](03-architecture.md)).
+- **Tests:** `tests/Feature/Security` tries every route as a guest, buyer, packer and admin, sends wrong values to every form, and counts the queries of every screen
+  with few and with many rows. In tests a list that loads its rows one by one is an error (`Model::preventLazyLoading`).
+- **Not done:** no two-factor sign-in (ADR-026). One database user for the site and its migrations: it only reaches the database `amana`, over the socket of the server.
+- **Consequences:** A new model with rows of a store needs `OwnedByCompany` or `OwnedThrough`. After an update of `deploy/server` run `bash deploy/here.sh setup`.
 
 ## Part B — Open questions
 

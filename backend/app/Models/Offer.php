@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * @property int $id
@@ -130,12 +131,20 @@ class Offer extends Model
 
     public function appliesToProduct(Product $product): bool
     {
-        $ids = $this->targetIds();
+        return in_array($product->getAttribute($this->target_type->productColumn()), $this->targetIds(), true);
+    }
 
-        return match ($this->target_type) {
-            OfferTarget::Products => in_array($product->id, $ids, true),
-            OfferTarget::Category => in_array($product->category_id, $ids, true),
-            OfferTarget::Brand => in_array($product->brand_id, $ids, true),
-        };
+    /**
+     * The products of this offer, out of products that are already loaded.
+     *
+     * @param  Collection<int, Product>  $products
+     * @return Collection<int, Product>
+     */
+    public function among(Collection $products): Collection
+    {
+        $column = $this->target_type->productColumn();
+        $ids = array_flip($this->targetIds());
+
+        return $products->filter(fn (Product $p) => isset($ids[$p->getAttribute($column)]))->values()->toBase();
     }
 }

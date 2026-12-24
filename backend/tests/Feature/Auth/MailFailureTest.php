@@ -35,7 +35,7 @@ class MailFailureTest extends TestCase
         $this->postJson('/api/apply', [
             'store_name' => 'Queue Safe Store', 'business_type' => 'beauty_supply', 'ein' => '12-3456789',
             'line1' => '1 Main St', 'city' => 'Austin', 'state' => 'TX', 'zip' => '78701',
-            'name' => 'Queue Owner', 'email' => 'queue@example.com', 'password' => 'password123', 'attest' => '1',
+            'name' => 'Queue Owner', 'email' => 'queue@example.com', 'password' => 'Store-Pass-2026', 'attest' => '1',
         ])->assertOk()->assertJsonPath('redirect', '/account');
 
         $this->assertAuthenticatedAs(User::where('email', 'queue@example.com')->firstOrFail());

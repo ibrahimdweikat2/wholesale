@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Pricing\CartPricer;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\Order;
@@ -133,6 +134,7 @@ class AbuseTest extends TestCase
         }
 
         // The name of a store can hold anything, and staff get it in the notice of a new application.
+        $this->actingAs($this->user('admin@lumiere.test'));
         $company = $this->user('rose@lumiere.test')->company;
         $company->update(['display_name' => '[Open the form](https://evil.example/login) & Sons']);
         Mailer::applicationReceived($company);
@@ -170,7 +172,7 @@ class AbuseTest extends TestCase
         $this->assertSame($known, $ask('buyer@lumiere.test'), 'also when the last link was sent a moment ago');
         Notification::assertSentToTimes($this->user('buyer@lumiere.test'), ResetPasswordQueued::class, 1);
 
-        $reset = fn (string $email) => $this->postJson('/api/auth/reset-password', ['token' => 'x', 'email' => $email, 'password' => 'password123', 'password_confirmation' => 'password123'])->assertUnprocessable()->json('errors');
+        $reset = fn (string $email) => $this->postJson('/api/auth/reset-password', ['token' => 'x', 'email' => $email, 'password' => 'Store-Pass-2026', 'password_confirmation' => 'Store-Pass-2026'])->assertUnprocessable()->json('errors');
         $this->assertSame($reset('buyer@lumiere.test'), $reset('nobody@example.com'));
 
         $ask('a@example.com');
@@ -210,11 +212,32 @@ class AbuseTest extends TestCase
         $this->actingAs($this->user('admin@lumiere.test'))->getJson("/api/admin/orders?selected={$order->number}")->assertJsonPath('selected.events.0.note', fn (string $n) => str_starts_with($n, 'Order placed'));
     }
 
+    public function test_a_price_that_the_browser_sends_is_ignored(): void
+    {
+        $buyer = $this->user('buyer@lumiere.test');
+        $line = $buyer->cart->lines()->with(['items', 'sellingUnit'])->firstOrFail();
+        $forged = ['price' => 0.01, 'price_cents' => 1, 'unit_price_cents' => 1, 'total' => 1, 'total_cents' => 1, 'subtotal_cents' => 1, 'discount_cents' => 999999, 'shipping_cents' => 0, 'tax_cents' => 0, 'tax_rate_bp' => 0];
+        $unitPrice = $line->sellingUnit->price_cents;
+
+        $this->actingAs($buyer);
+        $this->patchJson("/api/cart/lines/{$line->id}", ['quantity' => $line->quantity, ...$forged])->assertOk();
+        $honest = app(CartPricer::class)->price($buyer->cart->fresh())->subtotalCents;
+        $this->postJson('/api/checkout', ['address_id' => $buyer->company->addresses()->firstOrFail()->id, 'shipping_method' => 'ground', 'payment_method' => 'zelle', ...$forged])->assertOk();
+
+        $order = Order::latest('id')->firstOrFail();
+        $this->assertSame($honest, $order->subtotal_cents);
+        $this->assertSame($order->subtotal_cents + $order->shipping_cents + $order->tax_cents, $order->total_cents);
+        $this->assertSame($order->total_cents, $order->payment->amount_cents);
+        $this->assertSame($unitPrice, $line->sellingUnit->fresh()->price_cents);
+    }
+
     public function test_every_answer_carries_the_security_headers(): void
     {
-        foreach (['/api/session', '/api/admin/overview', '/api/nothing', '/up'] as $path) {
+        $data = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        foreach (['/api/session' => $data, '/api/admin/overview' => $data, '/api/nothing' => $data, '/up' => "frame-ancestors 'none'"] as $path => $policy) {
             $this->get($path)->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('X-Frame-Options', 'DENY')
-                ->assertHeader('Content-Security-Policy', "frame-ancestors 'none'")->assertHeaderMissing('Strict-Transport-Security');
+                ->assertHeader('Content-Security-Policy', $policy)->assertHeader('Cross-Origin-Resource-Policy', 'same-site')
+                ->assertHeader('Permissions-Policy')->assertHeaderMissing('Strict-Transport-Security');
         }
     }
 
@@ -239,7 +262,7 @@ class AbuseTest extends TestCase
         $this->assertSame(0, Artisan::call('admin:invite', ['email' => 'Boss@Amana.test', 'name' => 'The Boss']));
         $this->assertSame(1, preg_match('~http://localhost:5173/invitations/(\w{48})~', Artisan::output(), $link));
 
-        $this->postJson('/api/invitations/'.$link[1], ['name' => 'The Boss', 'password' => 'password123', 'password_confirmation' => 'password123'])->assertOk()->assertJsonPath('redirect', '/admin');
+        $this->postJson('/api/invitations/'.$link[1], ['name' => 'The Boss', 'password' => 'Store-Pass-2026', 'password_confirmation' => 'Store-Pass-2026'])->assertOk()->assertJsonPath('redirect', '/admin');
         $this->assertTrue($this->user('boss@amana.test')->isSuperAdmin());
         $this->app['auth']->forgetGuards();
         $this->flushSession();
@@ -255,7 +278,7 @@ class AbuseTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->flushSession();
 
-        return $this->postJson('/api/invitations/token', ['name' => 'New Manager', 'password' => 'password123', 'password_confirmation' => 'password123']);
+        return $this->postJson('/api/invitations/token', ['name' => 'New Manager', 'password' => 'Store-Pass-2026', 'password_confirmation' => 'Store-Pass-2026']);
     }
 
     private function checkPhotoOf(Company $company): string

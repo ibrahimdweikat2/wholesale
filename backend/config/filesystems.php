@@ -33,7 +33,8 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Laravel would add routes under /storage for this disk. Certificates and checks have controllers that ask who may see them.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

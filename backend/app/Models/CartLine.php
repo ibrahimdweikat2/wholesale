@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\OwnedThrough;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,7 +20,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class CartLine extends Model
 {
+    use OwnedThrough;
+
     protected $guarded = [];
+
+    /** @return array{class-string<Cart>, string} */
+    protected static function owner(): array
+    {
+        return [Cart::class, 'cart_id'];
+    }
 
     /** @return BelongsTo<Cart, $this> */
     public function cart(): BelongsTo

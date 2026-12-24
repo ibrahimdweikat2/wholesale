@@ -5,8 +5,8 @@ import { Link } from '@/components/link';
 import { useContact } from '@/components/lw/contact';
 import { EinHelp } from '@/components/lw/explain';
 import { Button, CheckRow, ErrorText, HowSteps, Note, SelectField, ShowPassword, TextField } from '@/components/lw/kit';
+import { NewPasswordField } from '@/components/lw/new-password';
 import { apply } from '@/features/auth/authThunks';
-import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 
 type Reapply = {
@@ -45,7 +45,6 @@ type Fields = {
 
 /** Wholesale registration on one page. A declined store gets it filled in, without the account fields. No file upload here (ADR-028). */
 export default function Apply({ businessTypes, states, approvalSla, reapply }: Props) {
-    const { passwordRules } = useSession();
     const { words } = useContact();
     const box = useRef<HTMLFormElement>(null);
     const form = useThunkForm<Fields>({
@@ -219,13 +218,9 @@ export default function Apply({ businessTypes, states, approvalSla, reapply }: P
                                     <div className="span-all stack gap-2">
                                         <ShowPassword>
                                             {(type) => (
-                                                <TextField
+                                                <NewPasswordField
                                                     label="Make a password"
-                                                    hint="8 letters or numbers, or more"
                                                     type={type}
-                                                    autoComplete="new-password"
-                                                    passwordrules={passwordRules}
-                                                    required
                                                     {...text('password')}
                                                 />
                                             )}

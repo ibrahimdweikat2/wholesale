@@ -105,7 +105,7 @@ class ApplicationController extends Controller
         $data = $request->validate([
             'checklist' => ['nullable', 'array'],
             'checklist.*' => ['boolean'],
-            'certificate_expires' => ['nullable', 'date'],
+            'certificate_expires' => ['bail', 'nullable', 'string', 'date_format:Y-m-d'],
         ]);
 
         try {

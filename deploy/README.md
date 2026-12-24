@@ -202,6 +202,8 @@ icacls $HOME\.ssh\amana.pem /inheritance:r /grant:r "$($env:USERNAME):(R)"
 
 | File | What it is |
 |---|---|
+| `COMMANDS.md` | Every command and what it is for |
+| `START-OVER.md` | Delete all data on the server and begin with an empty site |
 | `config.example.env` | Copy it to `config.env` (not committed) |
 | `here.sh` | The script you run on the server |
 | `deploy.mjs` | Builds the package. Started by `here.sh`, or on your own computer |

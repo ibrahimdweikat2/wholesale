@@ -15,7 +15,6 @@ use App\Models\Product;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
 use App\Support\Settings;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -33,6 +32,12 @@ class HomeContent
 
     private const PRODUCT = ['brand', 'category', 'media', 'variants', 'sellingUnits'];
 
+    /** @var Collection<int, Category>|null */
+    private ?Collection $categories = null;
+
+    /** @var Collection<int, Brand>|null */
+    private ?Collection $brands = null;
+
     public function __construct(private readonly OfferResolver $offers, private readonly ProductPresenter $presenter) {}
 
     /**
@@ -46,18 +51,21 @@ class HomeContent
             ? HomePoster::with('offer.targets')->where('is_on', true)->orderBy('sort')->orderBy('id')->get()->filter(fn (HomePoster $p) => $p->offer->isLive())
             : $this->suggestedPosters($this->offers->live()->where('show_on_sales', true)->sortBy('id'));
 
-        return array_values($rows->map(fn (HomePoster $p) => $this->present($p, $priced))->filter()->all());
+        $products = $this->productsOf($rows->map(fn (HomePoster $p) => $p->offer));
+
+        return array_values($rows->map(fn (HomePoster $p) => $this->present($p, $priced, $products))->filter()->all());
     }
 
     /**
      * A poster without a product anybody can buy is left out (null).
      *
+     * @param  Collection<int, Product>  $all  productsOf() the offers of all posters
      * @return array<string, mixed>|null
      */
-    public function present(HomePoster $poster, bool $priced): ?array
+    public function present(HomePoster $poster, bool $priced, Collection $all): ?array
     {
         $offer = $poster->offer;
-        $products = $this->productsOf($offer);
+        $products = $offer->among($all);
         if ($products->isEmpty()) {
             return null;
         }
@@ -84,18 +92,17 @@ class HomeContent
     /**
      * The words, link and photos of an offer's poster.
      *
-     * @param  Collection<int, Product>|null  $products
+     * @param  Collection<int, Product>  $products  the products of this offer
      * @return array{big: string, name: string, line: string, button: string, href: string, images: list<string>}
      */
-    public function draft(Offer $offer, ?Collection $products = null, bool $priced = false): array
+    public function draft(Offer $offer, Collection $products, bool $priced = false): array
     {
-        $products ??= $this->productsOf($offer);
         $first = $products->first();
         $ids = $offer->targetIds();
 
         [$name, $button, $href] = match ($offer->target_type) {
-            OfferTarget::Category => $this->categoryWords(Category::whereIn('id', $ids)->orderBy('sort')->get()),
-            OfferTarget::Brand => $this->brandWords(Brand::whereIn('id', $ids)->orderBy('name')->get()),
+            OfferTarget::Category => $this->categoryWords($this->categories()->whereIn('id', $ids)->values()),
+            OfferTarget::Brand => $this->brandWords($this->brands()->whereIn('id', $ids)->values()),
             OfferTarget::Products => $products->count() === 1 && $first
                 ? [$first->name, 'See the product', '/products/'.$first->slug]
                 : [$products->count().' products', 'See the products', '/sales'],
@@ -161,19 +168,31 @@ class HomeContent
         });
     }
 
-    /** @return Collection<int, Product> */
-    public function productsOf(Offer $offer): Collection
+    /**
+     * The products of all these offers, best sellers first. Offer::among() picks those of one offer out of them.
+     *
+     * @param  Collection<int, Offer>  $offers
+     * @return Collection<int, Product>
+     */
+    public function productsOf(Collection $offers): Collection
     {
-        $ids = $offer->targetIds();
-
-        return Product::active()->with(self::PRODUCT)
-            ->when($offer->target_type === OfferTarget::Products, fn (Builder $q) => $q->whereIn('id', $ids))
-            ->when($offer->target_type === OfferTarget::Category, fn (Builder $q) => $q->whereIn('category_id', $ids))
-            ->when($offer->target_type === OfferTarget::Brand, fn (Builder $q) => $q->whereIn('brand_id', $ids))
+        return Product::active()->inOffers($offers)->with(self::PRODUCT)
             ->orderByRaw('CASE WHEN best_seller_sort IS NULL THEN 1 ELSE 0 END')->orderBy('best_seller_sort')->orderBy('name')->get();
     }
 
     // ---------------------------------------------------------------------
+
+    /** @return Collection<int, Category> all of them, in the order of the store: there are few */
+    private function categories(): Collection
+    {
+        return $this->categories ??= Category::orderBy('sort')->get();
+    }
+
+    /** @return Collection<int, Brand> */
+    private function brands(): Collection
+    {
+        return $this->brands ??= Brand::orderBy('name')->get();
+    }
 
     /**
      * @param  Collection<int, Offer>  $offers

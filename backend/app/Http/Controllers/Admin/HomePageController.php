@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\HomePicture;
 use App\Models\HomePoster;
 use App\Models\Offer;
+use App\Models\Product;
 use App\Services\CatalogPhotos;
 use App\Services\HomeContent;
 use App\Support\Audit;
@@ -14,6 +15,7 @@ use App\Support\BusinessCalendar;
 use App\Support\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -36,9 +38,11 @@ class HomePageController extends Controller
         $home->start();
 
         $pictures = HomePicture::with('category')->orderBy('sort')->orderBy('id')->get();
+        $posters = HomePoster::with('offer.targets')->orderBy('sort')->orderBy('id')->get();
+        $products = $home->productsOf($posters->map(fn (HomePoster $p) => $p->offer));
 
         return $this->page([
-            'posters' => HomePoster::with('offer.targets')->orderBy('sort')->orderBy('id')->get()->map(fn (HomePoster $p) => $this->posterRow($p, $home)),
+            'posters' => $posters->map(fn (HomePoster $p) => $this->posterRow($p, $home, $products)),
             'pictures' => $pictures->map(fn (HomePicture $p) => [
                 'key' => 'picture-'.$p->id,
                 'category_id' => $p->category_id,
@@ -148,6 +152,7 @@ class HomePageController extends Controller
         $home->start();
         $offers = Offer::with('targets')->latest('id')->get()
             ->filter(fn (Offer $o) => $o->status() !== 'Ended' || $o->id === $poster?->offer_id)->values();
+        $products = $home->productsOf($offers);
 
         return $this->page([
             'offers' => $offers->map(fn (Offer $o) => [
@@ -155,7 +160,7 @@ class HomePageController extends Controller
                 'name' => $o->name,
                 'dates' => $this->dates($o),
                 'status' => $o->status(),
-                'draft' => $home->draft($o),
+                'draft' => $home->draft($o, $o->among($products)),
                 'buy' => $o->type->value === 'buy_x_get_one' ? $o->value : null,
             ]),
             'poster' => $poster ? [
@@ -230,7 +235,8 @@ class HomePageController extends Controller
         ]);
 
         // Words that are the same as ours stay empty, so they follow the offer when it changes.
-        $draft = $home->draft(Offer::with('targets')->whereKey($data['offer_id'])->firstOrFail());
+        $offer = Offer::with('targets')->whereKey($data['offer_id'])->firstOrFail();
+        $draft = $home->draft($offer, $home->productsOf(collect([$offer])));
         $words = [];
         foreach (['big', 'name', 'line', 'button'] as $field) {
             $text = trim((string) ($data[$field] ?? ''));
@@ -259,11 +265,14 @@ class HomePageController extends Controller
         }
     }
 
-    /** @return array<string, mixed> */
-    private function posterRow(HomePoster $poster, HomeContent $home): array
+    /**
+     * @param  Collection<int, Product>  $products  of the offers of all posters
+     * @return array<string, mixed>
+     */
+    private function posterRow(HomePoster $poster, HomeContent $home, Collection $products): array
     {
         $offer = $poster->offer;
-        $shown = $home->present($poster, false);
+        $shown = $home->present($poster, false, $products);
         $draft = $shown ?? ['big' => $poster->big ?: $offer->autoBadge(), 'name' => $poster->name ?: $offer->name, 'images' => []];
 
         return [

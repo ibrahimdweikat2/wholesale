@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
 import { Button, Note, ShowPassword, TextField } from '@/components/lw/kit';
+import { NewPasswordField } from '@/components/lw/new-password';
 import { resetPassword } from '@/features/auth/authThunks';
 import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
@@ -58,12 +59,7 @@ export default function ResetPassword() {
                 <ShowPassword many>
                     {(type) => (
                         <>
-                            <TextField
-                                label="New password"
-                                hint="8 letters or numbers, or more"
-                                type={type}
-                                {...text('password')}
-                            />
+                            <NewPasswordField label="New password" type={type} {...text('password')} />
                             <TextField label="Type it again" type={type} {...text('password_confirmation')} />
                         </>
                     )}

@@ -5,15 +5,18 @@ namespace App\Support;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Cache;
 
 /**
- * Typed, cached key/value settings grouped by area. Defaults mirror the design; values in
+ * Typed key/value settings grouped by area, read once per request (or job). Defaults mirror the design; values in
  * square brackets are placeholders the owner still has to fill in (docs/10, part B).
  */
 final class Settings
 {
-    private const CACHE_KEY = 'settings.all';
+    /**
+     * Where the container keeps the stored values during one request (AppServiceProvider). Not in the cache: that is a
+     * table too, so it saves nothing, and filling it while an order is placed can lock two orders against each other.
+     */
+    public const STORED = 'settings.stored';
 
     /** @return array<string, array<string, mixed>> */
     public static function defaults(): array
@@ -81,16 +84,20 @@ final class Settings
     public static function all(): array
     {
         /** @var array<string, array<string, mixed>> $stored */
-        $stored = Cache::rememberForever(self::CACHE_KEY, function (): array {
-            $out = [];
-            foreach (Setting::query()->get(['group', 'key', 'value']) as $row) {
-                $out[$row->group][$row->key] = $row->value;
-            }
-
-            return $out;
-        });
+        $stored = app(self::STORED);
 
         return array_replace_recursive(self::defaults(), $stored);
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public static function readStored(): array
+    {
+        $out = [];
+        foreach (Setting::query()->get(['group', 'key', 'value']) as $row) {
+            $out[$row->group][$row->key] = $row->value;
+        }
+
+        return $out;
     }
 
     public static function get(string $key, mixed $default = null): mixed
@@ -130,6 +137,6 @@ final class Settings
 
     public static function flush(): void
     {
-        Cache::forget(self::CACHE_KEY);
+        app()->forgetInstance(self::STORED);
     }
 }

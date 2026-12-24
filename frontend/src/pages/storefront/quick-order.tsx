@@ -9,6 +9,7 @@ import { Link } from '@/components/link';
 import { Button, ButtonLink, Crumbs, Help, Note, Stepper, TextArea, TextField } from '@/components/lw/kit';
 import type { QuickOrderItem } from '@/features/cart/cartApi';
 import { checkQuickOrder, quickOrder } from '@/features/cart/cartThunks';
+import { QUICK_ORDER_LIST } from '@/features/session/forgetDevice';
 import { useOrderLock } from '@/hooks/use-order-lock';
 import { money, plural } from '@/lib/money';
 
@@ -19,7 +20,7 @@ const WAYS = [
 ] as const;
 
 /** The list stays while the buyer looks at a product and comes back. */
-const KEEP = 'amana.quickOrder';
+const KEEP = QUICK_ORDER_LIST;
 const kept = (): string[] => {
     try {
         return JSON.parse(sessionStorage.getItem(KEEP) ?? '[]') as string[];

@@ -64,10 +64,10 @@ class SettingsController extends Controller
             'store.warehouse_state' => ['required', 'string', 'size:2', 'alpha:ascii'],
             'store.timezone' => ['required', 'timezone'],
             'store.approval_sla' => ['required', 'string', 'max:60'],
-            'order_rules.minimum_cents' => ['required', 'integer', 'min:0'],
-            'order_rules.free_shipping_cents' => ['required', 'integer', 'min:0'],
-            'order_rules.ground_cents' => ['required', 'integer', 'min:0'],
-            'order_rules.express_cents' => ['required', 'integer', 'min:0'],
+            'order_rules.minimum_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'order_rules.free_shipping_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'order_rules.ground_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'order_rules.express_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
             'order_rules.hold_business_days' => ['required', 'integer', 'min:1', 'max:30'],
             'order_rules.pickup_enabled' => ['required', 'boolean'],
             'order_rules.handling_text' => ['required', 'string', 'max:60'],
@@ -91,7 +91,7 @@ class SettingsController extends Controller
             'payments.zelle_name.required_if_accepted' => 'Add the name buyers will see in Zelle, or turn Zelle off.',
             'payments.check_payable_to.required_if_accepted' => 'Add who checks are payable to, or turn checks off.',
             ...collect(['minimum_cents', 'free_shipping_cents', 'ground_cents', 'express_cents'])
-                ->flatMap(fn (string $k) => ["order_rules.$k.required" => self::AMOUNT, "order_rules.$k.integer" => self::AMOUNT, "order_rules.$k.min" => self::AMOUNT])->all(),
+                ->flatMap(fn (string $k) => ["order_rules.$k.required" => self::AMOUNT, "order_rules.$k.integer" => self::AMOUNT, "order_rules.$k.min" => self::AMOUNT, "order_rules.$k.max" => self::AMOUNT])->all(),
             'tax_rates.*.numeric' => self::RATE,
             'tax_rates.*.min' => self::RATE,
             'tax_rates.*.max' => self::RATE,
@@ -153,24 +153,33 @@ class SettingsController extends Controller
     public function updateMember(Request $request, User $member): JsonResponse
     {
         abort_unless($this->canManage($request->user(), $member), 403);
-        $data = $request->validate(['role' => ['required', Rule::in([...$this->grantableRoles($request->user()), 'remove'])]]);
 
-        if ($data['role'] === 'remove') {
-            $member->delete();
-            Audit::log('team.removed', null, ['email' => $member->email]);
-            $this->toast($member->name.' cannot open the back office any more.');
+        return DB::transaction(function () use ($request, $member) {
+            // Two super admins who remove each other at the same moment would leave the shop with none: the second one
+            // waits here, and then is no super admin any more.
+            $team = User::query()->whereIn('role', [Role::Admin, Role::SuperAdmin])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $actor = $team->get($request->user()->id) ?? abort(403);
+            $member = $team->get($member->id) ?? abort(404);
+            abort_unless($this->canManage($actor, $member), 403);
+            $data = $request->validate(['role' => ['required', Rule::in([...$this->grantableRoles($actor), 'remove'])]]);
+
+            if ($data['role'] === 'remove') {
+                $member->delete();
+                Audit::log('team.removed', null, ['email' => $member->email]);
+                $this->toast($member->name.' cannot open the back office any more.');
+
+                return $this->done();
+            }
+
+            $member->update([
+                'role' => $data['role'] === 'super_admin' ? Role::SuperAdmin : Role::Admin,
+                'admin_scope' => $data['role'] === 'packing' ? AdminScope::Packing : null,
+            ]);
+            Audit::log('team.role_changed', $member, ['role' => $data['role']]);
+            $this->toast('Saved for '.$member->name.'.');
 
             return $this->done();
-        }
-
-        $member->update([
-            'role' => $data['role'] === 'super_admin' ? Role::SuperAdmin : Role::Admin,
-            'admin_scope' => $data['role'] === 'packing' ? AdminScope::Packing : null,
-        ]);
-        Audit::log('team.role_changed', $member, ['role' => $data['role']]);
-        $this->toast('Saved for '.$member->name.'.');
-
-        return $this->done();
+        });
     }
 
     /** Nobody changes their own role, and only a super admin changes or removes a super admin. */
