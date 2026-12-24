@@ -59,7 +59,7 @@ class ProductFormTest extends TestCase
         app(Stock::class)->adjust($variant, -72, 'ship');
 
         // A typo fix: the stock field was not touched.
-        $this->putJson("/api/admin/products/{$gloss->id}", ['name' => 'Berry lip gloss'] + $opened)->assertOk()->assertJsonPath('toast.message', 'Product saved.');
+        $this->putJson("/api/admin/products/{$gloss->id}", ['name' => 'Berry lip gloss'] + $opened)->assertOk()->assertJsonPath('toast.message', 'Saved. Stores see it now.');
         $this->assertSame(1440 - 72, $variant->fresh()->stock_on_hand);
 
         // 10 dozen more arrived: they are added to what is there now, and the admin sees the result.
@@ -125,7 +125,7 @@ class ProductFormTest extends TestCase
         $this->travelTo('2026-12-21 12:00:00');
         $page = $this->getJson('/api/admin/offers?edit='.$offer->id)->assertOk();
         $this->assertSame(['2026-12-20', '2026-12-31'], [$page->json('editing.starts_at'), $page->json('editing.ends_at')]);
-        $this->assertSame('Dec 20 – Dec 31', collect($page->json('offers'))->firstWhere('id', $offer->id)['when']);
+        $this->assertSame('Dec 20 to Dec 31', collect($page->json('offers'))->firstWhere('id', $offer->id)['dates']);
         $this->assertSame('Ends Dec 31', $offer->endsLabel());
     }
 

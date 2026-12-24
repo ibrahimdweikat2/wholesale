@@ -188,6 +188,8 @@ class SalesTest extends TestCase
 
     public function test_orders_today_still_counts_unpaid_orders(): void
     {
+        // The demo orders are placed around the real date, which can be after the date of this test.
+        Order::query()->update(['placed_at' => '2020-06-01 12:00:00']);
         $this->order('LW-10482')->update(['placed_at' => now()]);
 
         $this->getJson('/api/admin/overview')->assertOk()

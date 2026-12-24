@@ -69,7 +69,7 @@ The code stays in the standard Laravel folders, grouped by module inside them. B
 | **Checkout** | Validation, stock reservation, order creation, payment start | `PlaceOrder`, `CardPayments` |
 | **Payments** | Zelle/check confirmation, Stripe webhook handling | `OrderWorkflow::advanceOfflinePayment`, `CardPayments`, `HandleStripeEvent` |
 | **Fulfilment** | Order status transitions, tracking, packing slip | `TransitionOrder`, `PackingSlipPdf` |
-| **Content** | Home top bar, home tiles, brand strip, best sellers, theme | `PublishTopBar`, `RefreshBestSellers`, `ThemeRepository` |
+| **Content** | Offer posters and category pictures of the home page, top message, best sellers, theme | `HomeContent`, `Admin\HomePageController`, `Admin\ContentController`, `RefreshBestSellers`, `Theme` |
 | **Settings** | Typed settings with cache | `Settings` service (`settings()->orderRules()->minimumCents`) |
 | **Audit** | Append-only log of staff actions | `AuditLogger` |
 
@@ -104,8 +104,10 @@ frontend/                    # React app
     features/<area>/         # <area>Api.ts (functions) · <area>Thunks.ts (createAsyncThunk per function)
     features/screens/        # screens slice, createScreenThunk, <Screen>
     features/session/        # session slice (user, can, cart badge, theme)
-    hooks/                   # use-session, use-thunk-form, use-visit
-    pages/ layouts/ components/ types/
+    hooks/                   # use-session, use-thunk-form, use-visit, use-swiper, use-editing
+    index.css design.css     # tokens and Tailwind theme · classes of the components (docs/07)
+    components/lw/           # the components of the design: kit, confirm, admin, admin-forms, explain, swiper, …
+    pages/ layouts/ types/
 ```
 
 ### 4.1 Data flow in the React app
@@ -129,7 +131,7 @@ frontend/                    # React app
 - **Fortify** (headless, `/api/auth/*`) handles login, logout, password reset and email verification. Fortify's
   registration feature is **off**. The `POST /api/apply` action creates the company, the owner user and the
   application in one transaction. Reset and verification emails link to the React app (`frontend_url()`).
-- Screens that need a recent password (Settings → Password) answer **423**; the app shows `/confirm-password`.
+- Endpoints that need a recent password answer **423**; the app shows `/confirm-password`.
 
 ### 5.1 CORS and cookies
 
@@ -153,9 +155,9 @@ frontend/                    # React app
 - **Gates and abilities**, shared to the frontend as `can.*`:
   - `see-prices`: staff, or a buyer whose company is `approved` or `on_hold`.
   - `order`: a buyer whose company is `approved` (not on hold), with email verified.
-  - `admin`: role admin or super_admin, for the back office including store content (not appearance, visitors or backups) and the team. `packing` scope only
+  - `admin`: role admin or super_admin, for the back office including store content (not appearance, visitors, server or backups) and the team. `packing` scope only
     reaches fulfilment routes.
-  - `superAdmin`: role super_admin. Extra rights: appearance, visitors, backups, and to give, change or remove the super admin role (ADR-024).
+  - `superAdmin`: role super_admin. Extra rights: appearance, visitors, server, backups, and to give, change or remove the super admin role (ADR-024).
 - **Policies** for `Order`, `Company`, `Application`, `BusinessDocument`, `Product`, `Offer`, `Payment`. A buyer can only
   see their own company's orders and documents.
 
@@ -212,7 +214,7 @@ sequenceDiagram
 | `orders:process-holds` | every 15 min | Ask Stripe about unpaid card orders older than 60 min: mark paid, or cancel and release stock |
 | `WarnStockHoldsExpiring` | hourly | Email the buyer and admins 1 business day before a Zelle/check hold ends |
 | `ReleaseExpiredStockHolds` | hourly | Release reserved stock when the hold has expired; flag the order *Hold expired* for admin review |
-| `RefreshBestSellers` | monthly, 1st at 02:00 | Rebuild `best_seller_rankings` from the last 30 days of reorders |
+| `RefreshBestSellers` | monthly, 1st at 02:00 | Rebuild `best_seller_rankings` (top 10) from the reorders of last month |
 | `CertificateExpiryReminders` | daily | Email stores 30 days before the certificate expires; mark the company *certificate expiring* |
 | `ExpireNewBadges` | daily | Clear `is_new` after `new_until` |
 
@@ -239,7 +241,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Sessions | A changed or reset password ends every other session, on the API (Sanctum) and on the web routes that serve private files (`authenticateSessions()`) |
 | Email address of an account | Changing it needs the password; the old address is told, the new one gets a verification link. An invitation never reuses an account whose address was not verified |
 | Emails in our name | Invitations only from approved stores with a verified owner, 20 an hour per store. Names of people cannot hold links (`PersonName`), and typed text is never a link in an email (`Markdown::withSecuredEncoding()`) |
-| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance, visitors and backups behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
+| Authorization | Policies on every model route. Admin and store content routes behind `staff:admin`, appearance, visitors, server and backups behind `staff:super` (`EnsureStaff`); the super admin role is guarded in `SettingsController` |
 | Addresses of visitors | The visitor count (`site_visits`) keeps a keyed hash of the IP address, never the address |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
 | Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, HSTS in production. The web server sets those of the React app (§10.1) |
@@ -248,6 +250,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Secrets | `.env` only, never committed. Stripe keys separate for staging and production |
 | Demo accounts | Known password, one super admin: the seeder refuses to make them unless `APP_ENV` is `local`. The first super admin of a server comes from `php artisan admin:invite` |
 | Packages | Run `composer audit` and `npm audit` before every release |
+| Server page | `App\Services\ServerInfo` reads /proc, /sys and /etc/os-release as files and starts no program ([ADR-033](10-decisions-and-open-questions.md)). Off Linux only the disk is shown |
 | Backups | Made by hand by the super admin ([ADR-031](10-decisions-and-open-questions.md)); the 5 newest are kept. The site only leaves a request file, systemd runs the backup as root |
 
 ## 10. Environments and deployment

@@ -13,15 +13,6 @@ enum PaymentMethod: string
         return ucfirst($this->value);
     }
 
-    public function color(): string
-    {
-        return match ($this) {
-            self::Card => '#CDEFE3',
-            self::Zelle => '#D3E6F7',
-            self::Check => '#F6EBB5',
-        };
-    }
-
     public function isOffline(): bool
     {
         return $this !== self::Card;

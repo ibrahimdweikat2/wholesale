@@ -11,5 +11,7 @@ export const saveProductLine = createApiThunk('cart/saveProductLine', cartApi.ad
 export const updateCartLine = createApiThunk('cart/updateLine', cartApi.updateLine, { reload: true });
 export const removeCartLine = createApiThunk('cart/removeLine', cartApi.removeLine, { reload: true });
 export const quickOrder = createApiThunk('cart/quickOrder', cartApi.quickOrder);
+/** Quick order page: the products of the list, before they are added. */
+export const checkQuickOrder = createApiThunk('cart/checkQuickOrder', cartApi.checkQuickOrder);
 /** Goes to the cart (the API answers with redirect: /cart). */
 export const reorder = createApiThunk('cart/reorder', cartApi.reorder);

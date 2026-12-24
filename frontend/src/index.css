@@ -4,27 +4,43 @@
 
 @source './';
 
+@import './design.css' layer(components);
+
 /*
-| AMANA design tokens (docs/07). The --lw-* variables hold the active palette:
-| they come from GET /api/session and the store layout applies them, so switching
-| the theme in Admin → Appearance recolors every buyer page. Defaults = Category pastels.
+| AMANA design tokens (docs/07). The --lw-* palette comes from GET /api/session (Admin → Colors); rememberedShell.ts sets it
+| on <html>, so one change recolors every page. The defaults here are the "Royal purple and gold" palette.
 */
 :root {
     --lw-canvas: #ffffff;
-    --lw-surface: #f3f1ec;
-    --lw-ink: #111111;
-    --lw-muted: #5e5e5a;
-    --lw-accent: #111111;
+    --lw-surface: #f6f1fa;
+    --lw-ink: #210b2c;
+    --lw-muted: #5a4a64;
+    --lw-accent: #4b0f68;
     --lw-on-accent: #ffffff;
-    --lw-line: #e6e6e2;
-    --lw-dark: #111111;
+    /* The accent where it can be read on the page, otherwise the ink (backend Support/Theme.php). */
+    --lw-link: #4b0f68;
+    --lw-line: #ddd4e3;
+    --lw-dark: #35074b;
     --lw-on-dark: #ffffff;
-    --lw-tile-1: #cdefe3;
-    --lw-tile-2: #fcdcc5;
-    --lw-tile-3: #f6ebb5;
-    --lw-tile-4: #d3e6f7;
-    --lw-tile-5: #f9d3df;
-    --lw-tile-6: #e3e8d0;
+
+    /* Derived from the palette */
+    --lw-tint: color-mix(in srgb, var(--lw-accent) 8%, var(--lw-surface));
+    --lw-control: color-mix(in srgb, var(--lw-ink) 55%, var(--lw-canvas));
+    --lw-disabled: color-mix(in srgb, var(--lw-ink) 42%, var(--lw-canvas));
+    --lw-neutral: color-mix(in srgb, var(--lw-ink) 8%, var(--lw-canvas));
+    --lw-track: color-mix(in srgb, var(--lw-ink) 16%, var(--lw-canvas));
+    --lw-office: color-mix(in srgb, var(--lw-surface) 65%, var(--lw-canvas));
+
+    /* The same in every palette: they carry a meaning */
+    --lw-gold: #f3cf73;
+    --lw-gold-soft: #fcf3d7;
+    --lw-wait: #5e4200;
+    --lw-ok: #0f5f3b;
+    --lw-ok-soft: #e2f4e9;
+    --lw-bad: #a3201a;
+    --lw-bad-soft: #fdedeb;
+    --lw-info: #1b4480;
+    --lw-info-soft: #e4eefb;
 
     /* shadcn variables used by the starter-kit primitives, mapped onto the palette */
     --background: var(--lw-canvas);
@@ -33,8 +49,8 @@
     --card-foreground: var(--lw-ink);
     --popover: var(--lw-canvas);
     --popover-foreground: var(--lw-ink);
-    --primary: var(--lw-ink);
-    --primary-foreground: var(--lw-canvas);
+    --primary: var(--lw-accent);
+    --primary-foreground: var(--lw-on-accent);
     --secondary: var(--lw-surface);
     --secondary-foreground: var(--lw-ink);
     --muted: var(--lw-surface);
@@ -44,8 +60,8 @@
     --destructive: #b3261e;
     --destructive-foreground: #b3261e;
     --border: var(--lw-line);
-    --input: #d9d8d3;
-    --ring: var(--lw-ink);
+    --input: var(--lw-control);
+    --ring: var(--lw-info);
     --radius: 0.75rem;
     --sidebar: var(--lw-canvas);
     --sidebar-foreground: var(--lw-ink);
@@ -58,35 +74,33 @@
 }
 
 @theme inline {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+    --font-sans: 'Atkinson Hyperlegible Next', Verdana, ui-sans-serif, system-ui, sans-serif;
+    --font-serif: var(--font-sans);
+
+    /* No text on the site is smaller than 15 px (docs/07 §1). */
+    --text-xs: 0.9375rem;
+    --text-sm: 0.9375rem;
+    --text-base: 1.0625rem;
+
+    /* Phones and tablets up to 900 px have the bottom menu; from 901 px the header has the full menu. */
+    --breakpoint-desk: 56.3125rem;
+    --breakpoint-wide: 92.5rem;
 
     --color-canvas: var(--lw-canvas);
     --color-surface: var(--lw-surface);
     --color-ink: var(--lw-ink);
     --color-mute: var(--lw-muted);
     --color-acc: var(--lw-accent);
-    --color-on-acc: var(--lw-on-accent);
     --color-line: var(--lw-line);
-    --color-line-strong: color-mix(in srgb, var(--lw-line) 82%, var(--lw-ink) 18%);
+    --color-link: var(--lw-link);
+    --color-ok: var(--lw-ok);
+    --color-gold: var(--lw-gold);
+    --color-control: var(--lw-control);
     --color-dark: var(--lw-dark);
     --color-on-dark: var(--lw-on-dark);
-    --color-tile-1: var(--lw-tile-1);
-    --color-tile-2: var(--lw-tile-2);
-    --color-tile-3: var(--lw-tile-3);
-    --color-tile-4: var(--lw-tile-4);
-    --color-tile-5: var(--lw-tile-5);
-    --color-tile-6: var(--lw-tile-6);
 
-    /* Fixed semantic colors (same in every theme) */
-    --color-mint: #cdeFe3;
-    --color-peach: #fcdcc5;
-    --color-butter: #f6ebb5;
-    --color-sky: #d3e6f7;
-    --color-blush: #f9d3df;
-    --color-sage: #e3e8d0;
-    --color-done: #7fcfb3;
-    --color-danger: #b3261e;
+    /* The same in every palette */
+    --color-danger: var(--lw-bad);
 
     --radius-lg: var(--radius);
     --radius-md: calc(var(--radius) - 2px);
@@ -119,88 +133,11 @@
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-ring: var(--sidebar-ring);
-
-    --animate-rise: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-    --animate-pop: pop 0.3s ease both;
-    --animate-fade: fade 0.35s ease both;
-    --animate-marquee: marquee 28s linear infinite;
-    --animate-cover: cover 1.2s cubic-bezier(0.16, 1, 0.3, 1) both;
-    --animate-float: float 4.5s ease-in-out infinite alternate;
-    --animate-sheen: sheen 9s cubic-bezier(0.4, 0.2, 0.6, 0.8) infinite both;
-}
-
-@keyframes rise {
-    from {
-        opacity: 0;
-        transform: translateY(18px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-@keyframes pop {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-@keyframes fade {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
-}
-
-@keyframes marquee {
-    to {
-        transform: translateX(-50%);
-    }
-}
-
-/* Home cover picture: comes in, then floats slowly while a gold light crosses it. */
-@keyframes cover {
-    from {
-        opacity: 0;
-        transform: translateY(32px) scale(0.96);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-@keyframes float {
-    from {
-        transform: translateY(5px);
-    }
-    to {
-        transform: translateY(-7px);
-    }
-}
-
-/* Crosses in the first third, then waits off the picture. */
-@keyframes sheen {
-    from {
-        transform: translateX(-160%) skewX(-16deg);
-    }
-    36%,
-    to {
-        transform: translateX(360%) skewX(-16deg);
-    }
 }
 
 @layer base {
     * {
-        @apply border-border outline-ring/50;
+        @apply border-border;
     }
 
     html {
@@ -208,117 +145,91 @@
     }
 
     body {
-        @apply bg-canvas text-ink;
+        @apply bg-canvas text-base text-ink;
+        line-height: 1.5;
         /* viewport-fit=cover (index.html) lets the page run under the iPhone notch in landscape: keep content clear of it. */
         padding-left: env(safe-area-inset-left);
         padding-right: env(safe-area-inset-right);
     }
 
+    h1 {
+        font-size: 2.5rem;
+        line-height: 1.12;
+        font-weight: 700;
+        letter-spacing: -0.6px;
+        text-wrap: balance;
+    }
+    h2 {
+        font-size: 1.6875rem;
+        line-height: 1.2;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+        text-wrap: balance;
+    }
+    h3 {
+        font-size: 1.1875rem;
+        line-height: 1.3;
+        font-weight: 700;
+    }
+    b,
+    strong {
+        font-weight: 700;
+    }
+    @media (width >= 92.5rem) {
+        h1 {
+            font-size: 2.75rem;
+        }
+        h2 {
+            font-size: 1.875rem;
+        }
+    }
+    @media (width <= 56.25rem) {
+        h1 {
+            font-size: 1.9375rem;
+        }
+        h2 {
+            font-size: 1.5rem;
+        }
+    }
+
     a {
         color: inherit;
-        text-decoration: none;
+        text-underline-offset: 3px;
+    }
+    :where(p, li, dd, td, label) > a:not([class]) {
+        color: var(--lw-link);
+        text-decoration: underline;
+    }
+
+    svg {
+        flex: none;
+    }
+
+    button,
+    summary,
+    select {
+        cursor: pointer;
     }
 
     input[type='checkbox'],
     input[type='radio'] {
-        accent-color: var(--lw-ink);
+        accent-color: var(--lw-accent);
     }
 
+    /* One clear ring for people who use the keyboard. */
     :focus-visible {
-        outline: 2px solid var(--lw-ink);
-        outline-offset: 2px;
+        outline: 3px solid var(--lw-info);
+        outline-offset: 3px;
+        border-radius: 6px;
     }
 }
 
 /*
-| Height of the BottomNav (components/lw/bottom-nav.tsx, ADR-030): 1 px border, 6 px, 48 px tabs, then the larger of 6 px
-| and the iPhone home bar. Set below 1024 px (phones and tablets) while the bar is on the page; the store layout and the
-| toasts make room for it.
+| Height of the BottomNav (components/lw/bottom-nav.tsx, ADR-030): 1 px border, 6 px, 54 px tabs, then the larger of 8 px
+| and the iPhone home bar. Set up to 900 px (phones and tablets) while the bar is on the page; toasts sit above it.
 */
-@media (width < 64rem) {
+@media (width < 56.3125rem) {
     :root:has([data-bottom-nav]) {
-        --lw-bottom-nav: calc(55px + max(6px, env(safe-area-inset-bottom)));
-    }
-}
-
-@layer components {
-    .font-display {
-        font-family: var(--font-serif);
-        font-weight: 400;
-    }
-
-    .btn {
-        transition:
-            transform 0.15s ease,
-            filter 0.2s ease,
-            background-color 0.15s ease;
-        cursor: pointer;
-    }
-    .btn:hover:not(:disabled) {
-        transform: translateY(-1px);
-    }
-    .btn:active:not(:disabled) {
-        transform: scale(0.97);
-    }
-    .btn:disabled {
-        cursor: not-allowed;
-        opacity: 0.6;
-    }
-
-    .lift {
-        transition: transform 0.2s ease;
-    }
-    .lift:hover {
-        transform: translateY(-3px);
-    }
-    .zoom {
-        transition: transform 0.35s ease;
-    }
-    .lift:hover .zoom {
-        transform: scale(1.04);
-    }
-
-    .field {
-        @apply h-11 w-full rounded-xl border border-[#d9d8d3] bg-white px-3 text-sm text-ink outline-none focus:ring-2 focus:ring-ink;
-    }
-    textarea.field {
-        @apply h-24 py-2.5 leading-relaxed;
-    }
-
-    .label {
-        @apply flex flex-col gap-1.5 text-[13px] font-semibold text-ink;
-    }
-    .label .hint {
-        @apply font-normal text-mute;
-    }
-
-    .marquee-wrap:hover .animate-marquee {
-        animation-play-state: paused;
-    }
-
-    .blur-price {
-        filter: blur(7px);
-        opacity: 0.55;
-        user-select: none;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .animate-rise,
-    .animate-pop,
-    .animate-fade,
-    .animate-marquee,
-    .animate-cover,
-    .animate-float,
-    .animate-sheen {
-        animation: none !important;
-    }
-    .animate-sheen {
-        display: none;
-    }
-    .btn,
-    .lift,
-    .zoom {
-        transition: none !important;
+        --lw-bottom-nav: calc(61px + max(8px, env(safe-area-inset-bottom)));
     }
 }

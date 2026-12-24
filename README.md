@@ -1,7 +1,7 @@
 # AMANA Trading & Wholesale
 
 B2B wholesale ordering platform for US beauty supply stores and salons, built from the
-[design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG). The plans and business rules are in [`docs/`](docs/README.md).
+[design canvas](https://claude.ai/artifact/H3G32JLBsDdvcaJjiizv5v). The plans and business rules are in [`docs/`](docs/README.md).
 
 Two apps (see [ADR-016](docs/10-decisions-and-open-questions.md)):
 

@@ -1,11 +1,8 @@
+import type { FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { Head } from '@/components/head';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
+import { Link } from '@/components/link';
+import { Button, Note, ShowPassword, TextField } from '@/components/lw/kit';
 import { resetPassword } from '@/features/auth/authThunks';
 import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
@@ -18,8 +15,17 @@ export default function ResetPassword() {
     const email = params.get('email') ?? '';
     const { passwordRules } = useSession();
     const form = useThunkForm({ password: '', password_confirmation: '' });
+    const text = (key: 'password' | 'password_confirmation') => ({
+        name: key,
+        required: true,
+        autoComplete: 'new-password',
+        passwordrules: passwordRules,
+        value: form.data[key],
+        error: form.errors[key],
+        onChange: (e: { target: { value: string } }) => form.setData(key, e.target.value),
+    });
 
-    const submit = (e: React.FormEvent) => {
+    const submit = (e: FormEvent) => {
         e.preventDefault();
         void form.submit(resetPassword, {
             transform: (data) => ({ ...data, token, email }),
@@ -30,71 +36,44 @@ export default function ResetPassword() {
 
     return (
         <>
-            <Head title="Reset password" />
-
-            <form onSubmit={submit}>
-                <div className="grid gap-6">
-                    <div className="grid gap-2">
-                        <Label htmlFor="email">Email</Label>
-                        <Input
-                            id="email"
-                            type="email"
-                            name="email"
-                            autoComplete="email"
-                            value={email}
-                            className="mt-1 block w-full"
-                            readOnly
-                        />
-                        <InputError message={form.errors.email} className="mt-2" />
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label htmlFor="password">Password</Label>
-                        <PasswordInput
-                            id="password"
-                            name="password"
-                            autoComplete="new-password"
-                            className="mt-1 block w-full"
-                            autoFocus
-                            placeholder="Password"
-                            passwordrules={passwordRules}
-                            value={form.data.password}
-                            onChange={(e) => form.setData('password', e.target.value)}
-                        />
-                        <InputError message={form.errors.password} />
-                    </div>
-
-                    <div className="grid gap-2">
-                        <Label htmlFor="password_confirmation">Confirm password</Label>
-                        <PasswordInput
-                            id="password_confirmation"
-                            name="password_confirmation"
-                            autoComplete="new-password"
-                            className="mt-1 block w-full"
-                            placeholder="Confirm password"
-                            passwordrules={passwordRules}
-                            value={form.data.password_confirmation}
-                            onChange={(e) => form.setData('password_confirmation', e.target.value)}
-                        />
-                        <InputError message={form.errors.password_confirmation} className="mt-2" />
-                    </div>
-
-                    <Button
-                        type="submit"
-                        className="mt-4 w-full"
-                        disabled={form.processing}
-                        data-test="reset-password-button"
-                    >
-                        {form.processing && <Spinner />}
-                        Reset password
-                    </Button>
-                </div>
+            <Head title="Make a new password" />
+            {/* The link is too old, was used, or belongs to another address. */}
+            {form.errors.email && (
+                <Note tone="bad" className="mt-6" role="alert">
+                    <b>{form.errors.email}</b>
+                    <p>
+                        <Link href="/forgot-password" className="font-bold text-link underline">
+                            Send me a new link
+                        </Link>
+                    </p>
+                </Note>
+            )}
+            <form onSubmit={submit} className="card stack mt-6 items-stretch gap-6">
+                {email && (
+                    <p>
+                        For the account <b className="break-words">{email}</b>.
+                    </p>
+                )}
+                <input type="hidden" name="username" autoComplete="username" value={email} readOnly />
+                <ShowPassword many>
+                    {(type) => (
+                        <>
+                            <TextField
+                                label="New password"
+                                hint="8 letters or numbers, or more"
+                                type={type}
+                                {...text('password')}
+                            />
+                            <TextField label="Type it again" type={type} {...text('password_confirmation')} />
+                        </>
+                    )}
+                </ShowPassword>
+                <Button type="submit" big full disabled={form.processing}>
+                    Save my new password
+                </Button>
             </form>
         </>
     );
 }
 
-ResetPassword.layout = {
-    title: 'Reset password',
-    description: 'Please enter your new password below',
-};
+ResetPassword.layout = { title: 'Make a new password', description: 'After this you sign in with it.' };

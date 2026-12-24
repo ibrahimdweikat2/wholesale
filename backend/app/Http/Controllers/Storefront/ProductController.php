@@ -27,9 +27,9 @@ class ProductController extends Controller
             ->where('id', '!=', $product->id)
             ->where(fn ($q) => $q->where('category_id', $product->category_id)->orWhere('brand_id', $product->brand_id))
             ->orderByRaw('CASE WHEN category_id = ? THEN 0 ELSE 1 END', [$product->category_id])
-            ->take(4)->get();
-        if ($related->count() < 4) {
-            $related = $related->merge(Product::active()->with($with)->whereNotIn('id', $related->pluck('id')->push($product->id))->latest('published_at')->take(4 - $related->count())->get());
+            ->take(6)->get();
+        if ($related->count() < 6) {
+            $related = $related->merge(Product::active()->with($with)->whereNotIn('id', $related->pluck('id')->push($product->id))->latest('published_at')->take(6 - $related->count())->get());
         }
 
         // Quantities already in the cart, per selling unit, to prefill the color grid.

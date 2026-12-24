@@ -25,13 +25,16 @@ class DocumentController extends Controller
         $user = $request->user();
 
         return $this->page([
+            'einLast4' => $user->company->ein_last4,
+            'einAccepted' => in_array($user->company->status, [CompanyStatus::Approved, CompanyStatus::OnHold], true),
             'documents' => $user->company->documents()->latest('id')->get()->map(fn (BusinessDocument $d) => [
                 'id' => $d->id,
                 'name' => $d->original_name,
-                'status' => $d->status->label(),
+                'status' => $d->status->value,
+                'statusLabel' => $d->status->label(),
                 'current' => $d->isCurrent(),
-                'expires' => $d->expires_at?->format('m/Y'),
-                'uploaded' => $d->created_at->format('M j, Y'),
+                'expires' => $d->expires_at?->format('F j, Y'),
+                'uploaded' => $d->created_at->format('F j, Y'),
                 'url' => $d->signedUrl(),
             ]),
             'states' => CheckoutController::states(),

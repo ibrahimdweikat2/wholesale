@@ -1,69 +1,94 @@
-import { LoaderCircle } from 'lucide-react';
+import type { FormEvent } from 'react';
 import { useState } from 'react';
 import { Head } from '@/components/head';
-import InputError from '@/components/input-error';
-import TextLink from '@/components/text-link';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Link } from '@/components/link';
+import { Button, Help, HowSteps, TextField } from '@/components/lw/kit';
+import { useContact } from '@/components/lw/contact';
 import { forgotPassword } from '@/features/auth/authThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
+import AuthLayout from '@/layouts/auth-layout';
 
 export default function ForgotPassword() {
     const form = useThunkForm({ email: '' });
-    const [status, setStatus] = useState<string | null>(null);
+    const [sentTo, setSentTo] = useState<string | null>(null);
+    const [again, setAgain] = useState(false);
+    const { words } = useContact();
 
-    const submit = (e: React.FormEvent) => {
-        e.preventDefault();
-        void form.submit(forgotPassword, { onSuccess: (result) => setStatus(result.message) });
+    const send = (e?: FormEvent) => {
+        e?.preventDefault();
+        void form.submit(forgotPassword, {
+            onSuccess: () => {
+                setAgain(sentTo !== null);
+                setSentTo(form.data.email);
+            },
+            onError: () => setSentTo(null),
+        });
     };
 
-    return (
-        <>
-            <Head title="Forgot password" />
-
-            {status && <div className="mb-4 text-center text-sm font-medium text-green-600">{status}</div>}
-
-            <div className="space-y-6">
-                <form onSubmit={submit}>
-                    <div className="grid gap-2">
-                        <Label htmlFor="email">Email address</Label>
-                        <Input
-                            id="email"
-                            type="email"
-                            name="email"
-                            autoComplete="off"
-                            autoFocus
-                            placeholder="email@example.com"
-                            value={form.data.email}
-                            onChange={(e) => form.setData('email', e.target.value)}
-                        />
-
-                        <InputError message={form.errors.email} />
-                    </div>
-
-                    <div className="my-6 flex items-center justify-start">
-                        <Button
-                            className="w-full"
-                            disabled={form.processing}
-                            data-test="email-password-reset-link-button"
-                        >
-                            {form.processing && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                            Email password reset link
-                        </Button>
-                    </div>
-                </form>
-
-                <div className="space-x-1 text-center text-sm text-muted-foreground">
-                    <span>Or, return to</span>
-                    <TextLink href="/login">log in</TextLink>
+    if (sentTo) {
+        return (
+            <AuthLayout
+                title="Check your email"
+                description={
+                    <>
+                        If there is an account for <b className="break-words text-ink">{sentTo}</b>, we sent a link to
+                        it.
+                    </>
+                }
+            >
+                <Head title="Check your email" />
+                <div className="card mt-6">
+                    <HowSteps
+                        steps={[
+                            'Open your email.',
+                            'Look for a message from AMANA.',
+                            'Press the button in it. The link works for 60 minutes.',
+                        ]}
+                    />
                 </div>
-            </div>
-        </>
+                <Help title="The email did not come" open className="mt-6">
+                    <p>
+                        Wait 2 minutes, then look in your spam folder. Still nothing? Send it again
+                        {words && <>, or {words}</>}.
+                    </p>
+                    <Button kind="secondary" disabled={form.processing} onClick={() => send()}>
+                        <span role="status">{again ? 'Sent again' : 'Send it again'}</span>
+                    </Button>
+                </Help>
+                <p className="mt-6">
+                    Wrong address?{' '}
+                    <button type="button" className="font-bold text-link underline" onClick={() => setSentTo(null)}>
+                        Change the email
+                    </button>
+                </p>
+            </AuthLayout>
+        );
+    }
+
+    return (
+        <AuthLayout title="Forgot your password?" description="Type your email. We send you a link to make a new one.">
+            <Head title="Forgot your password?" />
+            <form onSubmit={send} className="card stack mt-6 items-stretch gap-6">
+                <TextField
+                    label="Email"
+                    hint="The one you sign in with"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    required
+                    value={form.data.email}
+                    error={form.errors.email}
+                    onChange={(e) => form.setData('email', e.target.value)}
+                />
+                <Button type="submit" big full disabled={form.processing}>
+                    {form.processing ? 'Sending…' : 'Send me the link'}
+                </Button>
+            </form>
+            <p className="mt-6">
+                <Link href="/login" className="font-bold text-link underline">
+                    Back to sign in
+                </Link>
+            </p>
+        </AuthLayout>
     );
 }
-
-ForgotPassword.layout = {
-    title: 'Forgot password',
-    description: 'Enter your email to receive a password reset link',
-};

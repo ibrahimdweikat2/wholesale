@@ -14,6 +14,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, bool>|null $checklist
  * @property string|null $decision_note
  * @property Carbon $submitted_at
+ * @property Carbon|null $decided_at
  * @property-read Company $company
  */
 class AccountApplication extends Model

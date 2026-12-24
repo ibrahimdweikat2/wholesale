@@ -13,6 +13,7 @@ use App\Rules\PersonName;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class TeamController extends Controller
 {
@@ -25,10 +26,10 @@ class TeamController extends Controller
         return $this->page([
             'members' => $company->users()->orderBy('id')->get()->map(fn (User $u) => [
                 'id' => $u->id, 'name' => $u->name, 'email' => $u->email,
-                'role' => $u->company_role?->label() ?? 'Member', 'you' => $u->id === $user->id,
+                'owner' => $u->isCompanyOwner(), 'you' => $u->id === $user->id,
             ]),
             'invites' => TeamInvitation::where('company_id', $company->id)->whereNull('accepted_at')->where('expires_at', '>', now())
-                ->get()->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'expires' => $i->expires_at->format('M j')]),
+                ->get()->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'name' => $i->name, 'access' => $i->company_role->value ?? 'member', 'expires' => $i->expires_at->format('M j')]),
             'canManage' => $user->isCompanyOwner(),
             'canInvite' => $user->canInvite(),
         ]);
@@ -46,14 +47,17 @@ class TeamController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120', new PersonName],
             'email' => ['required', 'string', 'email', 'max:190', TeamInvitation::freeEmail()],
+            'access' => ['sometimes', Rule::enum(CompanyRole::class)],
         ]);
+        // Sent again: only the newest link works.
+        TeamInvitation::where('company_id', $user->company_id)->where('email', Str::lower($data['email']))->whereNull('accepted_at')->delete();
 
         $token = TeamInvitation::issue([
             'email' => Str::lower($data['email']),
             'name' => $data['name'],
             'company_id' => $user->company_id,
             'role' => Role::Buyer,
-            'company_role' => CompanyRole::Member,
+            'company_role' => $data['access'] ?? CompanyRole::Member,
             'invited_by' => $user->id,
         ]);
         Mailer::invitation($data['email'], $data['name'], $token, $user->name.' ('.$user->company->display_name.')');

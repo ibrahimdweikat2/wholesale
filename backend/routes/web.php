@@ -23,6 +23,10 @@ Route::get('/documents/{document}/file', DocumentFileController::class)->middlew
 
 Route::get('/payments/{payment}/check-photo', CheckPhotoController::class)->middleware('auth')->name('payments.check-photo');
 
+Route::get('/admin/orders/packing-slips', [OrderController::class, 'packingSlips'])
+    ->middleware(['auth', 'staff:fulfilment'])
+    ->name('admin.orders.slips');
+
 Route::get('/admin/orders/{order}/packing-slip', [OrderController::class, 'packingSlip'])
     ->middleware(['auth', 'staff:fulfilment'])
     ->name('admin.orders.slip');

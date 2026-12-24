@@ -3,6 +3,8 @@
 The build is split into milestones that each end in something demoable on **staging**, checked against the
 artboards. Sizes are relative (S/M/L) to help planning. Dates are set once the team and capacity are known.
 
+> The artboard links lead to the first canvas. Its look was replaced in December 2026 ([ADR-034](10-decisions-and-open-questions.md)); the milestones stay as they were planned.
+
 ```mermaid
 flowchart LR
     M0[M0 Setup] --> M1[M1 Accounts and access]

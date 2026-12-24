@@ -1,28 +1,30 @@
 # 07 — Design System
 
-Every value here is taken from the [design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG). The buyer storefront is
-**themeable** (9 palettes); the admin back office uses one fixed neutral skin.
+The look and the rules of every screen, store and back office, as approved by the owner on 24 December 2026
+([new design canvas](https://claude.ai/artifact/H3G32JLBsDdvcaJjiizv5v), screen *Kit*; [ADR-034](10-decisions-and-open-questions.md)).
+It is made for shop owners who are not used to computers: plain words, one thing to do at a time, big text and big buttons.
+
+The code is in three places: tokens in `frontend/src/index.css`, component classes in `frontend/src/design.css` (Tailwind layer
+`components`, so a utility on the element still wins), React components in `frontend/src/components/lw/`.
 
 ## 1. Typography
 
-| Role | Font | Weight | Usage |
+One font: **Atkinson Hyperlegible Next** (Google Fonts, 400 / 500 / 700), made by the Braille Institute so that letters such as I, l and 1 cannot be
+mixed up. Numbers in tables use `tabular-nums`.
+
+License: SIL Open Font License 1.1 ([text](https://github.com/google/fonts/blob/main/ofl/atkinsonhyperlegiblenext/OFL.txt)), free for commercial use. The site loads the font from
+Google Fonts and ships no font files. A new font must come from Google Fonts with an open license too. Packing lists (PDF) use DejaVu Sans, which comes with dompdf.
+
+| Text | Phone | From 901 px | From 1480 px |
 |---|---|---|---|
-| Display | **Instrument Serif** (Google Fonts), regular + *italic* | 400 | H1/H2, big numbers (#1 ranks), quotes |
-| Text / UI | **Instrument Sans** (Google Fonts) | 400, 500, 600 | Everything else |
+| Page title (`h1`), store | 31 px | 40 px | 44 px |
+| Page title, back office | 31 px | 34 px | 36 px |
+| Section title (`h2`), store | 24 px | 27 px | 30 px |
+| Card title (`h2` in the back office, `h3`) | 19–22 px | 19–22 px | 19–23 px |
+| Text | 17 px / 1.5 | same | same |
+| Small text (hints, second lines) | 15 px | same | same |
 
-| Token | Size / line-height / tracking | Example |
-|---|---|---|
-| `display-xl` | 76 px / 0.98 / −2 px | Home hero H1 |
-| `display-lg` | 60–64 px / 1 / −1.5 px | Apply H1, Sales hero |
-| `display-md` | 52–56 px / 1 / −1 px | Section H2, Catalog/Cart/Checkout H1 |
-| `display-sm` | 40–48 px / 1.05 | Product H1, "Stock it with", admin H1 (46) |
-| `title` | 20–24 px, 600 | Card and panel titles |
-| `body-lg` | 17–19 px / 1.5 | Hero and section intros |
-| `body` | 14–16 px / 1.5 | Default |
-| `small` | 12–13 px | Meta, captions, table headers |
-| `eyebrow` | 11–13 px, 600, uppercase, letter-spacing 1–1.5 px | "FOR APPROVED RETAILERS ONLY", "WHOLESALE", table headers |
-
-On phones the display sizes scale to about 0.6× (see the mobile artboards). Body text never goes below 14 px; labels never below 11 px.
+**15 px is the smallest text anywhere.** `text-xs` and `text-sm` are both set to it. Lines of text are at most 76 characters long.
 
 ### 1.1 Logo
 
@@ -32,176 +34,121 @@ the files in `frontend/src/assets` (480 and 960 px wide). Its colors are the sam
 
 | Version | Where | Colors |
 |---|---|---|
-| `Logo` | Store header, checkout, sign in, apply, previews in the back office | As in the artwork |
-| `Logo onDark` | Store footer, back office sidebar (with the role label under it), black panel of the sign-in screen | Brighter purple and a gold tagline: the artwork's purple cannot be read on dark surfaces |
+| `Logo` | Store header, menu of the phone, sign-in pages, back office menu | As in the artwork |
+| `Logo onDark` | For dark surfaces; no screen has one now | Brighter purple and a gold tagline: the artwork's purple cannot be read on dark surfaces |
 | `logo-print.jpg` (`backend/resources/images`) | Packing slip PDF | As in the artwork, on white |
 | `favicon.ico`, `favicon-192.png`, `apple-touch-icon.png` (`public` of both apps) | Browser tab, phone home screen | The monogram on a white tile |
 
-## 2. Theme tokens
+## 2. Colors
 
-Each palette defines the same keys. They are exposed as CSS custom properties on `:root` and mapped into Tailwind colors.
+### 2.1 Theme tokens
 
-| Key | CSS variable | Meaning |
+Each palette defines the same keys. They are CSS custom properties on `<html>` and mapped into Tailwind colors. Store and back office use the same ones.
+
+| Key | CSS variable | Tailwind | Meaning |
+|---|---|---|---|
+| `cv` | `--lw-canvas` | `canvas` | Page and cards |
+| `sf` | `--lw-surface` | `surface` | Soft areas: tinted sections, hints, image wells |
+| `ink` | `--lw-ink` | `ink` | Text |
+| `mu` | `--lw-muted` | `mute` | Second lines and hints |
+| `ac`, `onac` | `--lw-accent`, `--lw-on-accent` | `acc` | The main button, the chosen menu entry |
+| — | `--lw-link` | `link` | Links, icons and outlines: the accent, or the ink when the accent is too light to read (`Theme::readableAccent`) |
+| `ln` | `--lw-line` | `line` | Borders of cards, dividers |
+| `dk`, `ondk` | `--lw-dark`, `--lw-on-dark` | `dark`, `on-dark` | Top message, a button under the pointer |
+| `cats` | — | — | Two of the three colors of the sample in Admin → Colors |
+
+Six more are mixed from these in `index.css`: `--lw-tint`, `--lw-control` (borders of inputs, 3:1), `--lw-disabled`, `--lw-neutral`, `--lw-track`, `--lw-office`.
+
+### 2.2 The 9 palettes
+
+| Palette (key) | cv | sf | ink | mu | ac | onac | ln | dk | ondk |
+|---|---|---|---|---|---|---|---|---|---|
+| **Royal purple and gold** (`purple_gold`), **default** | `#FFFFFF` | `#F6F1FA` | `#210B2C` | `#5A4A64` | `#4B0F68` | `#FFFFFF` | `#DDD4E3` | `#35074B` | `#FFFFFF` |
+| Stone and lime (`stone_lime`) | `#FFFFFF` | `#F4F2F0` | `#0C0A08` | `#6D6C6B` | `#E4F222` | `#0C0A08` | `#DFDDDB` | `#1A1919` | `#FFFFFF` |
+| Ink and rose (`ink_rose`) | `#FFFFFF` | `#F6F1EE` | `#1A1A1A` | `#6B6460` | `#A63F5E` | `#FFFFFF` | `#E8E0DC` | `#1A1A1A` | `#FFFFFF` |
+| Category pastels (`category_pastels`) | `#FFFFFF` | `#F3F1EC` | `#111111` | `#5E5E5A` | `#111111` | `#FFFFFF` | `#E6E6E2` | `#111111` | `#FFFFFF` |
+| Off-white and fuchsia (`offwhite_fuchsia`) | `#F7F7F5` | `#EBEBE8` | `#000000` | `#5E5E5A` | `#D0106F` | `#FFFFFF` | `#DEDED9` | `#000000` | `#FFFFFF` |
+| Clay and cream (`clay_cream`) | `#FBF7F2` | `#F1E8DD` | `#2A211C` | `#6E625A` | `#A84A24` | `#FFFFFF` | `#E6DBCE` | `#2A211C` | `#FBF7F2` |
+| Forest and mist (`forest_mist`) | `#FFFFFF` | `#EEF2EE` | `#13201A` | `#5C6862` | `#1F4D3A` | `#FFFFFF` | `#DCE3DE` | `#13201A` | `#FFFFFF` |
+| Cobalt and butter (`cobalt_butter`) | `#FFFDF5` | `#FBF1C9` | `#0F1222` | `#5D6070` | `#2742D6` | `#FFFFFF` | `#ECE6CC` | `#0F1222` | `#FFFDF5` |
+| Coral and charcoal (`coral_charcoal`) | `#FFFFFF` | `#F5F3F1` | `#222326` | `#646569` | `#C8432B` | `#FFFFFF` | `#E5E2DF` | `#222326` | `#FFFFFF` |
+
+### 2.3 How theming is wired
+
+1. The palettes are defined **once** in `config/themes.php` (server) and sent to the React app in `GET /api/session` (`theme.key`, `theme.vars`).
+2. The React app puts the variables on `<html>` and remembers them in the browser, so the next visit starts in the right colors
+   (`features/session/rememberedShell.ts`).
+3. Components use **only** the variables or the Tailwind names, never hex values.
+4. **Admin → Colors** (super admin) saves the key. "Try it on the store" shows a set only in that browser tab (`features/session/tryColors.ts`), with
+   a bar to stop. Nobody else sees it.
+
+### 2.4 Colors with a meaning (the same in every palette)
+
+| Meaning | Text and icon | Background |
 |---|---|---|
-| `cv` | `--lw-canvas` | Page background |
-| `sf` | `--lw-surface` | Soft surfaces: alternating sections, inputs, chips, image wells |
-| `ink` | `--lw-ink` | Main text, dark buttons, steppers |
-| `mu` | `--lw-muted` | Secondary text |
-| `ac` | `--lw-accent` | Primary CTA background ("Apply for an account", apply band) |
-| `onac` | `--lw-on-accent` | Text on the accent |
-| `ln` | `--lw-line` | Borders and dividers |
-| `dk` | `--lw-dark` | Top bar default, footer |
-| `ondk` | `--lw-on-dark` | Text on dark |
-| `cats[0..5]` | `--lw-tile-1` … `--lw-tile-6` | Category tile backgrounds |
+| An offer, or a number that waits | `--lw-ink` | Gold `#F3CF73` |
+| Good, done, in the store | `#0F5F3B` | `#E2F4E9` |
+| Waiting, please act | `#5E4200` | `#FCF3D7` |
+| On its way, information, focus ring | `#1B4480` | `#E4EEFB` |
+| Wrong, refused, cancelled | `#A3201A` | `#FDEDEB` |
 
-### 2.1 The 9 palettes
-
-| Palette (key) | Inspired by | cv | sf | ink | mu | ac | onac | ln | dk | ondk |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Royal purple and gold (`purple_gold`) | The AMANA logo | `#FFFFFF` | `#FAF5EA` | `#210B2C` | `#665670` | `#4B0F68` | `#F6DE9E` | `#EADFC8` | `#1C0A26` | `#F8EED6` |
-| Stone and lime (`stone_lime`) | Ramp | `#FFFFFF` | `#F4F2F0` | `#0C0A08` | `#6D6C6B` | `#E4F222` | `#0C0A08` | `#DFDDDB` | `#1A1919` | `#FFFFFF` |
-| Ink and rose (`ink_rose`) | Square | `#FFFFFF` | `#F6F1EE` | `#1A1A1A` | `#6B6460` | `#A63F5E` | `#FFFFFF` | `#E8E0DC` | `#1A1A1A` | `#FFFFFF` |
-| **Category pastels** (`category_pastels`), **default** | Ankorstore | `#FFFFFF` | `#F3F1EC` | `#111111` | `#5E5E5A` | `#111111` | `#FFFFFF` | `#E6E6E2` | `#111111` | `#FFFFFF` |
-| Off-white and fuchsia (`offwhite_fuchsia`) | Cosmetics trade | `#F7F7F5` | `#EBEBE8` | `#000000` | `#5E5E5A` | `#D0106F` | `#FFFFFF` | `#DEDED9` | `#000000` | `#FFFFFF` |
-| Clay and cream (`clay_cream`) | Warm, natural | `#FBF7F2` | `#F1E8DD` | `#2A211C` | `#6E625A` | `#A84A24` | `#FFFFFF` | `#E6DBCE` | `#2A211C` | `#FBF7F2` |
-| Forest and mist (`forest_mist`) | Calm, clean | `#FFFFFF` | `#EEF2EE` | `#13201A` | `#5C6862` | `#1F4D3A` | `#FFFFFF` | `#DCE3DE` | `#13201A` | `#FFFFFF` |
-| Cobalt and butter (`cobalt_butter`) | Bold and bright | `#FFFDF5` | `#FBF1C9` | `#0F1222` | `#5D6070` | `#2742D6` | `#FFFFFF` | `#ECE6CC` | `#0F1222` | `#FFFDF5` |
-| Coral and charcoal (`coral_charcoal`) | Energetic, direct | `#FFFFFF` | `#F5F3F1` | `#222326` | `#646569` | `#C8432B` | `#FFFFFF` | `#E5E2DF` | `#222326` | `#FFFFFF` |
-
-| Palette | Tile colors (`cats`, 6) |
-|---|---|
-| Royal purple and gold | `#EADFF2` `#F5E7C4` (alternating) |
-| Stone and lime | `#F4F2F0` `#EDEBE7` (alternating) |
-| Ink and rose | `#F6F1EE` `#F7E1E6` (alternating) |
-| Category pastels | `#CDEFE3` `#FCDCC5` `#F6EBB5` `#D3E6F7` `#F9D3DF` `#E3E8D0` |
-| Off-white and fuchsia | `#EBEBE8` `#F9DCE8` (alternating) |
-| Clay and cream | `#F1E8DD` `#EAD7C4` (alternating) |
-| Forest and mist | `#EEF2EE` `#E1EBE3` (alternating) |
-| Cobalt and butter | `#FBF1C9` `#E3E8FB` (alternating) |
-| Coral and charcoal | `#F5F3F1` `#FBE0D8` (alternating) |
-
-### 2.2 How theming is wired
-
-1. The palettes are defined **once** in `config/themes.php` (server) and sent to the React app in
-   `GET /api/session` (`theme.key`, `theme.vars`), so there is a single source.
-2. The React app loads the session before it shows any screen, and the store layout puts the `--lw-*` variables on its
-   root and on `<html>` for the palette chosen in `settings.appearance.palette`, so there is no flash of the wrong theme.
-3. Tailwind colors such as `canvas`, `surface`, `ink`, `mute`, `acc`, `on-acc`, `line`, `line-strong`, `dark`, `on-dark`, `tile-1..6`
-   point to those variables. Components use **only** these names, never hex values.
-4. **Super admin → Appearance** saves the key, busts the `theme` cache, and previews all 9 as in the *Palettes* artboard.
-5. The buyer screens other than Home are drawn with Category pastels hex values. When building them, map:
-   `#111111` → `ink`, `#5E5E5A` → `muted`, `#F3F1EC` → `surface`, `#E6E6E2` → `line`, `#D9D8D3` → `line-strong`
-   (derived: `ln` darkened 6%), `#FFFFFF` → `canvas`. Primary CTAs use `accent`; "Add" buttons and steppers use `ink`.
-
-### 2.3 Fixed semantic colors (all themes)
-
-These carry meaning, so they do not change with the palette.
-
-| Use | Color |
-|---|---|
-| Sales nav pill, deal badges, "Offers" pill, Sales hero | Blush `#F9D3DF` |
-| Badge "New" | Peach `#FCDCC5` |
-| Badge "Best seller" | Butter `#F6EBB5` |
-| Progress complete / timeline done | `#7FCFB3` |
-| Error, "Low stock", Decline link | `#B3261E` |
-| Uploaded / success tint | `#EAF8F2` border `#7FCFB3` |
-
-**Status pills:**
-
-| Status | Color |
-|---|---|
-| Awaiting payment / Waiting on payment | Peach `#FCDCC5` |
-| Paid · to pack | Sage `#E3E8D0` |
-| Packing / Processing / Asked for a document / Certificate expiring | Butter `#F6EBB5` |
-| Shipped / Zelle | Sky `#D3E6F7` |
-| Delivered / Approved / Active / Paid | Mint `#CDEFE3` |
-| Declined / Ended / Draft | `#E6E6E2` |
-| On hold | Peach `#FCDCC5` |
-| Waiting (applications) | Blush `#F9D3DF` |
-
-**Top bar colors** (super admin): Ink (`dk`/`ondk` of the active theme), Mint, Peach, Butter, Sky, Blush (these with `#111111` text).
-**Category tile colors** (super admin): Mint, Peach, Butter, Sky, Blush, Sage.
-
-### 2.4 Admin skin (not themed)
-
-Background `#F3F1EC`; sidebar `#111111` with white text, the active item at `rgba(255,255,255,.14)` and "ADMIN" or
-"SUPER ADMIN" (in blush) under the wordmark; cards `#FFFFFF`, radius 22, padding 22; primary buttons `#111111`; inputs 44 px
-with a `#D9D8D3` border and radius 12; focus ring 2 px `#111111`.
+Gold is **only** for offers and for the badges of the menu, so it always means the same. A status is always an icon **and** a word (`Status`), never color alone.
 
 ## 3. Shape, spacing and size
 
 | Token | Value |
 |---|---|
-| Container | `max-width: 1280px` (storefront, admin content), `1180px` (apply, checkout), `760px` (confirmations) |
-| Page gutter | 32 px desktop, 16 px mobile |
-| Section padding | 72–96 px vertical on desktop |
-| Radius | pill `999px`; cards 20–22; feature cards 28–32; images 14–16 (thumbs 8–12); inputs 12–14 |
-| Buttons | 36 (compact, admin rows), 40 (filter pills), **44 (default; minimum touch target)**, 46–48 (card actions), 52–54 (primary CTAs) |
-| Inputs | 44–48 px high |
-| Grids | product cards `repeat(auto-fill, minmax(220–300px, 1fr))`, gap 18–20 |
-| Borders | 1 px `line`; selected 1.5 px `ink` |
+| Page width | Store pages have at most 1288 px of content in the middle: a side space of 16 px on a phone, 47 px at 1024, 97 px at 1440 and 316 px at 1920. The backgrounds of sections go over the full width. The back office uses the full width beside its menu |
+| Steps of the layout | up to 900 px phone and tablet, up to 1180 px small laptop, from 1480 px wide (`wide`: larger titles, and more columns in the back office only). `desk` = from 901 px |
+| Radius | cards 14–16 px, buttons and inputs 10 px, badges round |
+| Buttons | 48 px high; `big` 56 px; `small` 44 px. Full width on a phone |
+| Inputs | 50 px high, border 1.5 px |
+| Smallest press target | 44 × 44 px |
 
-## 4. Motion
+Do not give a class in `design.css` the name of a Tailwind utility (`gap-24`): both would apply.
 
-| Name | Spec | Where |
+## 4. Components
+
+| Component | File | For |
 |---|---|---|
-| `rise` | fade + translateY(18px) → 0, 0.8 s `cubic-bezier(.2,.8,.2,1)`, staggered 80 ms | Home hero |
-| `lift` | translateY(−3px) on hover, 0.2 s | Cards |
-| `zoom` | image scale 1.04 on card hover, 0.35 s | Product images |
-| `btn` | hover translateY(−1px); active scale(.97) | All buttons |
-| `pop` / `in` | fade + 4–8 px rise, 0.3 s | New list items, filtered cards |
-| `marquee` | translateX(−50%), 28 s linear, pause on hover | Brand strip |
-| `fade` | 0.35 s | Gallery image swap, tab content |
-| `cover` | fade + translateY(32px) scale(.96) → 0, 1.2 s `cubic-bezier(.16,1,.3,1)` | Home cover picture, on load |
-| `float` | ±6 px up and down, 4.5 s each way | Home cover picture |
-| `sheen` | a soft gold light crosses in about 2 s, every 9 s | Home cover picture |
+| `Button`, `ButtonLink` | `kit` | `primary` (one per screen part), `secondary`, `quiet`, `danger`, `gold` |
+| `Confirm` | `confirm` | A button that asks once more in its own place, with two clear answers. No pop-up windows |
+| `WithReason` | `admin` | A button that asks for a few words first (refuse, cancel, hold) |
+| `TextField`, `TextArea`, `SelectField`, `CheckRow`, `Choice`, `SwitchRow`, `ShowPassword` | `kit` | Every field: label above, hint under the label, error with an icon in words |
+| `Status`, `Deal`, `Note` | `kit` | State of something, an offer, a box that explains or warns |
+| `Help`, `HowSteps`, `HowTo` | `kit`, `admin` | "How do I…?" beside the thing it explains, with numbered steps |
+| `Stepper`, `Pack` | `kit` | Choose how many; what a dozen or a carton is |
+| `Tracker`, `Progress` | `kit` | Where an order is; how much is missing to the minimum |
+| `DataTable` | `kit` | A table from 901 px, cards on a phone |
+| `AdminTitle`, `Tabs`, `SearchBox`, `Pager`, `MoveButtons` | `admin` | The frame of every back office page |
+| `PhotoField`, `FormProblem`, `focusFirstError` | `admin-forms` | Photos and errors of long forms |
+| `EinHelp`, `CertificateHelp`, `MinimumHelp`, `HowSold` | `explain` | The hard words of wholesale in plain words, the same everywhere |
+| `ProductCard`, `CardOrderControl`, `OrderBar`, `OrderStatus`, `Totals` | own files | Store |
+| `Swiper`, `Posters`, `CategoryPictures` | `swiper`, `posters` | Posters and category pictures of the home page, with circles |
+| `ArrowSwiper`, `CategoryTiles` | `swiper`, `categories` | Categories and long product rows of the home page, with a button on each side |
+| `BottomNav` | `bottom-nav` | Menu of phones (ADR-030). Its height is `--lw-bottom-nav`, which the layout, the cart bar and the messages keep free |
 
-Everything is disabled under `prefers-reduced-motion: reduce`.
+**Words:** short everyday sentences, "you" and "we", the verb on the button ("Start packing", not "Submit"). An error says what to do. The same thing has the same
+name everywhere: *store*, *order*, *offer*, *dozen*.
 
-## 5. Component inventory
+**Icons:** Lucide, always beside a word. Icons are `aria-hidden`.
 
-| Component | Props (main) | Used on |
-|---|---|---|
-| `TopBar` | text, mobileText, link, color | Storefront layout |
-| `StoreHeader` | cartCount, user, search | All storefront pages. From 1024 px: logo, links with icons, search, account actions. Below: logo and search only |
-| `BottomNav` | user, cartCount | Storefront below 1024 px, except checkout: five tabs pinned to the bottom (ADR-030). Its height is the CSS variable `--lw-bottom-nav`, which the store layout and the toasts make room for |
-| `SearchBox` | placeholder, suggestions | Header |
-| `Price` | cents, wasCents?, unit, hidden | Everywhere; renders the blurred placeholder when `hidden` |
-| `ProductCard` | product, units, badge, deal, onAdd | Home, Catalog, Sales, related |
-| `UnitToggle` | units, value | Home cards (piece ↔ display/carton) |
-| `UnitRadioGroup` | units, value | Product page "Sold as" |
-| `QtyStepper` | value, step, min, max, label | Cards, product, cart |
-| `ColorMatrix` | variants, quantities, mode (any / by the dozen / one-per-carton) | Product page "Order by color" |
-| `CategoryTile` | name, cover, color, summary | Home, super admin preview |
-| `BestSellerFeature` / `BestSellerRow` | rank, product | Home |
-| `BrandMarquee` | brands | Home |
-| `QuickOrderForm` | — | Home `#reorder` |
-| `FilterPanel`, `FilterChips`, `SortSelect` | facets | Catalog |
-| `Gallery` | images, counter | Product |
-| `InfoChips`, `Tabs`, `FactGrid`, `ScentNotes` | — | Product |
-| `CartLine`, `OrderSummary`, `ProgressToThreshold` | — | Cart, checkout |
-| `StepSection`, `OptionCard` (radio card), `StripePaymentElement` | — | Checkout |
-| `Timeline` | steps | Confirmation, admin order detail |
-| `StatusPill` | status | Everywhere |
-| `StatCard` | label, value, sub, tint | Account, admin overview, payments |
-| `AdminSidebar` | groups, counters | Admin layout |
-| `DataTable` + `DetailPanel` | rows, selected | Admin orders, applications, customers |
-| `Switch` | checked, label, hint | Admin settings, rules, content forms |
-| `PillGroup` | options, value | Admin rules, offers, filters |
-| `ImageUploader` | images, max, reorder | Super admin products, brand logo, category cover |
-| `SwatchPicker` | colors | Category tile color, top bar color, palette preview |
-| `LivePreview` | — | Product card, sales card, home tiles, brand strip, top bar |
-| `EmptyState`, `Flash`/`Toast` (`role="status"`) | — | Everywhere |
+## 5. Motion
 
-Icons: thin 2 px stroke icons (search, lock, check, chevrons, plus, document) from one icon set (whatever the starter kit
-uses). Decorative icons are `aria-hidden`; icon-only buttons have `aria-label`.
+Every swiper moves with the same soft spring (`hooks/use-swiper.ts`): it starts softly, is half way after 0.3 s and glides out for about a second. Its photos load before
+their slide comes in.
 
-## 6. Accessibility rules (from the design, mandatory)
+Little and short: the swipers slide, messages fade in, and the photo of a category or product grows slowly inside its frame under the mouse (7 %, 0.8 s,
+`.photo-zoom`). A category card has no other hover effect: no colored border and no underline. There are no effects while scrolling. Everything stands still under
+`prefers-reduced-motion: reduce`, and the swipers then do not move by themselves.
 
-- Use real `<button>`, `<a href>`, `<input>` + `<label>`, `<fieldset>/<legend>`, `role="radiogroup"/"radio"`, `role="switch"`
-  with `aria-checked`, `role="tablist"/"tab"` with `aria-selected`, `aria-current="page"` in navs, `aria-pressed` on selectable rows.
-- Touch targets ≥ 44 px. Text contrast ≥ 4.5:1 (≥ 3:1 for 24 px+). An automated test checks every palette's `ink`/`canvas`,
-  `muted`/`canvas`, `muted`/`surface`, `onac`/`ac` and `ondk`/`dk` pairs (see [09](09-testing-strategy.md)).
-- Colors that must be told apart (statuses) also have a text label. Never rely on color alone.
-- Visible focus styles on every interactive element (2 px ring).
-- Status messages ("Published…", "Saved…") use `role="status"`.
+## 6. Accessibility rules (mandatory, WCAG 2.2 AA)
+
+- Real `<button>`, `<a href>`, `<input>` with a `<label>`, `<fieldset>/<legend>`, `role="switch"`, `aria-current` in menus, one `<h1>` per page.
+- A skip link is the first link of every page. When another page opens, its title is said to screen readers (`components/head.tsx`).
+- Focus is always visible: a 3 px ring in `#1B4480` with 3 px of space.
+- Text contrast at least 4.5:1; borders of fields and icons 3:1. `ThemeTest` checks every palette (see [09](09-testing-strategy.md)).
+- Everything works with the keyboard alone, at 200 % zoom and at 390 px without scrolling sideways.
+- What moves by itself waits while somebody uses it, and stands still for people who asked for less motion. The swipers have no pause button, by decision of the owner
+  (ADR-034); this is the one known gap to WCAG 2.2.2. What can be dragged also has buttons (WCAG 2.5.7): arrows in the back office, circles or side buttons in the swipers.
+- Messages use `role="status"` and stay 8 seconds; an error of a form is also written at its field and gets the focus.

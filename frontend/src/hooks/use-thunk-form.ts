@@ -19,11 +19,13 @@ type SubmitOptions<R> = {
  *
  *   const form = useThunkForm({ name: '', email: '' });
  *   form.submit(inviteMember, { onSuccess: () => form.reset() });
+ *
+ * `unsaved`: values to continue with, when they are not the saved ones.
  */
-export function useThunkForm<T extends Record<string, unknown>>(initial: T) {
+export function useThunkForm<T extends Record<string, unknown>>(initial: T, unsaved?: () => T | undefined) {
     const dispatch = useAppDispatch();
     const initialRef = useRef(initial);
-    const [data, setDataState] = useState<T>(initial);
+    const [data, setDataState] = useState<T>(() => unsaved?.() ?? initial);
     const [errors, setErrors] = useState<Errors<T>>({});
     const [processing, setProcessing] = useState(false);
     const [recentlySuccessful, setRecentlySuccessful] = useState(false);

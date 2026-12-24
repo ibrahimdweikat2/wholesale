@@ -12,6 +12,8 @@ export const accountApi = {
     getOrder: (arg: ScreenArg) => get<Record<string, unknown>>(`/api/account/orders/${arg.params.order}`),
     uploadCheckPhoto: ({ number, photo }: { number: string; photo: File }) =>
         send<Done>('post', `/api/account/orders/${number}/check-photo`, { check_photo: photo }),
+    sayMoneySent: (number: string) => send<Done>('post', `/api/account/orders/${number}/sent`),
+    cancelOrder: (number: string) => send<Done>('post', `/api/account/orders/${number}/cancel`),
     getAddresses: () => get<Record<string, unknown>>('/api/account/addresses'),
     getDocuments: () => get<Record<string, unknown>>('/api/account/documents'),
     getTeam: () => get<Record<string, unknown>>('/api/account/team'),

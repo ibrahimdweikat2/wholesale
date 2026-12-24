@@ -1,6 +1,6 @@
 import { Camera } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { ErrorText } from '@/components/lw/ui';
+import { Button, ErrorText } from '@/components/lw/kit';
 import { apiUrl } from '@/lib/http';
 
 /** No HEIC, which browsers cannot show: asked for these types, an iPhone sends a JPEG. Same list as App\Services\CheckPhotos. */
@@ -53,27 +53,31 @@ export function CheckPhotoField({ file = null, current = null, onPick, error, bu
     return (
         <div>
             {shown ? (
-                <div className="flex flex-wrap items-center gap-4 rounded-2xl border-[1.5px] border-[#D9D8D3] bg-white p-3 text-[#111]">
-                    <a href={shown} target="_blank" rel="noreferrer" className="shrink-0" aria-label="Open the check photo">
-                        <img src={shown} alt="Your check" className="h-[110px] w-[200px] rounded-xl bg-[#F4F3EF] object-contain" />
+                <div className="card row p-4!">
+                    <a href={shown} target="_blank" rel="noreferrer" aria-label="Open the photo of your check">
+                        <img
+                            src={shown}
+                            alt="Your check"
+                            className="h-[110px] w-[200px] rounded-[10px] bg-surface object-contain"
+                        />
                     </a>
-                    <div className="min-w-[150px] flex-1 text-sm">
-                        <div className="font-semibold break-all">{file?.name ?? 'Check photo received'}</div>
-                        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="mt-1.5 text-left font-semibold underline">
+                    <div className="min-w-[150px] flex-1">
+                        <p className="font-bold break-words">{file?.name ?? 'We have this photo'}</p>
+                        <Button
+                            kind="secondary"
+                            className="small mt-2"
+                            disabled={busy}
+                            onClick={() => input.current?.click()}
+                        >
                             {busy ? 'Uploading…' : 'Use another photo'}
-                        </button>
+                        </Button>
                     </div>
                 </div>
             ) : (
-                <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => input.current?.click()}
-                    className="btn flex min-h-[110px] w-full flex-col items-center justify-center gap-1 rounded-2xl border-[1.5px] border-dashed border-[#B9B8B2] bg-white px-4 py-4 text-center text-sm text-[#111]"
-                >
-                    <Camera className="size-6" aria-hidden />
-                    <b className="text-[15px] font-semibold">{busy ? 'Uploading…' : 'Add a photo of your check'}</b>
-                    <span className="text-[#5E5E5A]">The front, with all four corners visible. JPG or PNG, up to {MAX_MB} MB</span>
+                <button type="button" disabled={busy} onClick={() => input.current?.click()} className="drop-btn">
+                    <Camera size={28} aria-hidden />
+                    <b>{busy ? 'Uploading…' : 'Add a photo of your check'}</b>
+                    <span>The front, with all four corners in the photo. JPG or PNG, up to {MAX_MB} MB</span>
                 </button>
             )}
             <input
@@ -88,7 +92,7 @@ export function CheckPhotoField({ file = null, current = null, onPick, error, bu
                 }}
             />
             <div className="mt-1.5" role="alert">
-                <ErrorText message={problem ?? error} />
+                <ErrorText>{problem ?? error}</ErrorText>
             </div>
         </div>
     );

@@ -9,11 +9,14 @@ use App\Enums\SellingUnitType;
 use App\Http\Controllers\Controller;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\HomePoster;
 use App\Models\Offer;
 use App\Models\Product;
+use App\Services\HomeContent;
 use App\Support\Audit;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
+use App\Support\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +25,7 @@ use Illuminate\Validation\ValidationException;
 
 class OfferController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, HomeContent $home): JsonResponse
     {
         $editing = Offer::with('targets')->find((int) $this->queryText($request, 'edit'));
 
@@ -31,20 +34,22 @@ class OfferController extends Controller
                 ->map(fn (Offer $o) => [
                     'id' => $o->id,
                     'name' => $o->name,
-                    'what' => $o->badgeText().' · '.$this->scopeText($o).' · '.mb_strtolower($o->unit_scope->label()),
-                    'when' => ($o->startsOn() ?? 'Now').' – '.($o->endsOn() ?? 'no end'),
-                    'status' => $o->status(),
-                    'color' => $o->statusColor(),
-                    'paused' => $o->paused_at !== null,
-                    'ended' => $o->status() === 'Ended',
+                    'badge' => $o->badgeText(),
+                    'on' => $this->scopeText($o, $home->productsOf($o)->count()),
+                    'dates' => match (true) {
+                        $o->endsOn() === null => $o->startsOn() ? 'From '.$o->startsOn() : 'No last day',
+                        $o->startsOn() === null => 'Until '.$o->endsOn(),
+                        default => $o->startsOn().' to '.$o->endsOn(),
+                    },
+                    'state' => $o->status(),
+                    'starts' => $o->startsOn(),
                 ]),
-            'types' => array_map(fn (OfferType $t) => ['id' => $t->value, 'name' => $t->label(), 'valueLabel' => $t->valueLabel()], OfferType::cases()),
-            'targetTypes' => array_map(fn (OfferTarget $t) => ['id' => $t->value, 'name' => $t->label()], OfferTarget::cases()),
-            'unitScopes' => array_map(fn (OfferUnitScope $u) => ['id' => $u->value, 'name' => $u->label()], OfferUnitScope::cases()),
             'targets' => [
                 'products' => Product::active()->with(['media', 'sellingUnits'])->orderBy('name')->get()->map(fn (Product $p) => [
                     'id' => $p->id, 'name' => $p->name, 'img' => $p->coverUrl(),
-                    'price' => $p->enabledUnits()->first()->price_cents ?? 0, 'unit' => $p->enabledUnits()->first()?->word($p) ?? 'unit',
+                    // For what one order step holds: 12 packs of beads, one bottle of perfume.
+                    'price' => $p->enabledUnits()->first()->price_cents ?? 0, 'lot' => $p->enabledUnits()->first()?->lot() ?? 1,
+                    'unit' => $p->enabledUnits()->first()?->soldBy($p) ?? 'piece',
                     'categoryId' => $p->category_id, 'brandId' => $p->brand_id,
                     'dozen' => $p->enabledUnits()->first()?->isDozen() ?? false,
                     'cartonPrice' => $p->unit(SellingUnitType::Carton)?->price_cents,
@@ -65,26 +70,33 @@ class OfferController extends Controller
                 'starts_at' => $editing->starts_at ? BusinessCalendar::local($editing->starts_at)->toDateString() : null,
                 'ends_at' => $editing->ends_at ? BusinessCalendar::local($editing->ends_at)->toDateString() : null,
                 'show_on_sales' => $editing->show_on_sales,
-                'mention_in_top_bar' => $editing->mention_in_top_bar,
+                // Before the owner opened Admin → Home page, every offer of the Sales page has one.
+                'poster' => Settings::get('home.started') ? HomePoster::where('offer_id', $editing->id)->where('is_on', true)->exists() : $editing->show_on_sales,
             ] : null,
             'today' => BusinessCalendar::local(now())->toDateString(),
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, HomeContent $home): JsonResponse
     {
+        $home->start();
         $offer = $this->save($request, new Offer(['created_by' => $request->user()->id]));
+        $this->poster($offer, $request->boolean('poster'));
         Audit::log('offer.created', $offer);
-        $this->toast($offer->name.' is saved. '.($offer->show_on_sales ? 'It shows on the Sales page from '.($offer->startsOn() ?? 'today').'.' : 'It is hidden from the Sales page.'));
+        $this->toast($offer->isLive() ? 'The offer is on now. Stores see the new prices.' : 'Saved. The offer starts by itself on '.$offer->startsOn().'.');
 
         return $this->goTo('/admin/offers');
     }
 
-    public function update(Request $request, Offer $offer): JsonResponse
+    public function update(Request $request, Offer $offer, HomeContent $home): JsonResponse
     {
+        $home->start();
         $this->save($request, $offer);
+        if ($request->has('poster')) {
+            $this->poster($offer, $request->boolean('poster'));
+        }
         Audit::log('offer.updated', $offer);
-        $this->toast($offer->name.' saved.');
+        $this->toast('Saved. '.($offer->isLive() ? 'Stores see it now.' : ''));
 
         return $this->goTo('/admin/offers');
     }
@@ -93,9 +105,21 @@ class OfferController extends Controller
     {
         $offer->update(['paused_at' => $offer->paused_at ? null : now()]);
         Audit::log($offer->paused_at ? 'offer.paused' : 'offer.resumed', $offer);
-        $this->toast($offer->name.($offer->paused_at ? ' is paused.' : ' is running again.'));
+        $this->toast($offer->name.($offer->paused_at ? ' is off. The old prices are back.' : ' is on again.'));
 
         return $this->done();
+    }
+
+    /** The ready poster on the home page. Its words and pictures are changed under Home page. */
+    private function poster(Offer $offer, bool $on): void
+    {
+        $posters = HomePoster::where('offer_id', $offer->id);
+        if ($posters->exists()) {
+            $posters->update(['is_on' => $on]);
+        } elseif ($on) {
+            $n = HomePoster::count();
+            HomePoster::create(['offer_id' => $offer->id, 'kind' => 'ready', 'look' => HomePoster::LOOKS[$n % 3], 'is_on' => true, 'sort' => (int) HomePoster::max('sort') + 1]);
+        }
     }
 
     private function save(Request $request, Offer $offer): Offer
@@ -113,8 +137,11 @@ class OfferController extends Controller
             'starts_at' => ['nullable', 'date_format:Y-m-d'],
             'ends_at' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:starts_at'],
             'show_on_sales' => ['boolean'],
-            'mention_in_top_bar' => ['boolean'],
-        ], ['target_ids.required' => 'Pick what the offer applies to.']);
+            'poster' => ['boolean'],
+        ], [
+            'target_ids.required' => 'Choose at least one.',
+            'ends_at.after_or_equal' => 'The last day must come after the first day.',
+        ]);
 
         $type = OfferType::from($data['type']);
         $value = match ($type) {
@@ -123,7 +150,7 @@ class OfferController extends Controller
             default => Money::parse((string) $data['value']),
         };
         if ($type === OfferType::Percent && $value > 10000) {
-            throw ValidationException::withMessages(['value' => 'A percent offer cannot be more than 100%.']);
+            throw ValidationException::withMessages(['value' => 'It cannot be more than 100%.']);
         }
 
         DB::transaction(function () use ($offer, $data, $type, $value) {
@@ -138,7 +165,6 @@ class OfferController extends Controller
                 'starts_at' => isset($data['starts_at']) ? BusinessCalendar::startOfDay($data['starts_at']) : null,
                 'ends_at' => isset($data['ends_at']) ? BusinessCalendar::endOfDay($data['ends_at']) : null,
                 'show_on_sales' => (bool) ($data['show_on_sales'] ?? false),
-                'mention_in_top_bar' => (bool) ($data['mention_in_top_bar'] ?? false),
             ])->save();
 
             $offer->targets()->delete();
@@ -150,14 +176,17 @@ class OfferController extends Controller
         return $offer->refresh();
     }
 
-    private function scopeText(Offer $o): string
+    /** "Hair beads, 5 products". $count: the products in the store that it lowers now. */
+    private function scopeText(Offer $o, int $count): string
     {
         $ids = $o->targetIds();
-
-        return match ($o->target_type) {
-            OfferTarget::Products => count($ids) === 1 ? (Product::find($ids[0])->item_number ?? '1 product') : count($ids).' products',
+        $products = $count === 1 ? '1 product' : $count.' products';
+        $names = match ($o->target_type) {
+            OfferTarget::Products => count($ids) === 1 ? Product::find($ids[0])->name ?? '' : '',
             OfferTarget::Category => Category::whereIn('id', $ids)->pluck('name')->implode(', '),
             OfferTarget::Brand => Brand::whereIn('id', $ids)->pluck('name')->implode(', '),
         };
+
+        return $names === '' ? $products : ($o->target_type === OfferTarget::Products ? $names : $names.', '.$products);
     }
 }

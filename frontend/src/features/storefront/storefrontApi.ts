@@ -7,5 +7,6 @@ export const storefrontApi = {
     getHome: () => get<Record<string, unknown>>('/api/home'),
     getCatalog: (arg: ScreenArg) => get<Record<string, unknown>>(apiPath(arg)),
     getProduct: (arg: ScreenArg) => get<Record<string, unknown>>(`/api/products/${arg.params.slug}`),
+    getBrands: () => get<Record<string, unknown>>('/api/brands'),
     getSales: () => get<Record<string, unknown>>('/api/sales'),
 };

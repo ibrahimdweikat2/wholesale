@@ -4,10 +4,10 @@ namespace App\Http\Controllers\Checkout;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Http\Controllers\Account\OrderController;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\CardPayments;
-use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Stripe\PaymentIntent;
@@ -39,7 +39,8 @@ class CardPaymentController extends Controller
         $payBy = $order->placed_at->addMinutes(CardPayments::MINUTES_TO_PAY);
 
         return $this->page([
-            'order' => ['number' => $order->number, 'total' => Money::format($order->total_cents)],
+            'order' => OrderController::presentDetail($order->load(['lines.items', 'lines.product'])),
+            'minutes' => CardPayments::MINUTES_TO_PAY,
             'clientSecret' => $intent?->client_secret,
             'publishableKey' => config('cashier.key'),
             'returnUrl' => frontend_url('/orders/'.$order->number.'/placed'),

@@ -1,14 +1,13 @@
+import type { FormEvent } from 'react';
+import { useRef } from 'react';
 import { Head } from '@/components/head';
-import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
+import { useContact } from '@/components/lw/contact';
+import { EinHelp } from '@/components/lw/explain';
+import { Button, CheckRow, ErrorText, HowSteps, Note, SelectField, ShowPassword, TextField } from '@/components/lw/kit';
 import { apply } from '@/features/auth/authThunks';
 import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { apiUrl } from '@/lib/http';
-import type { CSSProperties } from 'react';
-import { Logo } from '@/components/lw/logo';
-import { Btn, ErrorText } from '@/components/lw/ui';
-import { cn } from '@/lib/utils';
 
 type Reapply = {
     store_name: string;
@@ -22,173 +21,284 @@ type Reapply = {
     phone: string | null;
     note: string | null;
 };
-type Props = { businessTypes: { value: string; label: string }[]; states: string[]; approvalSla: string; reapply: Reapply | null };
+type Props = {
+    businessTypes: { value: string; label: string }[];
+    states: string[];
+    approvalSla: string;
+    reapply: Reapply | null;
+};
+type Fields = {
+    store_name: string;
+    business_type: string;
+    website: string;
+    ein: string;
+    line1: string;
+    city: string;
+    state: string;
+    zip: string;
+    name: string;
+    email: string;
+    phone: string;
+    password: string;
+    attest: boolean;
+};
 
-/** Apply artboard without the certificate upload (ADR-028): three fieldsets, attestation. A declined store gets it filled in, without the account fields. */
+/** Wholesale registration on one page. A declined store gets it filled in, without the account fields. No file upload here (ADR-028). */
 export default function Apply({ businessTypes, states, approvalSla, reapply }: Props) {
-    const { theme } = useSession();
-    const form = useThunkForm<{
-        store_name: string;
-        business_type: string;
-        website: string;
-        ein: string;
-        line1: string;
-        city: string;
-        state: string;
-        zip: string;
-        name: string;
-        email: string;
-        phone: string;
-        password: string;
-        attest: boolean;
-    }>({
+    const { passwordRules } = useSession();
+    const { words } = useContact();
+    const box = useRef<HTMLFormElement>(null);
+    const form = useThunkForm<Fields>({
         store_name: reapply?.store_name ?? '',
-        business_type: reapply?.business_type ?? businessTypes[0]?.value ?? 'beauty_supply',
+        business_type: reapply?.business_type ?? '',
         website: reapply?.website ?? '',
         ein: '',
         line1: reapply?.line1 ?? '',
         city: reapply?.city ?? '',
-        state: reapply?.state ?? 'LA',
+        state: reapply?.state ?? '',
         zip: reapply?.zip ?? '',
         name: '',
         email: '',
         phone: reapply?.phone ?? '',
         password: '',
-        attest: true,
+        attest: false,
     });
-    const e = form.errors;
+    const text = (key: Exclude<keyof Fields, 'attest'>) => ({
+        name: key,
+        value: form.data[key],
+        error: form.errors[key],
+        onChange: (e: { target: { value: string } }) => form.setData(key, e.target.value),
+    });
+    const wrong = Object.keys(form.errors).length;
 
-    const submit = (ev: React.FormEvent) => {
-        ev.preventDefault();
-        void form.submit(apply);
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        void form.submit(apply, {
+            // To the first box that needs a correction.
+            onError: () =>
+                window.setTimeout(() => box.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()),
+        });
     };
 
-    const field = (key: keyof typeof form.data, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, className = 'flex-[1_1_240px]') => (
-        <label className={cn('label', className)}>
-            {label}
-            <input className="field h-12" value={String(form.data[key] ?? '')} onChange={(ev) => form.setData(key, ev.target.value as never)} {...props} />
-            <ErrorText message={e[key]} />
-        </label>
+    const number = (n: number, title: string) => (
+        <h2 className="text-[1.4375rem]">
+            {n}. {title}
+        </h2>
     );
 
     return (
-        <div className="min-h-screen bg-canvas text-ink" style={(theme?.vars ?? {}) as CSSProperties}>
-            <Head title="Apply for a wholesale account" />
-            <header className="border-b border-line">
-                <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-8">
-                    <Link href="/">
-                        <Logo className="h-11 md:h-[52px]" />
-                    </Link>
-                    {reapply ? (
-                        <Link href="/account" className="text-sm font-semibold text-ink">
-                            Back to your account
-                        </Link>
-                    ) : (
-                        <span className="text-sm text-mute">
-                            Already have an account?{' '}
-                            <Link href="/login" className="font-semibold text-ink">
-                                Sign in
-                            </Link>
-                        </span>
-                    )}
-                </div>
-            </header>
-
-            <main className="mx-auto flex max-w-[1180px] flex-wrap items-start gap-12 px-4 pt-14 pb-20 md:px-8">
-                <form onSubmit={submit} className="min-w-0 flex-[999_1_560px]" noValidate>
-                    <p className="mb-3 text-[13px] font-semibold tracking-[1.5px] text-mute uppercase">For stores and salons only</p>
-                    <h1 className="font-display text-[48px] leading-none tracking-tight md:text-[60px]">{reapply ? 'Apply again' : 'Apply for a wholesale account'}</h1>
-                    <p className="mt-4 mb-9 max-w-[560px] text-lg text-mute">
-                        {reapply ? 'Check your details, correct what changed and send it again. You keep your account and password.' : 'Takes about five minutes. Keep your EIN at hand.'}
-                    </p>
-                    {reapply?.note && (
-                        <div className="-mt-4 mb-7 max-w-[560px] rounded-2xl bg-surface p-4 text-[15px]">
-                            <b>Why it was declined:</b> {reapply.note}
+        <div className="page-wrap pb-[60px]">
+            <Head title="Wholesale registration" />
+            <h1 className="mt-8">{reapply ? 'Apply again' : 'Wholesale registration'}</h1>
+            <p className="lead mt-2">
+                {reapply
+                    ? 'Correct what changed and send it again. You keep your email and password.'
+                    : `Open your store account here. It is free and takes about 3 minutes. We answer within ${approvalSla}.`}
+            </p>
+            {reapply?.note && (
+                <Note tone="bad" className="mt-6">
+                    <b>Why we could not approve it</b>
+                    <p>{reapply.note}</p>
+                </Note>
+            )}
+            <div className="split mt-6">
+                <form ref={box} onSubmit={submit} className="flow-2 align-top">
+                    <section className="card">
+                        {number(1, 'Your store')}
+                        <div className="form-grid mt-4">
+                            <TextField
+                                box="span-all"
+                                label="Store name"
+                                hint="As it is on your sign or website"
+                                autoComplete="organization"
+                                required
+                                {...text('store_name')}
+                            />
+                            <TextField
+                                label="Tax number (EIN)"
+                                hint={
+                                    reapply?.ein_last4
+                                        ? `We have one that ends in ${reapply.ein_last4}. Type it only to change it.`
+                                        : '9 digits, like 12-3456789'
+                                }
+                                inputMode="numeric"
+                                autoComplete="off"
+                                required={!reapply}
+                                {...text('ein')}
+                            />
+                            <SelectField
+                                label="What kind of store is it?"
+                                hint="Choose the closest one"
+                                required
+                                {...text('business_type')}
+                            >
+                                <option value="">Choose one</option>
+                                {businessTypes.map((b) => (
+                                    <option key={b.value} value={b.value}>
+                                        {b.label}
+                                    </option>
+                                ))}
+                            </SelectField>
+                            <TextField
+                                box="span-all"
+                                label="Website or Instagram"
+                                hint="It helps us check your store faster"
+                                optional
+                                {...text('website')}
+                            />
+                            <div className="span-all">
+                                <EinHelp />
+                            </div>
                         </div>
-                    )}
+                    </section>
 
-                    <div className="flex flex-col gap-7">
-                        <fieldset className="rounded-[22px] border border-line p-6">
-                            <legend className="px-2 text-lg font-semibold">1 · Your store</legend>
-                            <div className="flex flex-wrap gap-4">
-                                {field('store_name', 'Store name', { placeholder: 'Rose Beauty Supply', required: true })}
-                                <label className="label flex-[1_1_240px]">
-                                    Business type
-                                    <select className="field h-12" value={form.data.business_type} onChange={(ev) => form.setData('business_type', ev.target.value)}>
-                                        {businessTypes.map((b) => (
-                                            <option key={b.value} value={b.value}>
-                                                {b.label}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                                {field('website', 'Website or Instagram (optional)', { placeholder: 'instagram.com/yourstore' })}
-                            </div>
-                        </fieldset>
-
-                        <fieldset className="rounded-[22px] border border-line p-6">
-                            <legend className="px-2 text-lg font-semibold">2 · Tax ID</legend>
-                            <div className="flex flex-wrap gap-4">
-                                {field('ein', 'EIN (federal tax ID)', { placeholder: reapply?.ein_last4 ? `On file, ending ${reapply.ein_last4}` : '12-3456789', required: !reapply, inputMode: 'numeric' })}
-                            </div>
-                        </fieldset>
-
-                        <fieldset className="rounded-[22px] border border-line p-6">
-                            <legend className="px-2 text-lg font-semibold">3 · Address and contact</legend>
-                            <div className="flex flex-wrap gap-4">
-                                {field('line1', 'Street address', { placeholder: 'Street and suite', required: true }, 'basis-full')}
-                                {field('city', 'City', { placeholder: 'City', required: true })}
-                                <label className="label flex-[0_1_160px]">
-                                    State
-                                    <select className="field h-12" value={form.data.state} onChange={(ev) => form.setData('state', ev.target.value)}>
-                                        {states.map((s) => (
-                                            <option key={s}>{s}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                                {field('zip', 'ZIP code', { placeholder: 'ZIP', required: true, inputMode: 'numeric' }, 'flex-[0_1_140px]')}
-                                {!reapply && field('name', 'Your name', { placeholder: 'First and last name', required: true, autoComplete: 'name' })}
-                                {!reapply && field('email', 'Email', { type: 'email', placeholder: 'you@yourstore.example', required: true, autoComplete: 'email' })}
-                                {field('phone', 'Phone (optional)', { type: 'tel', autoComplete: 'tel' })}
-                                {!reapply && field('password', 'Password', { type: 'password', placeholder: 'At least 8 characters', required: true, autoComplete: 'new-password' })}
-                            </div>
-                        </fieldset>
-
-                        <label className="flex items-start gap-3 text-[15px] leading-normal">
-                            <input type="checkbox" checked={form.data.attest} onChange={(ev) => form.setData('attest', ev.target.checked)} className="mt-0.5 size-5" />
-                            I buy for resale in my store or salon, and the details above are correct.
-                        </label>
-                        <ErrorText message={e.attest} />
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Btn type="submit" size="lg" disabled={form.processing}>
-                                {form.processing ? 'Sending…' : 'Submit application'}
-                            </Btn>
-                            <span className="text-sm text-mute">We reply within {approvalSla}.</span>
+                    <section className="card">
+                        {number(2, 'Where is it?')}
+                        <div className="form-grid mt-4">
+                            <TextField
+                                box="span-all"
+                                label="Street address"
+                                autoComplete="street-address"
+                                required
+                                {...text('line1')}
+                            />
+                            <TextField
+                                box="span-all"
+                                label="City"
+                                autoComplete="address-level2"
+                                required
+                                {...text('city')}
+                            />
+                            <SelectField label="State" autoComplete="address-level1" required {...text('state')}>
+                                <option value="">Choose a state</option>
+                                {states.map((s) => (
+                                    <option key={s}>{s}</option>
+                                ))}
+                            </SelectField>
+                            <TextField
+                                label="ZIP code"
+                                inputMode="numeric"
+                                autoComplete="postal-code"
+                                required
+                                {...text('zip')}
+                            />
                         </div>
+                    </section>
+
+                    <section className="card">
+                        {number(3, reapply ? 'Your phone' : 'You')}
+                        <div className="form-grid mt-4">
+                            {!reapply && (
+                                <TextField
+                                    label="First and last name"
+                                    autoComplete="name"
+                                    required
+                                    box="at-top"
+                                    {...text('name')}
+                                />
+                            )}
+                            <TextField
+                                label="Phone"
+                                hint="In case we have a question"
+                                type="tel"
+                                optional
+                                autoComplete="tel"
+                                {...text('phone')}
+                            />
+                            {!reapply && (
+                                <>
+                                    <TextField
+                                        box="span-all"
+                                        label="Email"
+                                        hint="You sign in with this email"
+                                        type="email"
+                                        autoComplete="email"
+                                        required
+                                        {...text('email')}
+                                    />
+                                    <div className="span-all stack gap-2">
+                                        <ShowPassword>
+                                            {(type) => (
+                                                <TextField
+                                                    label="Make a password"
+                                                    hint="8 letters or numbers, or more"
+                                                    type={type}
+                                                    autoComplete="new-password"
+                                                    passwordrules={passwordRules}
+                                                    required
+                                                    {...text('password')}
+                                                />
+                                            )}
+                                        </ShowPassword>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </section>
+
+                    <section className="card stack gap-3">
+                        <h2 className="text-[1.4375rem]">
+                            4. Resale certificate <span className="font-normal text-mute">(optional)</span>
+                        </h2>
+                        <p>
+                            It is a paper from your state that says you buy products to sell them. With it, you do not
+                            pay sales tax.
+                        </p>
+                        <p>
+                            You do not need it now. After you send this form, you can add it in your account under{' '}
+                            <b>Business documents</b>.
+                        </p>
+                    </section>
+
+                    <div className="all">
+                        <CheckRow
+                            checked={form.data.attest}
+                            aria-invalid={form.errors.attest ? true : undefined}
+                            onChange={(e) => form.setData('attest', e.target.checked)}
+                        >
+                            I buy these products to sell them in my store or salon, and what I wrote here is correct.
+                        </CheckRow>
+                        <ErrorText>{form.errors.attest && 'Please check this box to go on.'}</ErrorText>
+                        <div role="alert">
+                            {wrong > 0 && (
+                                <Note tone="bad" className="mt-4">
+                                    Please correct the {wrong === 1 ? 'box' : `${wrong} boxes`} marked in red above.
+                                </Note>
+                            )}
+                        </div>
+                        <Button type="submit" big full="phone" className="mt-4" disabled={form.processing}>
+                            {form.processing ? 'Sending…' : 'Send my application'}
+                        </Button>
                     </div>
                 </form>
 
-                <aside className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
-                    <LazyImage priority src={apiUrl('/storage/products/design/mx488.jpg')} alt="Muxi Lumina bow lip gloss display" className="block aspect-[4/3] w-full rounded-[22px] object-cover" />
-                    <div className="rounded-[22px] bg-mint p-6 text-[#111]">
-                        <h2 className="mb-3.5 text-xl font-semibold">What you get</h2>
-                        <ul className="flex list-disc flex-col gap-2.5 pl-5 text-[15px] leading-snug">
-                            <li>Wholesale prices on lip gloss, lip oil, hair beads and perfume</li>
-                            <li>Order by the dozen, the bottle or the carton</li>
-                            <li>Pay by card, Zelle or check</li>
-                            <li>Reorder past orders in two clicks</li>
-                        </ul>
-                    </div>
-                    <div className="rounded-[22px] bg-surface p-6">
-                        <h2 className="mb-3.5 text-xl font-semibold">What happens next</h2>
-                        <ol className="flex list-decimal flex-col gap-2.5 pl-5 text-[15px] leading-snug">
-                            <li>We check your store details</li>
-                            <li>You get an email when your account is approved</li>
-                            <li>Prices and ordering open on your account</li>
-                        </ol>
-                    </div>
+                <aside className="card tinted stack">
+                    <h2 className="text-[1.3125rem]">What happens next</h2>
+                    <HowSteps
+                        steps={[
+                            'You send this form.',
+                            'We check your store and tax number.',
+                            `We email you within ${approvalSla}.`,
+                            'You sign in, see every price and order.',
+                        ]}
+                    />
+                    {reapply ? (
+                        <p className="mt-2">
+                            <Link href="/account" className="font-bold text-link underline">
+                                Back to my account
+                            </Link>
+                        </p>
+                    ) : (
+                        <p className="mt-2">
+                            Already have an account?{' '}
+                            <Link href="/login" className="font-bold text-link underline">
+                                Sign in
+                            </Link>
+                        </p>
+                    )}
+                    {words && <p>Do you need help with the form? You can {words}.</p>}
                 </aside>
-            </main>
+            </div>
         </div>
     );
 }

@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
+import { Suspense } from 'react';
 import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import {
@@ -13,15 +14,15 @@ import * as admin from '@/features/admin/adminThunks';
 import { fetchApply, fetchInvitation } from '@/features/auth/authThunks';
 import { fetchCart } from '@/features/cart/cartThunks';
 import { fetchCheckout, fetchConfirmation, fetchPayment } from '@/features/checkout/checkoutThunks';
-import { Screen } from '@/features/screens/Screen';
+import { Screen, ScreenError } from '@/features/screens/Screen';
 import { lazyPage } from '@/features/screens/lazyPage';
 import { selectSessionKnown } from '@/features/session/sessionSlice';
 import type { ScreenThunk } from '@/features/screens/screenThunks';
-import { fetchProfile, fetchSecurity } from '@/features/settings/settingsThunks';
-import { fetchCatalog, fetchHome, fetchProduct, fetchSales } from '@/features/storefront/storefrontThunks';
+import { fetchProfile } from '@/features/settings/settingsThunks';
+import { fetchBrands, fetchCatalog, fetchHome, fetchProduct, fetchSales } from '@/features/storefront/storefrontThunks';
 import AccountLayout from '@/layouts/account-layout';
 import AdminLayout from '@/layouts/admin-layout';
-import AuthLayout from '@/layouts/auth-layout';
+import AuthLayout, { PlainLayout } from '@/layouts/auth-layout';
 import StoreLayout from '@/layouts/store-layout';
 import {
     AccountSkeleton,
@@ -57,6 +58,9 @@ const AdminBackups = lazyPage(() => import('@/pages/admin/backups'));
 const AdminBrands = lazyPage(() => import('@/pages/admin/brands'));
 const AdminCategories = lazyPage(() => import('@/pages/admin/categories'));
 const AdminCustomers = lazyPage(() => import('@/pages/admin/customers'));
+const AdminHelp = lazyPage(() => import('@/pages/admin/help'));
+const AdminHomePage = lazyPage(() => import('@/pages/admin/home/index'));
+const AdminPoster = lazyPage(() => import('@/pages/admin/home/poster'));
 const AdminOffers = lazyPage(() => import('@/pages/admin/offers'));
 const AdminOrders = lazyPage(() => import('@/pages/admin/orders'));
 const AdminOverview = lazyPage(() => import('@/pages/admin/overview'));
@@ -66,6 +70,7 @@ const AdminProducts = lazyPage(() => import('@/pages/admin/products/index'));
 const AdminSettings = lazyPage(() => import('@/pages/admin/settings'));
 const AdminTopBar = lazyPage(() => import('@/pages/admin/top-bar'));
 const AdminVisitors = lazyPage(() => import('@/pages/admin/visitors'));
+const AdminServer = lazyPage(() => import('@/pages/admin/server'));
 const Apply = lazyPage(() => import('@/pages/auth/apply'));
 const Invitation = lazyPage(() => import('@/pages/auth/invitation'));
 const CartPage = lazyPage(() => import('@/pages/cart/show'));
@@ -73,10 +78,12 @@ const Confirmation = lazyPage(() => import('@/pages/checkout/confirmation'));
 const Pay = lazyPage(() => import('@/pages/checkout/pay'));
 const Checkout = lazyPage(() => import('@/pages/checkout/show'));
 const Profile = lazyPage(() => import('@/pages/settings/profile'));
-const Security = lazyPage(() => import('@/pages/settings/security'));
 const Catalog = lazyPage(() => import('@/pages/storefront/catalog'));
 const Home = lazyPage(() => import('@/pages/storefront/home'));
 const ProductPage = lazyPage(() => import('@/pages/storefront/product'));
+const Brands = lazyPage(() => import('@/pages/storefront/brands'));
+const HelpPage = lazyPage(() => import('@/pages/storefront/help'));
+const QuickOrder = lazyPage(() => import('@/pages/storefront/quick-order'));
 const Sales = lazyPage(() => import('@/pages/storefront/sales'));
 
 /** A route whose data comes from the API: the screen's fetch thunk + the page that shows it. */
@@ -85,28 +92,30 @@ const screen = (thunk: ScreenThunk<any>, page: ComponentType<any>, skeleton: Rea
     <Screen thunk={thunk} component={page} skeleton={skeleton} />
 );
 
-type LayoutText = { title?: string; description?: string };
+/** A page of the store that needs no data of its own. It starts at the top, like every screen. */
+const plain = (Page: ComponentType, skeleton: ReactNode) => (
+    <Suspense fallback={skeleton}>
+        <Page />
+    </Suspense>
+);
 
-/** Password reset, verification, confirmation and invitations share the small centered card. */
-function AuthCard({ page: Page, children }: { page?: ComponentType & { layout?: LayoutText }; children?: ReactNode }) {
-    const text = Page?.layout ?? (children ? { title: 'You are invited' } : {});
+/** A short form with its title, in the layout of the sign-in page. */
+const form = (Page: ComponentType & { layout: { title: string; description: string } }) => (
+    <AuthLayout {...Page.layout}>
+        <Page />
+    </AuthLayout>
+);
 
-    return <AuthLayout {...text}>{Page ? <Page /> : children}</AuthLayout>;
-}
-
-/** Signed-in people do not need the sign-in and apply screens. */
+/** Signed-in people do not need the sign-in and apply screens. They go where signing in brings them (LoginResponse). */
 function GuestOnly() {
-    const session = useAppSelector((s) => s.session.data);
-    if (session.auth.user) {
-        return (
-            <Navigate
-                to={session.can.staff ? (session.can.packingOnly ? '/admin/orders' : '/admin') : '/account'}
-                replace
-            />
-        );
+    const { auth, can } = useAppSelector((s) => s.session.data);
+    if (!auth.user) {
+        return <Outlet />;
     }
+    const approved = ['approved', 'on_hold'].includes(auth.user.company?.status ?? '');
+    const office = can.packingOnly ? '/admin/orders' : '/admin';
 
-    return <Outlet />;
+    return <Navigate to={can.staff ? office : approved ? '/' : '/account'} replace />;
 }
 
 /** The apply screen is for visitors, and for the owner of a declined store who applies again. */
@@ -144,6 +153,9 @@ export const router = createBrowserRouter([
             { index: true, element: screen(fetchHome, Home, <HomeSkeleton />) },
             { path: 'catalog/:slug?', element: screen(fetchCatalog, Catalog, <CatalogSkeleton />) },
             { path: 'products/:slug', element: screen(fetchProduct, ProductPage, <ProductSkeleton />) },
+            { path: 'brands', element: screen(fetchBrands, Brands, <SalesSkeleton />) },
+            { path: 'help', element: plain(HelpPage, <SalesSkeleton />) },
+            { path: 'quick-order', element: plain(QuickOrder, <CartSkeleton />) },
             { path: 'sales', element: screen(fetchSales, Sales, <SalesSkeleton />) },
             {
                 Component: SignedIn,
@@ -152,7 +164,7 @@ export const router = createBrowserRouter([
                     { path: 'checkout', element: screen(fetchCheckout, Checkout, <CheckoutSkeleton />) },
                     {
                         path: 'checkout/orders/:order/pay',
-                        element: screen(fetchPayment, Pay, <DetailSkeleton narrow />),
+                        element: screen(fetchPayment, Pay, <DetailSkeleton />),
                     },
                     {
                         path: 'orders/:order/placed',
@@ -164,7 +176,7 @@ export const router = createBrowserRouter([
                             { path: 'account', element: screen(fetchAccount, AccountPending, <AccountSkeleton />) },
                             {
                                 path: 'account/orders',
-                                element: screen(fetchAccountOrders, AccountOrders, <AccountSkeleton stats rows={6} />),
+                                element: screen(fetchAccountOrders, AccountOrders, <AccountSkeleton stats rows={4} />),
                             },
                             {
                                 path: 'account/orders/:order',
@@ -189,7 +201,7 @@ export const router = createBrowserRouter([
                             },
                             {
                                 path: 'settings/security',
-                                element: screen(fetchSecurity, Security, <FormSkeleton fields={3} />),
+                                element: <Navigate to="/settings/profile" replace />,
                             },
                         ],
                     },
@@ -198,26 +210,42 @@ export const router = createBrowserRouter([
         ],
     },
     {
-        Component: MayApply,
-        children: [{ path: 'apply', element: screen(fetchApply, Apply, <ApplySkeleton />) }],
-    },
-    {
-        Component: GuestOnly,
+        Component: PlainLayout,
         children: [
-            { path: 'login', Component: Login },
-            { path: 'forgot-password', element: <AuthCard page={ForgotPassword} /> },
-            { path: 'reset-password/:token', element: <AuthCard page={ResetPassword} /> },
             {
-                path: 'invitations/:token',
-                element: <AuthCard>{screen(fetchInvitation, Invitation, <AuthCardSkeleton />)}</AuthCard>,
+                Component: MayApply,
+                children: [{ path: 'apply', element: screen(fetchApply, Apply, <ApplySkeleton />) }],
+            },
+            {
+                Component: GuestOnly,
+                children: [
+                    { path: 'login', element: form(Login) },
+                    { path: 'forgot-password', Component: ForgotPassword },
+                    { path: 'reset-password/:token', element: form(ResetPassword) },
+                    {
+                        path: 'invitations/:token',
+                        element: screen(
+                            fetchInvitation,
+                            Invitation,
+                            <AuthLayout title="Invitation">
+                                <AuthCardSkeleton />
+                            </AuthLayout>,
+                        ),
+                    },
+                ],
+            },
+            {
+                Component: SignedIn,
+                children: [
+                    { path: 'verify-email', Component: VerifyEmail },
+                    { path: 'confirm-password', element: form(ConfirmPassword) },
+                ],
             },
         ],
     },
     {
         Component: SignedIn,
         children: [
-            { path: 'verify-email', element: <AuthCard page={VerifyEmail} /> },
-            { path: 'confirm-password', element: <AuthCard page={ConfirmPassword} /> },
             {
                 path: 'admin',
                 Component: StaffOnly,
@@ -227,7 +255,7 @@ export const router = createBrowserRouter([
                         children: [
                             {
                                 index: true,
-                                element: screen(admin.fetchOverview, AdminOverview, <AdminSkeleton sales />),
+                                element: screen(admin.fetchOverview, AdminOverview, <AdminSkeleton />),
                             },
                             {
                                 path: 'orders',
@@ -252,6 +280,10 @@ export const router = createBrowserRouter([
                             {
                                 path: 'visitors',
                                 element: screen(admin.fetchVisitors, AdminVisitors, <AdminSkeleton detail={false} />),
+                            },
+                            {
+                                path: 'server',
+                                element: screen(admin.fetchServer, AdminServer, <AdminSkeleton detail={false} />),
                             },
                             {
                                 path: 'backups',
@@ -296,6 +328,15 @@ export const router = createBrowserRouter([
                             { path: 'offers', element: screen(admin.fetchOffers, AdminOffers, <AdminFormSkeleton />) },
                             { path: 'top-bar', element: screen(admin.fetchTopBar, AdminTopBar, <AdminFormSkeleton />) },
                             {
+                                path: 'home-page',
+                                element: screen(admin.fetchHomePage, AdminHomePage, <AdminSkeleton stats={false} />),
+                            },
+                            {
+                                path: 'home-page/poster/:poster?',
+                                element: screen(admin.fetchPoster, AdminPoster, <AdminFormSkeleton />),
+                            },
+                            { path: 'help', element: plain(AdminHelp, <AdminSkeleton stats={false} detail={false} />) },
+                            {
                                 path: 'appearance',
                                 element: screen(
                                     admin.fetchAppearance,
@@ -313,16 +354,5 @@ export const router = createBrowserRouter([
 ]);
 
 function NotFound() {
-    return (
-        <div className="mx-auto flex min-h-[50vh] max-w-[560px] flex-col items-center justify-center gap-3 px-4 text-center">
-            <title>Page not found · AMANA</title>
-            <h1 className="font-display text-[44px] leading-none tracking-tight">Page not found</h1>
-            <a
-                href="/"
-                className="btn mt-3 inline-flex h-11 items-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas"
-            >
-                Back to the store
-            </a>
-        </div>
-    );
+    return <ScreenError status={404} />;
 }

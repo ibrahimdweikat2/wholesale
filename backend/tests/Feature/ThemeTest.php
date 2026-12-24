@@ -25,32 +25,27 @@ class ThemeTest extends TestCase
             ->assertJsonPath('theme.vars.--lw-accent', '#4B0F68');
 
         // An "Ink" top bar takes the dark color of the theme, as in the Appearance preview.
-        $this->assertSame(['#1C0A26', '#F8EED6'], [$session->json('topBar.bg'), $session->json('topBar.fg')]);
+        $this->assertSame(['#35074B', '#FFFFFF'], [$session->json('topBar.bg'), $session->json('topBar.fg')]);
     }
 
     public function test_text_is_readable_in_every_palette(): void
     {
         foreach (Theme::palettes() as $key => $p) {
             foreach ([['ink', 'cv'], ['mu', 'cv'], ['mu', 'sf'], ['onac', 'ac'], ['ondk', 'dk']] as [$text, $background]) {
-                $this->assertGreaterThanOrEqual(4.5, $this->contrast($p[$text], $p[$background]), "$key: $text on $background");
+                $this->assertGreaterThanOrEqual(4.5, Theme::contrast($p[$text], $p[$background]), "$key: $text on $background");
             }
         }
     }
 
-    /** WCAG contrast ratio of two hex colors. */
-    private function contrast(string $a, string $b): float
+    public function test_links_are_readable_in_every_palette(): void
     {
-        $luminance = function (string $hex): float {
-            $channels = array_map(function (string $c): float {
-                $v = hexdec($c) / 255;
-
-                return $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
-            }, str_split(ltrim($hex, '#'), 2));
-
-            return 0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2];
-        };
-        $l = [$luminance($a), $luminance($b)];
-
-        return (max($l) + 0.05) / (min($l) + 0.05);
+        foreach (Theme::palettes() as $key => $p) {
+            $link = Theme::cssVariables($key)['--lw-link'];
+            foreach (['cv', 'sf'] as $background) {
+                $this->assertGreaterThanOrEqual(4.5, Theme::contrast($link, $p[$background]), "$key: link on $background");
+            }
+        }
+        $this->assertSame('#4B0F68', Theme::cssVariables('purple_gold')['--lw-link']);
+        $this->assertSame('#0C0A08', Theme::cssVariables('stone_lime')['--lw-link']);
     }
 }

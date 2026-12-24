@@ -9,12 +9,12 @@
 */
 
 return [
-    'default' => 'category_pastels',
+    'default' => 'purple_gold',
 
     'palettes' => [
         'purple_gold' => [
             'name' => 'Royal purple and gold', 'from' => 'Made for the AMANA logo',
-            'cv' => '#FFFFFF', 'sf' => '#FAF5EA', 'ink' => '#210B2C', 'mu' => '#665670', 'ac' => '#4B0F68', 'onac' => '#F6DE9E', 'ln' => '#EADFC8', 'dk' => '#1C0A26', 'ondk' => '#F8EED6',
+            'cv' => '#FFFFFF', 'sf' => '#F6F1FA', 'ink' => '#210B2C', 'mu' => '#5A4A64', 'ac' => '#4B0F68', 'onac' => '#FFFFFF', 'ln' => '#DDD4E3', 'dk' => '#35074B', 'ondk' => '#FFFFFF',
             'cats' => ['#EADFF2', '#F5E7C4', '#EADFF2', '#F5E7C4', '#EADFF2', '#F5E7C4'],
         ],
         'stone_lime' => [

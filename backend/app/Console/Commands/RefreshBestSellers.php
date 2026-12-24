@@ -2,10 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Enums\OrderStatus;
 use App\Http\Presenters\ProductPresenter;
 use App\Models\BestSellerRanking;
-use App\Models\OrderLine;
+use App\Services\BestSellers;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -19,25 +18,12 @@ class RefreshBestSellers extends Command
 
     protected $description = 'Rebuild the monthly best seller ranking';
 
-    public function handle(): int
+    public function handle(BestSellers $best): int
     {
         $from = now()->subMonthNoOverflow()->startOfMonth();
         $to = now()->subMonthNoOverflow()->endOfMonth();
 
-        $rows = OrderLine::query()
-            ->join('orders', 'orders.id', '=', 'order_lines.order_id')
-            ->whereNotNull('order_lines.product_id')
-            ->whereBetween('orders.placed_at', [$from, $to])
-            ->whereNotIn('orders.status', [OrderStatus::Cancelled->value, OrderStatus::AwaitingPayment->value])
-            ->groupBy('order_lines.product_id', 'orders.company_id')
-            ->select('order_lines.product_id', 'orders.company_id', DB::raw('COUNT(DISTINCT orders.id) as orders_count'), DB::raw('SUM(order_lines.quantity * order_lines.base_qty_per_unit) as units'))
-            ->toBase()->get();
-
-        $ranked = $rows->groupBy('product_id')->map(fn ($g, $productId) => [
-            'product_id' => (int) $productId,
-            'reorders' => $g->filter(fn ($r) => $r->orders_count >= 2)->count(),
-            'units' => (int) $g->sum('units'),
-        ])->sortBy([['reorders', 'desc'], ['units', 'desc']])->values()->take(6);
+        $ranked = $best->sold($from, $to)->take(BestSellers::TOP);
 
         if ($ranked->isEmpty()) {
             $this->warn('No paid orders last month; keeping the current ranking.');

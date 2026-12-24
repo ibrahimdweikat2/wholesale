@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_live
  * @property bool $show_everywhere
  * @property Carbon|null $published_at
+ * @property Carbon|null $ends_at
  * @property Carbon|null $unpublished_at
  */
 class TopBarMessage extends Model
@@ -32,7 +33,14 @@ class TopBarMessage extends Model
             'show_everywhere' => 'boolean',
             'published_at' => 'datetime',
             'unpublished_at' => 'datetime',
+            'ends_at' => 'datetime',
         ];
+    }
+
+    /** Switched on, and before the end of its last day. */
+    public function isShown(): bool
+    {
+        return $this->is_live && ($this->ends_at === null || $this->ends_at->isFuture());
     }
 
     public static function current(): ?self

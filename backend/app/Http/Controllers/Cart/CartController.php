@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Cart;
 use App\Domain\Pricing\CartPricer;
 use App\Domain\Pricing\CartSummary;
 use App\Domain\Pricing\PricedLine;
+use App\Domain\Pricing\Shipping;
+use App\Enums\OfferType;
 use App\Enums\SellingUnitType;
+use App\Enums\ShippingMethod;
 use App\Http\Controllers\Controller;
-use App\Models\SellingUnit;
 use App\Models\User;
 use App\Services\CartService;
 use App\Support\Money;
@@ -36,60 +38,54 @@ class CartController extends Controller
 
         $product = $line->product;
         $unit = $line->sellingUnit;
-        $word = $unit->word($product);
+
+        // Hair beads are priced per pack and ordered 12 at a time: buyers read the price of a dozen.
+        $lot = $unit->lot();
+        $freeOffer = $price->offer?->type === OfferType::BuyXGetOne;
+        $count = intdiv($line->quantity, $lot);
+        $free = intdiv($price->freeUnits, $lot);
 
         return [
             'id' => $line->id,
-            'brand' => mb_strtoupper($product->brand->name).' · '.$product->item_number,
             'name' => $product->name,
-            'detail' => $product->hasColors()
-                ? $line->items->map(fn ($i) => $i->variant->name.' '.$i->quantity)->implode(' · ')
-                : ($unit->type === SellingUnitType::Display ? $unit->base_qty.' pieces per display' : match (true) {
-                    $unit->isWholeDozen() => $unit->base_qty.' '.$product->base_unit->plural($unit->base_qty).' per dozen',
-                    $unit->stepsByDozen() => intdiv($line->quantity, SellingUnit::DOZEN).' dozen',
-                    default => $unit->label,
-                }),
+            'itemNumber' => $product->item_number,
             'image' => $product->coverUrl(),
-            'unit' => ucfirst($word),
-            'tag' => match ($unit->type) {
-                SellingUnitType::Display => '#FCDCC5',
-                SellingUnitType::Carton => '#D3E6F7',
-                SellingUnitType::Single => '#CDEFE3',
-            },
-            'each' => Money::format($price->effectiveUnitCents).' each',
-            'wasEach' => $price->offer && $price->offer->type->value !== 'buy_x_get_one' && $price->effectiveUnitCents < $price->unitPriceCents ? Money::format($price->unitPriceCents) : null,
-            'deal' => $price->offer?->badgeText($unit),
-            'hint' => $priced->hint,
+            'href' => '/products/'.$product->slug,
+            'word' => $unit->soldBy($product),
+            'words' => $lot > 1 ? 'dozen' : $unit->words(2, $product),
+            'count' => $count,
+            'each' => Money::format(($freeOffer ? $price->unitPriceCents : $price->effectiveUnitCents) * $lot).' a '.$unit->soldBy($product),
+            'inside' => $unit->type !== SellingUnitType::Single ? $unit->base_qty.' '.$product->base_unit->plural($unit->base_qty).' in 1 '.$unit->soldBy($product) : null,
+            'colors' => $product->hasColors()
+                ? $line->items->map(fn ($i) => ['name' => $i->variant->name, 'count' => intdiv($i->quantity, $lot)])->values()->all()
+                : [],
+            'free' => $free > 0 ? $free.' of your '.$count.' '.($lot > 1 ? 'dozen' : $unit->words($count, $product)).' '.($free === 1 ? 'is' : 'are').' free' : null,
+            'hint' => $free > 0 || $priced->hint === null ? null : ucfirst($priced->hint),
             'q' => $line->quantity,
             'step' => max(1, $unit->order_step),
             'min' => max(1, $unit->min_qty),
             'total' => Money::format($price->totalCents),
             'was' => $price->savingCents() > 0 ? Money::format($price->regularCents) : null,
-            'href' => '/products/'.$product->slug,
         ];
     }
 
     /** @return array<string, mixed> */
     public static function presentSummary(CartSummary $summary, User $user): array
     {
-        $progress = $summary->progress();
         $shipping = $summary->cartShippingCents();
         $exempt = $user->company?->isTaxExempt() ?? false;
 
         return [
-            'lineCount' => count($summary->lines),
-            'pieceCount' => array_sum(array_map(fn (PricedLine $l) => $l->line->quantity * $l->line->sellingUnit->base_qty, $summary->lines)),
-            'progress' => $progress,
+            'regular' => Money::format($summary->subtotalCents + $summary->discountCents),
             'savings' => $summary->discountCents > 0 ? Money::format($summary->discountCents) : null,
-            'subtotal' => Money::format($summary->subtotalCents),
             'subtotalCents' => $summary->subtotalCents,
-            'shipping' => $summary->isEmpty() ? '—' : ($shipping === 0 ? 'Free' : Money::format($shipping)),
-            'shipNote' => $summary->hasFreeShipping() ? 'Free over '.Money::format($summary->freeShippingCents) : 'Ground, 3–5 business days',
-            'tax' => '$0.00',
-            'taxNote' => $exempt ? 'Exempt with your resale certificate' : 'Calculated at checkout',
+            'shipping' => $shipping === 0 ? 'Free' : Money::format($shipping),
+            'exempt' => $exempt,
             'total' => Money::format($summary->subtotalCents + $shipping),
             'ready' => $summary->meetsMinimum(),
-            'groundOnly' => $summary->groundOnly,
+            // Null when something in the cart may not fly (perfume).
+            'express' => Shipping::isAvailable(ShippingMethod::Express, $summary->groundOnly)
+                ? Money::format(Shipping::cost(ShippingMethod::Express, $summary->subtotalCents)) : null,
         ];
     }
 }

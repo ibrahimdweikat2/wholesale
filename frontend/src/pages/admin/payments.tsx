@@ -1,157 +1,441 @@
+import { Camera, Check, Mail } from 'lucide-react';
+import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
-import { advancePayment } from '@/features/admin/adminThunks';
-import { useVisit } from '@/hooks/use-visit';
+import { Link } from '@/components/link';
+import { AdminTitle, HowTo, Tabs } from '@/components/lw/admin';
+import { Confirm } from '@/components/lw/confirm';
+import { Button, DataTable, Note, Status, TextField } from '@/components/lw/kit';
+import type { Tone } from '@/components/lw/kit';
+import { advancePayment, remindPayment } from '@/features/admin/adminThunks';
+import { plural } from '@/lib/money';
 import { apiUrl } from '@/lib/http';
-import { useState } from 'react';
-import { Btn, PillGroup, StatCard } from '@/components/lw/ui';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
 
-type Open = { id: number; number: string; amount: string; method: string; color: string; who: string; when: string; isCheck: boolean; photo: string | null; status: string; stage: string; reference: string | null; label: string; needsRef: boolean };
+type Open = {
+    id: number;
+    number: string;
+    amount: string;
+    who: string;
+    placed: string;
+    heldUntil: string | null;
+    late: boolean;
+    lastDay: boolean;
+    isCheck: boolean;
+    photo: string | null;
+    /** "waiting", or "received": the check is deposited and has to clear. */
+    status: string;
+    sentOn: string | null;
+    depositedOn: string | null;
+    reference: string | null;
+    needsRef: boolean;
+};
 type Props = {
     tab: string;
-    stats: { toAmount: string; toCount: number; zelle: number; checks: number; cardWeek: string; cardWeekCount: number };
+    stats: {
+        toAmount: string;
+        toCount: number;
+        zelle: number;
+        checks: number;
+        cardWeek: string;
+        cardWeekCount: number;
+    };
     tabs: { id: string; name: string; count: number }[];
     open: Open[];
-    confirmed: { id: number; number: string; amount: string; method: string; color: string; who: string; when: string; reference: string | null; photo: string | null }[];
-    card: { id: number; number: string; who: string; amount: string; card: string; status: string; color: string }[];
+    confirmed: {
+        id: number;
+        number: string;
+        amount: string;
+        method: string;
+        who: string;
+        when: string;
+        reference: string | null;
+        photo: string | null;
+    }[];
+    card: {
+        id: number;
+        number: string;
+        who: string;
+        amount: string;
+        card: string;
+        when: string;
+        state: string;
+        status: string;
+        refunded: string | null;
+    }[];
 };
 
-/** AdminPayments artboard. */
+const orderLink = (number: string) => <Link href={`/admin/orders?selected=${number}`}>{number}</Link>;
+
 export default function Payments({ tab, stats, tabs, open, confirmed, card }: Props) {
-    const go = useVisit();
+    const zelle = open.filter((p) => !p.isCheck);
+    const checks = open.filter((p) => p.isCheck);
 
     return (
         <>
             <Head title="Payments" />
-            <AdminTitle title="Payments" sub="Card payments confirm themselves through Stripe. Zelle and checks wait here until you match them to an order." />
-            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard label="To confirm" value={stats.toAmount} sub={`${stats.toCount} payments`} tint="#FCDCC5" />
-                <StatCard label="Zelle waiting" value={stats.zelle} sub="Match the memo to the order" tint="#D3E6F7" />
-                <StatCard label="Checks in progress" value={stats.checks} sub="Photo received or clearing" tint="#F6EBB5" />
-                <StatCard label="Card this week" value={stats.cardWeek} sub={`${stats.cardWeekCount} payments · Stripe`} muted />
-            </div>
-            <div className="mt-[22px]">
-                <PillGroup size="sm" options={tabs} value={tab} onChange={(t) => go('/admin/payments', { tab: t })} />
-            </div>
+            <AdminTitle
+                title="Payments to check"
+                sub="Card payments confirm themselves. Zelle and checks need your eyes."
+            />
+            <Tabs
+                label="Which payments"
+                tabs={tabs}
+                value={tab}
+                href={(id) => (id === 'confirm' ? '/admin/payments' : `/admin/payments?tab=${id}`)}
+            />
 
-            {tab === 'confirm' && (
-                <div className="mt-4 flex flex-col gap-3">
-                    {open.length === 0 && <Card className="text-center text-base">Every Zelle and check payment is matched. Paid orders moved to the packing queue.</Card>}
-                    {open.map((p) => (
-                        <OpenRow key={p.id} p={p} />
-                    ))}
-                </div>
+            {tab === 'confirm' && open.length === 0 && (
+                <Note tone="ok">
+                    <b>Every payment is checked</b>
+                    <p>Orders paid with Zelle or a check show up here.</p>
+                </Note>
             )}
-
-            {tab === 'done' && (
-                <Card className="mt-4 overflow-x-auto py-2 md:py-2">
-                    <div className="min-w-[620px]">
-                        {confirmed.length === 0 && <p className="py-4 text-sm text-mute">No confirmed offline payments yet.</p>}
-                        {confirmed.map((p) => (
-                            <div key={p.id} className="grid grid-cols-[80px_1.1fr_1fr_1.4fr_1.4fr] items-center gap-3 border-b border-line py-3.5 text-sm last:border-0">
-                                <span className="rounded-full py-1 text-center text-xs font-semibold" style={{ background: p.color }}>
-                                    {p.method}
-                                </span>
-                                <span className="font-semibold">{p.number}</span>
-                                <span>{p.amount}</span>
-                                <span className="text-mute">
-                                    {p.who}
-                                    {p.reference && ` · ref ${p.reference}`}
-                                    {p.photo && (
-                                        <>
-                                            {' · '}
-                                            <a href={apiUrl(p.photo)} target="_blank" rel="noreferrer" className="underline">
-                                                photo
-                                            </a>
-                                        </>
-                                    )}
-                                </span>
-                                <span>
-                                    <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold">{p.when}</span>
-                                </span>
-                            </div>
+            {tab === 'confirm' && zelle.length > 0 && (
+                <>
+                    <HowTo
+                        title="How do I check a Zelle payment?"
+                        steps={[
+                            'Open the bank account and look at the Zelle payments you received.',
+                            'Find one with the same amount and the order number in the memo.',
+                            <>
+                                Press <b>The money arrived</b>. The order moves to packing and the store gets an email.
+                            </>,
+                        ]}
+                    />
+                    <section aria-label="Zelle payments">
+                        <h2>{plural(zelle.length, 'Zelle payment')}</h2>
+                        <ul className="flow-2 mt-4">
+                            {zelle.map((p) => (
+                                <Zelle key={p.id} p={p} />
+                            ))}
+                        </ul>
+                    </section>
+                </>
+            )}
+            {tab === 'confirm' && checks.length > 0 && (
+                <section aria-label="Checks">
+                    <h2>{checks.length === 1 ? 'One check to look at' : `${checks.length} checks to look at`}</h2>
+                    <ul className="flow-2 mt-4">
+                        {checks.map((p) => (
+                            <CheckCard key={p.id} p={p} />
                         ))}
-                    </div>
-                </Card>
+                    </ul>
+                </section>
             )}
+
+            {tab === 'done' &&
+                (confirmed.length ? (
+                    <DataTable
+                        caption="Payments you confirmed"
+                        minWidth={820}
+                        columns={[
+                            { label: 'Order', width: 15 },
+                            { label: 'Store', width: 27 },
+                            { label: 'Paid with', width: 24 },
+                            { label: 'Date', width: 18 },
+                            { label: 'Amount', width: 16, right: true },
+                        ]}
+                        rows={confirmed.map((p) => ({
+                            key: p.id,
+                            cells: [
+                                orderLink(p.number),
+                                p.who,
+                                <span key="m">
+                                    {p.method}
+                                    {p.reference && (
+                                        <span className="block text-sm text-mute">Number {p.reference}</span>
+                                    )}
+                                    {p.photo && (
+                                        <a
+                                            href={apiUrl(p.photo)}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex min-h-11 items-center text-link underline"
+                                        >
+                                            See the photo<span className="sr-only"> of the check for {p.number}</span>
+                                        </a>
+                                    )}
+                                </span>,
+                                p.when,
+                                <b key="a" className="tabular-nums">
+                                    {p.amount}
+                                </b>,
+                            ],
+                        }))}
+                    />
+                ) : (
+                    <Note>
+                        <b>Nothing here yet</b>
+                        <p>Zelle payments and checks that you confirm are listed here.</p>
+                    </Note>
+                ))}
 
             {tab === 'card' && (
-                <Card className="mt-4 overflow-x-auto py-2 md:py-2">
-                    <div className="min-w-[620px]">
-                        {card.length === 0 && <p className="py-4 text-sm text-mute">No card payments yet.</p>}
-                        {card.map((p) => (
-                            <div key={p.id} className="grid grid-cols-[1fr_1.4fr_1fr_1.2fr_1fr] items-center gap-3 border-b border-line py-3.5 text-sm last:border-0">
-                                <span className="font-semibold">{p.number}</span>
-                                <span className="text-mute">{p.who}</span>
-                                <span className="font-semibold">{p.amount}</span>
-                                <span>{p.card}</span>
-                                <span>
-                                    <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: p.color }}>
-                                        {p.status}
-                                    </span>
-                                </span>
-                            </div>
-                        ))}
-                        <div className="py-3.5 text-[13px] text-mute">Refunds and disputes are handled in the Stripe dashboard.</div>
-                    </div>
-                </Card>
+                <>
+                    <p>
+                        <b className="tabular-nums">{stats.cardWeek}</b> came in by card in the last 7 days, from{' '}
+                        {plural(stats.cardWeekCount, 'payment')}.
+                    </p>
+                    {card.length ? (
+                        <DataTable
+                            caption="Card payments"
+                            minWidth={820}
+                            columns={[
+                                { label: 'Order', width: 15 },
+                                { label: 'Store', width: 27 },
+                                { label: 'Card', width: 20 },
+                                { label: 'Date', width: 10 },
+                                { label: 'State', width: 14 },
+                                { label: 'Amount', width: 14, right: true },
+                            ]}
+                            rows={card.map((p) => ({
+                                key: p.id,
+                                cells: [
+                                    orderLink(p.number),
+                                    p.who,
+                                    p.card,
+                                    p.when,
+                                    <CardState key="s" state={p.state} label={p.status} />,
+                                    <span key="a" className="tabular-nums">
+                                        <b>{p.amount}</b>
+                                        {p.refunded && (
+                                            <span className="block text-sm text-mute">{p.refunded} given back</span>
+                                        )}
+                                    </span>,
+                                ],
+                            }))}
+                        />
+                    ) : (
+                        <Note>
+                            <b>No card payments yet</b>
+                            <p>They show up here by themselves.</p>
+                        </Note>
+                    )}
+                    <HowTo
+                        title="How do I give money back to a card?"
+                        steps={[
+                            'Open your Stripe account and look for the payment.',
+                            'Give back the whole amount or part of it. The card gets it in 5 to 10 days.',
+                            'Cancel the order here if it was not sent yet, so the products go back on sale.',
+                        ]}
+                    />
+                </>
             )}
         </>
     );
 }
 
-function OpenRow({ p }: { p: Open }) {
-    const [ref, setRef] = useState(p.reference ?? '');
+const CARD_TONE: Record<string, Tone> = { paid: 'ok', failed: 'bad', refunded: 'off' };
+
+const CardState = ({ state, label }: { state: string; label: string }) => (
+    <Status tone={CARD_TONE[state] ?? 'wait'}>{label}</Status>
+);
+
+/** When it was placed, how long the products are held, and what the store told us. */
+function Facts({ p }: { p: Open }) {
+    return (
+        <>
+            <p className="mt-2">
+                Placed on {p.placed}.{' '}
+                {p.late
+                    ? 'It was not paid in time, so the products are back on sale.'
+                    : p.heldUntil && `We hold the products until ${p.lastDay ? 'today' : p.heldUntil}.`}
+            </p>
+            {(p.sentOn || p.lastDay || p.late) && (
+                <div className="row mt-2 gap-2">
+                    {p.sentOn && <Status tone="ok">Store says it is sent, {p.sentOn}</Status>}
+                    {p.lastDay && <Status tone="bad">Last day</Status>}
+                    {p.late && <Status tone="bad">Not paid in time</Status>}
+                </div>
+            )}
+        </>
+    );
+}
+
+function useWork() {
     const [busy, setBusy] = useState(false);
+
+    return {
+        busy,
+        run: (change: Promise<unknown>) => {
+            setBusy(true);
+            void change.finally(() => setBusy(false));
+        },
+    };
+}
+
+function Zelle({ p }: { p: Open }) {
     const dispatch = useAppDispatch();
+    const { busy, run } = useWork();
+    const [number, setNumber] = useState('');
 
     return (
-        <Card className="flex animate-pop flex-wrap items-center gap-4 py-[18px] md:py-[18px]">
-            <span className="w-16 rounded-full py-1.5 text-center text-[13px] font-semibold" style={{ background: p.color }}>
-                {p.method}
-            </span>
-            <div className="min-w-0 flex-[1_1_220px]">
-                <div className="text-base font-semibold">
-                    {p.number} · {p.amount}
+        <li className="card flex flex-col justify-between gap-4">
+            <div className="row spread top">
+                <div className="min-w-0 flex-[1_1_260px]">
+                    <h3 className="text-[1.3125rem]">
+                        {orderLink(p.number)} · {p.who}
+                    </h3>
+                    <Facts p={p} />
                 </div>
-                <div className="text-[13px] text-mute">
-                    {p.who} · {p.when}
+                <div>
+                    <p className="text-sm text-mute">Look for this amount</p>
+                    <b className="block text-[1.875rem] leading-[1.15] tabular-nums">{p.amount}</b>
+                    <p className="text-sm text-mute">Memo: {p.number}</p>
                 </div>
-                {p.isCheck && <span className="mt-1.5 inline-block rounded-full bg-surface px-3 py-1 text-xs font-semibold">{p.stage}</span>}
             </div>
-            {p.photo ? (
-                <a href={apiUrl(p.photo)} target="_blank" rel="noreferrer" className="flex-[0_0_160px]" aria-label={`Open the check photo of ${p.number}`}>
-                    <img src={apiUrl(p.photo)} alt={`Check for ${p.number}`} className="h-[84px] w-[160px] rounded-xl border border-line bg-surface object-cover" />
-                </a>
-            ) : (
-                <div className="flex-[0_0_160px] text-[13px]">
-                    <div className="text-mute">{p.isCheck ? 'Check photo' : 'Look for memo'}</div>
-                    <div className="font-semibold">{p.isCheck ? 'Not uploaded yet' : p.number}</div>
+            <div className="stack gap-4">
+                <TextField
+                    label="Number of the payment in the bank"
+                    optional
+                    value={number}
+                    maxLength={80}
+                    autoComplete="off"
+                    onChange={(e) => setNumber(e.target.value)}
+                />
+                <div className="row top gap-3">
+                    <Confirm
+                        icon={Check}
+                        full="phone"
+                        disabled={busy}
+                        aria-label={`The money for ${p.number} arrived`}
+                        question={`Did you see ${p.amount} in the bank? The order moves to packing.`}
+                        yes="Yes, it arrived"
+                        no="Not yet"
+                        onYes={() =>
+                            run(
+                                dispatch(
+                                    advancePayment({ id: p.id, expected_status: p.status, reference: number.trim() }),
+                                ),
+                            )
+                        }
+                    >
+                        The money arrived
+                    </Confirm>
+                    <Button
+                        kind="secondary"
+                        icon={Mail}
+                        full="phone"
+                        disabled={busy}
+                        aria-label={`The money for ${p.number} is not there yet, remind the store`}
+                        onClick={() => run(dispatch(remindPayment({ id: p.id, about: 'money' })))}
+                    >
+                        Not there yet, remind the store
+                    </Button>
                 </div>
-            )}
-            {p.needsRef ? (
-                <label className="label flex-[0_1_220px]">
-                    {p.isCheck ? 'Check number' : 'Zelle confirmation'}
-                    <input className="field" value={ref} onChange={(e) => setRef(e.target.value)} placeholder={p.isCheck ? 'e.g. 1042' : 'From your bank app'} />
-                </label>
-            ) : (
-                <div className="flex-[0_1_220px] text-[13px]">
-                    <div className="text-mute">Check number</div>
-                    <div className="font-semibold">{p.reference}</div>
-                </div>
-            )}
-            <div className="flex items-center gap-2">
-                <Btn
-                    disabled={busy || (p.needsRef && !ref)}
-                    onClick={() => {
-                        setBusy(true);
-                        void dispatch(advancePayment({ id: p.id, expected_status: p.status, reference: ref })).finally(() => setBusy(false));
-                    }}
-                >
-                    {p.label}
-                </Btn>
             </div>
-        </Card>
+        </li>
+    );
+}
+
+function CheckCard({ p }: { p: Open }) {
+    const dispatch = useAppDispatch();
+    const { busy, run } = useWork();
+    const [number, setNumber] = useState(p.reference ?? '');
+    const [missing, setMissing] = useState(false);
+    const deposited = p.status === 'received';
+    const next = () => run(dispatch(advancePayment({ id: p.id, expected_status: p.status, reference: number.trim() })));
+
+    return (
+        <li className="card">
+            <div className="row top gap-6">
+                {p.photo ? (
+                    <a href={apiUrl(p.photo)} target="_blank" rel="noreferrer" className="block w-[260px] max-w-full">
+                        <img
+                            src={apiUrl(p.photo)}
+                            alt={`Check for ${p.number}`}
+                            className="aspect-[2.2/1] w-full rounded-[10px] border border-control bg-surface object-contain"
+                        />
+                        <span className="mt-1 inline-flex min-h-11 items-center text-link underline">
+                            See it bigger
+                        </span>
+                    </a>
+                ) : (
+                    <div className="own-picture aspect-[2.2/1]! min-h-0! w-[260px] max-w-full p-3!">
+                        <Camera size={34} aria-hidden />
+                        <b>No photo yet</b>
+                        <span>The store has to add it</span>
+                    </div>
+                )}
+                <div className="min-w-0 flex-[1_1_260px]">
+                    <div className="row spread top gap-2">
+                        <h3 className="text-[1.3125rem]">
+                            {orderLink(p.number)} · {p.who}
+                        </h3>
+                        <b className="text-[1.3125rem] tabular-nums">{p.amount}</b>
+                    </div>
+                    {deposited ? (
+                        <p className="mt-2">
+                            You deposited check number {p.reference}
+                            {p.depositedOn && ` on ${p.depositedOn}`}. It takes 3 to 5 business days to clear.
+                        </p>
+                    ) : (
+                        <>
+                            <Facts p={p} />
+                            {p.photo && (
+                                <p className="mt-2">
+                                    Deposit the photo in the bank app, then write the number of the check here.
+                                </p>
+                            )}
+                        </>
+                    )}
+                    {!deposited && p.photo && (
+                        <TextField
+                            box="mt-4"
+                            label="Check number"
+                            hint="At the top right of the check"
+                            value={number}
+                            maxLength={80}
+                            inputMode="numeric"
+                            autoComplete="off"
+                            error={missing && !number.trim() ? 'Write the check number first.' : undefined}
+                            onChange={(e) => setNumber(e.target.value)}
+                        />
+                    )}
+                    <div className="row top mt-4 gap-3">
+                        {deposited ? (
+                            <Confirm
+                                icon={Check}
+                                full="phone"
+                                disabled={busy}
+                                question={`Is ${p.amount} in the bank for good? The order moves to packing.`}
+                                yes="Yes, it cleared"
+                                no="Not yet"
+                                onYes={next}
+                            >
+                                The check cleared
+                            </Confirm>
+                        ) : p.photo ? (
+                            <Button
+                                icon={Check}
+                                full="phone"
+                                disabled={busy}
+                                onClick={() => (number.trim() ? next() : setMissing(true))}
+                            >
+                                I deposited it
+                            </Button>
+                        ) : null}
+                        {!deposited && (
+                            <Button
+                                kind="secondary"
+                                icon={Mail}
+                                full="phone"
+                                disabled={busy}
+                                onClick={() =>
+                                    run(dispatch(remindPayment({ id: p.id, about: p.photo ? 'photo' : 'money' })))
+                                }
+                            >
+                                {p.photo ? 'The photo is not clear' : 'Remind the store'}
+                            </Button>
+                        )}
+                    </div>
+                    {!deposited && p.photo && (
+                        <p className="mt-2 text-sm text-mute">
+                            “The photo is not clear” sends the store an email and asks for a new one.
+                        </p>
+                    )}
+                </div>
+            </div>
+        </li>
     );
 }

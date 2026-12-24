@@ -110,7 +110,7 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 ### `brands`
 
 `name`, `slug` (unique), `logo_path` null (the initial letter is used without a logo), `website`, `origin_country`, `about` (text),
-`show_in_strip` (bool), `sort`.
+`show_in_strip` (bool), `sort`. `website`, `origin_country`, `about` and `show_in_strip` are left from the first design: no screen fills or shows them now.
 
 ### `categories`
 
@@ -118,9 +118,9 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 |---|---|---|
 | parent_id | fk categories null | "Inside another category" |
 | name, slug | string | slug unique |
-| tile_color | enum | `mint` #CDEFE3, `peach` #FCDCC5, `butter` #F6EBB5, `sky` #D3E6F7, `blush` #F9D3DF, `sage` #E3E8D0 |
+| tile_color | enum | `mint` #CDEFE3, `peach` #FCDCC5, `butter` #F6EBB5, `sky` #D3E6F7, `blush` #F9D3DF, `sage` #E3E8D0. Not used by the new design; new categories get the default |
 | cover_path | string null | |
-| show_on_home | bool | Home tile |
+| show_on_home | bool | Not used by the new design: the home page shows every category |
 | dozen_mode | enum | `off`, `whole` (one price for 12: Lip gloss, Lip oil), `each` (12 at a time, priced each: Hair beads), see [05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads) |
 | is_active, sort | | |
 
@@ -204,7 +204,7 @@ Unique `(product_id, type)`.
 | unit_scope | enum | `any`, `single`, `display`, `carton` |
 | starts_at, ends_at | timestamp null | |
 | show_on_sales | bool | |
-| mention_in_top_bar | bool | |
+| mention_in_top_bar | bool | Not used by the new design: an offer gets a poster instead (`home_posters`) |
 | paused_at | timestamp null | |
 | created_by | fk users | |
 
@@ -298,11 +298,12 @@ and the audit trail.
 | method | enum | `card`, `zelle`, `check` |
 | status | enum | card: `processing`, `paid`, `failed`, `refunded`; zelle: `waiting`, `paid`; check: `waiting` (photo received), `received` (deposited), `cleared` |
 | amount_cents | int | |
-| reference | string null | Zelle confirmation or check number |
+| reference | string null | Zelle confirmation (optional) or check number (required) |
 | check_photo | string null | Path on the private disk. Required at checkout; empty on check orders placed before December 2026 |
 | stripe_payment_intent_id | string null unique | |
 | card_brand, card_last4 | string null | From the PaymentIntent's charge |
 | refunded_cents | int | default 0 |
+| buyer_sent_at | timestamp null | Zelle: the store pressed "I sent the money" |
 | received_at, confirmed_at | timestamp null | |
 | confirmed_by | fk users null | |
 
@@ -314,9 +315,20 @@ and the audit trail.
 
 ### `top_bar_messages`
 
-`text_desktop` (≤ 200), `text_mobile` (≤ 100), `link_target` (`none`, `sales`, `catalog`, `apply`), `link_text`,
-`color` (`ink`, `mint`, `peach`, `butter`, `sky`, `blush`), `is_live`, `show_everywhere`, `published_at`,
-`unpublished_at`, `published_by`. The current bar is the latest live row. Earlier rows make up "Earlier messages".
+`text_desktop` and `text_mobile` (the same text now, at most 80 letters on the form), `link_target` (`none`, `sales`, `catalog`, `category`, `product`,
+`apply`), `link_id` null (the category or product), `link_text`, `ends_at` null (the end of the last day at the store), `color` (always `ink` for new
+messages), `is_live`, `show_everywhere`, `published_at`, `unpublished_at`, `published_by`. The newest row is the current message; it shows while it is live and
+`ends_at` has not passed. Earlier rows make up "Earlier messages".
+
+### `home_posters`
+
+`offer_id` (fk, cascade), `kind` (`ready` words and product photos, `own` pictures), `look` (`purple`, `pink`, `gold`), `big`, `name`, `line`, `button` (null: written from
+the offer), `image_path`, `image_phone_path`, `alt` (own pictures), `is_on`, `sort`. See [05 §11](05-business-rules.md#11-home-page-posters-and-category-pictures).
+
+### `home_pictures`
+
+`category_id` (fk, cascade: the category it opens), `image_path` (computer), `image_phone_path` (phone), `alt` (what the picture says), `is_on`, `sort`. It took the place of
+`home_photos` (ADR-035).
 
 ### `settings`
 
@@ -328,8 +340,9 @@ and the audit trail.
 | `order_rules` | minimum_cents `[25000]`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
 | `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to |
 | `tax` | require_certificate_to_approve `false`, charge_tax_without_certificate `true` |
-| `alerts` | new_order `true`, new_application `true`, offline_payment_paid `false` |
-| `appearance` | palette `category_pastels` |
+| `alerts` | new_order `true`, new_application `true`, money_sent `true`, offline_payment_paid `false` |
+| `appearance` | palette `purple_gold` |
+| `home` | started `false` (the admin has opened Home page), posters_auto `true`, pictures_auto `true`, look_picture `null` (path of the own picture of all products; null = the ready one) (the swipers move by themselves) |
 | `calendar` | holidays `[dates]` |
 
 ### `tax_rates`

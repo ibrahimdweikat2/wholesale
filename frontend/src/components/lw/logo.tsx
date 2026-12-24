@@ -10,23 +10,20 @@ import { cn } from '@/lib/utils';
  * artwork's purple cannot be read on dark surfaces.
  *
  * Set the size with a height class and keep `w-auto`. `sizes` is the width it is shown at, so small
- * logos download the small file. `tag` is a small label under the logo ("Admin").
+ * logos download the small file.
  */
 export function Logo({
     onDark = false,
     className,
     sizes = '170px',
-    tag,
-    tagClass,
 }: {
     onDark?: boolean;
     className?: string;
     sizes?: string;
-    tag?: string;
-    tagClass?: string;
 }) {
     const [small, large] = onDark ? [onDark480, onDark960] : [onLight480, onLight960];
-    const image = (
+
+    return (
         <img
             src={large}
             srcSet={`${small} 480w, ${large} 960w`}
@@ -36,16 +33,5 @@ export function Logo({
             alt="AMANA Trading & Wholesale"
             className={cn('h-[52px] w-auto max-w-none shrink-0', className)}
         />
-    );
-
-    if (!tag) {
-        return image;
-    }
-
-    return (
-        <span className="inline-flex flex-col gap-2">
-            {image}
-            <span className={cn('text-[11px] leading-none font-semibold tracking-[1.5px] uppercase', tagClass)}>{tag}</span>
-        </span>
     );
 }

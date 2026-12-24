@@ -1,57 +1,146 @@
+import { Check } from 'lucide-react';
 import { Head } from '@/components/head';
-import { Link } from '@/components/link';
-import { cn } from '@/lib/utils';
+import { useContact } from '@/components/lw/contact';
+import { ButtonLink, HowSteps, Note, Tracker } from '@/components/lw/kit';
+import { CopyButton } from '@/components/lw/order-summary';
+import { useSession } from '@/hooks/use-session';
+import { plural } from '@/lib/money';
 
 type Props = {
-    order: { number: string; total: string; method: string; paid: boolean; holdUntil: string | null };
-    doneLine: string;
-    pay: { title: string; text: string } | null;
-    timeline: { name: string; sub: string; done: boolean }[];
+    order: {
+        number: string;
+        total: string;
+        method: 'card' | 'zelle' | 'check';
+        paid: boolean;
+        /** "Today" or "December 19" */
+        placedOn: string;
+        holdUntil: string | null;
+    };
+    pay: { zelleTo: string; zelleName: string; holdDays: number };
+    pickup: boolean;
+    express: boolean;
 };
 
-/** Checkout confirmation (second state of the Checkout artboard). */
-export default function Confirmation({ order, doneLine, pay, timeline }: Props) {
+export default function Confirmation({ order, pay, pickup, express }: Props) {
+    const { store, auth } = useSession();
+    const { words } = useContact();
+    const zelle = order.method === 'zelle';
+    const check = order.method === 'check';
+    const waiting = zelle ? 'Waiting for you' : check ? '3 to 5 business days' : 'Waiting for your bank';
+
     return (
-        <main className="mx-auto max-w-[760px] px-4 pt-16 pb-20 text-center md:px-8">
+        <div className="page-wrap pb-[60px]">
             <Head title={`Order ${order.number} placed`} />
-            <div className="mx-auto flex size-[84px] animate-rise items-center justify-center rounded-full bg-mint">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#111111" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M5 12.5l4.5 4.5L19 7.5" />
-                </svg>
-            </div>
-            <h1 className="mt-[22px] font-display text-[44px] leading-none tracking-tight md:text-[52px]">Order {order.number} placed</h1>
-            <p className="mt-2.5 text-[17px] text-mute">{doneLine}</p>
-
-            {pay && (
-                <div className="mt-7 rounded-[22px] bg-peach px-6 py-[22px] text-left text-[15px] leading-relaxed text-[#111]">
-                    <div className="text-[13px] font-semibold tracking-[1px]">NEXT STEP · {pay.title}</div>
-                    <div className="mt-1.5">{pay.text}</div>
-                    <div className="mt-3 flex flex-wrap gap-2.5">
-                        <span className="rounded-full bg-white px-3.5 py-2 text-sm font-semibold">Amount {order.total}</span>
-                        <span className="rounded-full bg-white px-3.5 py-2 text-sm font-semibold">Memo {order.number}</span>
-                        {order.holdUntil && <span className="rounded-full bg-white px-3.5 py-2 text-sm font-semibold">Stock held until {order.holdUntil}</span>}
-                    </div>
+            <div className="row top nowrap mt-8">
+                <span className="number-badge size-[52px]! bg-ok!">
+                    <Check size={30} aria-hidden />
+                </span>
+                <div>
+                    <h1>Your order is placed</h1>
+                    <p className="lead mt-2">
+                        Order number <b className="text-ink">{order.number}</b>. We sent the details to{' '}
+                        {auth.user?.email ?? 'your email'}.
+                    </p>
                 </div>
-            )}
-
-            <ol className="mt-8 grid grid-cols-2 gap-2 text-left sm:grid-cols-4">
-                {timeline.map((t) => (
-                    <li key={t.name}>
-                        <div className={cn('h-1.5 rounded', t.done ? 'bg-done' : 'bg-[#E6E6E2]')} />
-                        <div className="mt-2.5 text-sm font-semibold">{t.name}</div>
-                        <div className="text-xs text-mute">{t.sub}</div>
-                    </li>
-                ))}
-            </ol>
-
-            <div className="mt-9 flex flex-wrap justify-center gap-3">
-                <Link href="/account/orders" className="btn inline-flex h-[52px] items-center rounded-full bg-ink px-[26px] text-[15px] font-semibold text-canvas">
-                    View my orders
-                </Link>
-                <Link href="/catalog" className="btn inline-flex h-[52px] items-center rounded-full border-[1.5px] border-ink px-[26px] text-[15px] font-semibold">
-                    Back to the catalog
-                </Link>
             </div>
-        </main>
+
+            <div className="split even mt-6">
+                <section className="card important">
+                    {zelle && !order.paid ? (
+                        <>
+                            <h2>Now send {order.total} with Zelle</h2>
+                            <div className="mt-4">
+                                <HowSteps
+                                    steps={[
+                                        'Open the Zelle page in your bank app.',
+                                        <>
+                                            Send the money to <b className="break-words">{pay.zelleTo}</b> (
+                                            {pay.zelleName}).
+                                            <br />
+                                            <CopyButton text={pay.zelleTo}>Copy the address</CopyButton>
+                                        </>,
+                                        <>
+                                            Write <b>{order.number}</b> in the memo, so we know it is yours.
+                                            <br />
+                                            <CopyButton text={order.number}>Copy the order number</CopyButton>
+                                        </>,
+                                        <>
+                                            Then open your order here and press <b>I sent the money</b>.
+                                        </>,
+                                    ]}
+                                />
+                            </div>
+                            {order.holdUntil && (
+                                <Note tone="wait" className="mt-6">
+                                    <b>Please pay by {order.holdUntil}.</b>
+                                    <p>
+                                        We hold your products for {plural(pay.holdDays, 'business day')}. After that
+                                        they go back on sale.
+                                    </p>
+                                </Note>
+                            )}
+                        </>
+                    ) : check && !order.paid ? (
+                        <>
+                            <h2>We have the photo of your check</h2>
+                            <p className="mt-4">
+                                You have nothing more to do, and nothing to mail. We ship when the check for{' '}
+                                {order.total} clears, usually after 3 to 5 business days.
+                            </p>
+                            <p className="mt-3">
+                                If we cannot read the photo, we write to you and you can add a new one.
+                            </p>
+                        </>
+                    ) : order.paid ? (
+                        <>
+                            <h2>Your payment of {order.total} arrived</h2>
+                            <p className="mt-4">
+                                You have nothing more to do. We are packing your order
+                                {pickup ? ' and email you when it is ready.' : ' and email you the tracking number.'}
+                            </p>
+                        </>
+                    ) : (
+                        <>
+                            <h2>Your bank is checking the payment</h2>
+                            <p className="mt-4">
+                                This can take a few minutes. We email you as soon as the {order.total} arrive. You do
+                                not need to pay again.
+                            </p>
+                        </>
+                    )}
+                    {words && <p className="mt-6 text-mute">Do you need help? You can {words}.</p>}
+                </section>
+
+                <section className="card">
+                    <h2>What happens after that</h2>
+                    <div className="mt-6">
+                        <Tracker
+                            upright
+                            at={order.paid ? 2 : 1}
+                            steps={[
+                                { label: 'Order placed', note: order.placedOn },
+                                { label: 'Payment confirmed', note: order.paid ? 'Done' : waiting },
+                                { label: 'Packing', note: store.handling.replace('–', ' to ') },
+                                pickup
+                                    ? { label: 'Ready to pick up', note: 'We email you' }
+                                    : {
+                                          label: 'On the way',
+                                          note: express ? '1 to 2 business days' : '3 to 5 business days',
+                                      },
+                                { label: pickup ? 'Picked up' : 'Delivered', note: ' ' },
+                            ]}
+                        />
+                    </div>
+                    <div className="row mt-4 gap-3">
+                        <ButtonLink href={`/account/orders/${order.number}`} kind="secondary" full="phone">
+                            See my order
+                        </ButtonLink>
+                        <ButtonLink href="/catalog" kind="quiet" full="phone">
+                            Go back to the products
+                        </ButtonLink>
+                    </div>
+                </section>
+            </div>
+        </div>
     );
 }

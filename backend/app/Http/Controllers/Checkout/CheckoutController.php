@@ -38,7 +38,7 @@ class CheckoutController extends Controller
             return $this->goTo('/cart');
         }
         if (! $summary->meetsMinimum()) {
-            $this->toast($summary->isEmpty() ? 'Your order is empty.' : $summary->progress()['note'], 'info');
+            $this->toast($summary->isEmpty() ? 'Your cart is empty.' : $summary->progress()['note'], 'info');
 
             return $this->goTo('/cart');
         }
@@ -66,9 +66,9 @@ class CheckoutController extends Controller
                 'id' => $m->value,
                 'name' => $m->label(),
                 'sub' => match ($m) {
-                    PaymentMethod::Card => 'Visa, Mastercard, Amex · Stripe',
-                    PaymentMethod::Zelle => 'Pay from your bank app',
-                    PaymentMethod::Check => 'Upload a photo of the check',
+                    PaymentMethod::Card => 'Pay now on the next page. We ship sooner.',
+                    PaymentMethod::Zelle => 'Send the money from your bank app after you place the order.',
+                    PaymentMethod::Check => 'Take a photo of your check and add it here. You do not mail anything.',
                 },
             ], PlaceOrder::enabledMethods()),
             'payee' => [
@@ -86,6 +86,7 @@ class CheckoutController extends Controller
                 'taxMissing' => (object) $taxMissing,
                 'exempt' => $company->isTaxExempt(),
             ],
+            'groundOnly' => $summary->groundOnly,
             'states' => self::states(),
         ]);
     }

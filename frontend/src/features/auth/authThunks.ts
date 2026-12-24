@@ -21,7 +21,8 @@ function startSession<Arg>(type: string, call: (arg: Arg) => Promise<{ redirect?
             const result = await call(arg);
             dispatch(screensCleared());
             await dispatch(fetchSession());
-            navigateTo(result.redirect ?? '/');
+            // In place of the form: Back leads to the page before it.
+            navigateTo(result.redirect ?? '/', { replace: true });
 
             return result;
         } catch (error) {

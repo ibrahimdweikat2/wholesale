@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Account;
 use App\Enums\CompanyStatus;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\BusinessCalendar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -27,7 +28,7 @@ class AccountController extends Controller
         return $this->page([
             'status' => $company->status->value,
             'statusLabel' => $company->status->label(),
-            'submittedAt' => $application?->submitted_at->format('M j, Y'),
+            'submittedAt' => $application?->submitted_at->setTimezone(BusinessCalendar::timezone())->format('l, F j'),
             'note' => $application?->decision_note,
             'certificate' => $certificate ? ['name' => $certificate->original_name, 'status' => $certificate->status->label()] : null,
             'emailVerified' => $user->hasVerifiedEmail(),

@@ -21,7 +21,7 @@ class SpaAuthTest extends TestCase
 
         $this->postJson('/api/auth/login', ['email' => 'buyer@lumiere.test', 'password' => 'password'])
             ->assertOk()
-            ->assertJsonPath('redirect', '/catalog');
+            ->assertJsonPath('redirect', '/');
 
         $this->getJson('/api/session')->assertOk()
             ->assertJsonPath('auth.user.email', 'buyer@lumiere.test')
@@ -40,6 +40,14 @@ class SpaAuthTest extends TestCase
 
         $this->postJson('/api/auth/login', ['email' => 'warehouse@lumiere.test', 'password' => 'password'])
             ->assertOk()->assertJsonPath('redirect', '/admin/orders');
+    }
+
+    public function test_a_store_that_waits_for_approval_is_sent_to_its_application(): void
+    {
+        $this->seedEverything();
+
+        $this->postJson('/api/auth/login', ['email' => 'rose@lumiere.test', 'password' => 'password'])
+            ->assertOk()->assertJsonPath('redirect', '/account');
     }
 
     public function test_requests_without_a_stateful_origin_do_not_get_a_session(): void

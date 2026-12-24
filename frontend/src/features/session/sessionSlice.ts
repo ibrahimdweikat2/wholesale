@@ -17,14 +17,14 @@ const guest: SessionData = {
     can: { seePrices: false, order: false, staff: false, admin: false, superAdmin: false, packingOnly: false },
     cartCount: 0,
     cartQty: {},
+    cartTotal: null,
     ...rememberedShell(),
-    store: { minimum: 0, freeShipping: 0, approvalSla: '', siteName: 'AMANA' },
     passwordRules: '',
 };
 
 const initialState: SessionState = { status: 'idle', data: guest, adminCounts: null };
 
-type CartPayload = { cartCount: number; cartQty: Record<string, number> | object };
+type CartPayload = { cartCount: number; cartQty: Record<string, number> | object; cartTotal: number | null };
 
 /** Cart changes answer with the new badge and quantities (backend Controller::cartDone()). */
 function carriesCart(action: UnknownAction): action is UnknownAction & { payload: CartPayload } {
@@ -46,7 +46,14 @@ const sessionSlice = createSlice({
     reducers: {
         /** The API answered 401: the session cookie is gone. */
         sessionEnded: (state) => {
-            state.data = { ...state.data, auth: { user: null }, can: guest.can, cartCount: 0, cartQty: {} };
+            state.data = {
+                ...state.data,
+                auth: { user: null },
+                can: guest.can,
+                cartCount: 0,
+                cartQty: {},
+                cartTotal: null,
+            };
             state.adminCounts = null;
         },
     },
@@ -75,6 +82,7 @@ const sessionSlice = createSlice({
             })
             .addMatcher(carriesCart, (state, action) => {
                 state.data.cartCount = action.payload.cartCount;
+                state.data.cartTotal = action.payload.cartTotal ?? null;
                 state.data.cartQty = Array.isArray(action.payload.cartQty)
                     ? {}
                     : (action.payload.cartQty as Record<string, number>);

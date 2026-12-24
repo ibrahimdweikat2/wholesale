@@ -1,22 +1,24 @@
+import { Check, Eye, Mail } from 'lucide-react';
+import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
+import { Link } from '@/components/link';
+import { AdminTitle, BackLink, HowTo, Tabs, TwoLines, WithReason } from '@/components/lw/admin';
+import { Button, ButtonLink, CheckRow, DataTable, Note, Status, TextField } from '@/components/lw/kit';
 import { decideApplication } from '@/features/admin/adminThunks';
-import { useVisit } from '@/hooks/use-visit';
-import { FileText } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Btn, Initial, PillGroup, tint } from '@/components/lw/ui';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
-import { cn } from '@/lib/utils';
+import { telHref } from '@/lib/store-text';
 
 type Detail = {
     id: number;
-    initial: string;
     name: string;
     type: string;
+    /** "Wednesday, December 23 at 3:40 PM" */
     sent: string;
-    state: string;
-    stateColor: string;
+    late: boolean;
+    state: 'pending' | 'info_requested' | 'approved' | 'declined';
     open: boolean;
+    decided: string | null;
+    companyId: number | null;
     contact: { name: string | null; email: string | null; phone: string | null };
     ein: string | null;
     address: { line1: string; line2: string } | null;
@@ -25,183 +27,321 @@ type Detail = {
     checklist: Record<string, boolean>;
     note: string | null;
 };
-
 type Props = {
     tab: string;
     tabs: { id: string; name: string; count: number }[];
-    list: { id: number; initial: string; name: string; type: string; sent: string; hasCert: boolean }[];
+    list: {
+        id: number;
+        name: string;
+        where: string;
+        sent: string;
+        late: boolean;
+        ein: string | null;
+        hasCert: boolean;
+    }[];
     selected: Detail | null;
-    /** Admin → Settings → Tax. Off by default: a store may have no certificate. */
+    /** Admin → Settings → Sales tax. Off by default: a store may have no certificate. */
     certificateRequired: boolean;
 };
 
-const CHECKS: [string, string][] = [
-    ['ein_matches', 'EIN looks up to the same business name'],
-    ['certificate_valid', 'Resale certificate is signed and not expired'],
-    ['storefront_address', 'Address is a store or salon, not a home'],
-];
+/** Stores that asked for an account, and one of them when an address has ?selected=. */
+export default function NewStores(props: Props) {
+    return props.selected ? (
+        <OneStore key={props.selected.id} store={props.selected} certificateRequired={props.certificateRequired} />
+    ) : (
+        <StoreList {...props} />
+    );
+}
 
-/** AdminApplications artboard. */
-export default function Applications({ tab, tabs, list, selected, certificateRequired }: Props) {
-    const [checks, setChecks] = useState<Record<string, boolean>>(selected?.checklist ?? {});
-    const [expires, setExpires] = useState(selected?.certificate?.expires ?? '');
-    const [note, setNote] = useState('');
-    const [busy, setBusy] = useState(false);
-    const dispatch = useAppDispatch();
-    const go = useVisit();
+const EMPTY: Record<string, [string, string]> = {
+    pending: ['No store is waiting', 'New stores show up here, and we email you about them.'],
+    info: ['No open questions', 'Stores you asked something are listed here until they answer.'],
+    approved: ['No approved stores yet', 'You find them under Customers too.'],
+    declined: ['No refused stores', 'A store you refuse can correct its details and apply again.'],
+};
 
-    useEffect(() => {
-        setChecks(selected?.checklist ?? {});
-        setExpires(selected?.certificate?.expires ?? '');
-        setNote('');
-    }, [selected?.id]);
-
-    const act = (decision: 'approve' | 'request-document' | 'decline', data: Record<string, unknown>) => {
-        if (!selected) return;
-        setBusy(true);
-        void dispatch(decideApplication({ id: selected.id, decision, ...data })).finally(() => setBusy(false));
-    };
+function StoreList({ tab, tabs, list, certificateRequired }: Props) {
+    const waiting = tab === 'pending' || tab === 'info';
+    const [title, text] = EMPTY[tab] ?? EMPTY.pending;
 
     return (
         <>
-            <Head title="Account applications" />
-            <AdminTitle title="Account applications" sub="Approve stores that sell to the public: check the EIN and that the address is a real shop or salon." />
-            <div className="mt-[18px]">
-                <PillGroup size="sm" options={tabs} value={tab} onChange={(t) => go('/admin/applications', { tab: t })} />
-            </div>
-
-            <div className="mt-4 flex flex-col items-start gap-[18px] lg:flex-row">
-                <Card className="w-full p-2 md:p-2 lg:w-[360px]">
-                    {list.length === 0 && <div className="px-3 py-6 text-[15px] text-mute">Nothing here yet.</div>}
-                    {list.map((a) => (
-                        <button
-                            key={a.id}
-                            type="button"
-                            aria-pressed={selected?.id === a.id}
-                            onClick={() => go('/admin/applications', { tab, selected: a.id }, { preserveState: true })}
-                            className={cn('flex w-full items-center gap-3 rounded-2xl p-3 text-left hover:bg-[#FAF9F6]', selected?.id === a.id && 'bg-surface')}
-                        >
-                            <Initial letter={a.initial} color={tint(a.id)} size={44} />
-                            <span className="min-w-0 flex-1">
-                                <span className="block text-[15px] font-semibold">{a.name}</span>
-                                <span className="block text-xs text-mute">
-                                    {a.type} · sent {a.sent}
-                                </span>
-                            </span>
-                            {(a.hasCert || certificateRequired) && (
-                                <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: a.hasCert ? '#CDEFE3' : '#FCDCC5' }}>
-                                    {a.hasCert ? 'Certificate' : 'No certificate'}
-                                </span>
-                            )}
-                        </button>
-                    ))}
-                </Card>
-
-                {selected && (
-                    <Card className="flex w-full min-w-0 flex-1 animate-pop flex-col gap-[18px]">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="flex items-center gap-3.5">
-                                <Initial letter={selected.initial} color={tint(selected.id)} size={56} />
-                                <div>
-                                    <h2 className="text-2xl font-semibold">{selected.name}</h2>
-                                    <div className="text-sm text-mute">
-                                        {selected.type} · sent {selected.sent}
-                                    </div>
-                                </div>
-                            </div>
-                            <span className="rounded-full px-3 py-1.5 text-xs font-semibold" style={{ background: selected.stateColor }}>
-                                {selected.state}
-                            </span>
-                        </div>
-
-                        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-                            <Fact k="Contact" v={selected.contact.name} s={[selected.contact.email, selected.contact.phone].filter(Boolean).join(' · ')} />
-                            <Fact k="EIN" v={selected.ein} s="Check the name on the IRS letter" />
-                            <Fact k="Store address" v={selected.address?.line1} s={selected.address?.line2} />
-                            <Fact k="Website or social" v={selected.website ?? '—'} s="Should show a retail shop" />
-                        </div>
-
-                        <div className="flex items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed p-4" style={{ borderColor: selected.certificate || !certificateRequired ? '#D9D8D3' : '#F2A97C' }}>
-                            <FileText className="size-[34px] shrink-0" aria-hidden />
-                            <div className="flex-1">
-                                <div className="text-[15px] font-semibold">{selected.certificate?.name ?? 'No resale certificate'}</div>
-                                <div className="text-[13px] text-mute">
-                                    {selected.certificate
-                                        ? `${selected.certificate.status}${selected.certificate.state ? ` · ${selected.certificate.state}` : ''}`
-                                        : certificateRequired
-                                          ? 'Ask the store to upload one before approving'
-                                          : 'Optional. The store can add one later under Business documents'}
-                                </div>
-                            </div>
-                            {selected.certificate && (
-                                <a href={selected.certificate.url} target="_blank" rel="noreferrer" className="text-sm font-semibold underline">
-                                    Open file
-                                </a>
-                            )}
-                        </div>
-
-                        <fieldset className="flex flex-col gap-1">
-                            <legend className="mb-1.5 text-[15px] font-semibold">Review checklist</legend>
-                            {CHECKS.filter(([k]) => k !== 'certificate_valid' || selected.certificate || certificateRequired).map(([k, label]) => (
-                                <label key={k} className="flex min-h-9 items-center gap-2.5 text-sm">
-                                    <input type="checkbox" className="size-[18px]" checked={!!checks[k]} disabled={!selected.open} onChange={(e) => setChecks({ ...checks, [k]: e.target.checked })} />
-                                    {label}
-                                </label>
-                            ))}
-                        </fieldset>
-
-                        {selected.open ? (
-                            <>
-                                <div className={cn('grid gap-3', selected.certificate && 'sm:grid-cols-2')}>
-                                    {selected.certificate && (
-                                        <label className="label">
-                                            Certificate expires on
-                                            <input className="field" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-                                        </label>
-                                    )}
-                                    <label className="label">
-                                        <span>Message to the store <span className="hint">(for "ask" or "decline")</span></span>
-                                        <input className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Please upload a signed certificate" />
-                                    </label>
-                                </div>
-                                <div className="flex flex-wrap gap-2.5">
-                                    <Btn size="lg" disabled={busy} onClick={() => act('approve', { checklist: checks, certificate_expires: expires || null })}>
-                                        Approve account
-                                    </Btn>
-                                    <Btn size="lg" variant="outline" disabled={busy} onClick={() => act('request-document', { note })}>
-                                        Ask for a document
-                                    </Btn>
-                                    <button
-                                        type="button"
-                                        disabled={busy || !note}
-                                        title={note ? undefined : 'Write the reason in "Message to the store" first'}
-                                        onClick={() => act('decline', { note })}
-                                        className="h-[50px] px-4 text-[15px] font-semibold text-danger underline"
-                                    >
-                                        Decline
-                                    </button>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="rounded-2xl px-4 py-3.5 text-sm leading-normal" style={{ background: selected.stateColor }}>
-                                {selected.state === 'Approved' && 'Approved. A welcome email went to the contact, and wholesale prices are visible to this store.'}
-                                {selected.state === 'Declined' && `Declined. ${selected.note ?? ''}`}
-                            </div>
-                        )}
-                        {selected.state === 'Asked for a document' && selected.note && <p className="text-sm text-mute">Asked: {selected.note}</p>}
-                    </Card>
-                )}
-            </div>
+            <Head title="New stores" />
+            <AdminTitle
+                title="New stores"
+                sub="These stores want to buy from you. They see no prices until you approve them."
+            />
+            <Tabs
+                label="Which stores"
+                tabs={tabs}
+                value={tab}
+                href={(id) => (id === 'pending' ? '/admin/applications' : `/admin/applications?tab=${id}`)}
+            />
+            {list.length ? (
+                <DataTable
+                    caption={tabs.find((t) => t.id === tab)?.name ?? 'Stores'}
+                    minWidth={820}
+                    columns={[
+                        { label: 'Store', width: 34 },
+                        { label: 'Sent', width: 18 },
+                        { label: 'Tax number (EIN)', width: 20 },
+                        { label: 'Certificate', width: 14 },
+                        { label: '', width: 14, right: true },
+                    ]}
+                    rows={list.map((a) => ({
+                        key: a.id,
+                        cells: [
+                            <TwoLines key="n" second={a.where}>
+                                {a.name}
+                            </TwoLines>,
+                            <span key="s">
+                                {a.sent}
+                                {a.late && (
+                                    <span className="block">
+                                        <Status tone="bad">Answer today</Status>
+                                    </span>
+                                )}
+                            </span>,
+                            <span key="e" className="tabular-nums">
+                                {a.ein ?? 'Not given'}
+                            </span>,
+                            a.hasCert ? 'Sent' : 'Not sent',
+                            <ButtonLink
+                                key="b"
+                                kind={waiting ? 'main' : 'secondary'}
+                                href={`/admin/applications?selected=${a.id}`}
+                                aria-label={`${waiting ? 'Check' : 'Open'} ${a.name}`}
+                            >
+                                {waiting ? 'Check' : 'Open'}
+                            </ButtonLink>,
+                        ],
+                    }))}
+                />
+            ) : (
+                <Note tone={tab === 'pending' ? 'ok' : 'info'}>
+                    <b>{title}</b>
+                    <p>{text}</p>
+                </Note>
+            )}
+            <HowTo
+                title="What should I look at before I approve?"
+                steps={[
+                    'Is it a real store? Look at its website or its address on a map.',
+                    'Does the tax number belong to that name?',
+                    certificateRequired
+                        ? 'Is the resale certificate signed and still valid? Your settings ask for one.'
+                        : 'A resale certificate is optional. With it, the store pays no sales tax.',
+                ]}
+            />
         </>
     );
 }
 
-function Fact({ k, v, s }: { k: string; v?: string | null; s?: string | null }) {
+function OneStore({ store, certificateRequired }: { store: Detail; certificateRequired: boolean }) {
+    const dispatch = useAppDispatch();
+    const [checks, setChecks] = useState<Record<string, boolean>>(store.checklist);
+    const [expires, setExpires] = useState(store.certificate?.expires ?? '');
+    const [busy, setBusy] = useState(false);
+    const certificate = store.certificate;
+
+    const decide = (decision: 'approve' | 'request-document' | 'decline', body: Record<string, unknown>) => {
+        setBusy(true);
+        void dispatch(decideApplication({ id: store.id, decision, ...body })).finally(() => setBusy(false));
+    };
+    const check = (key: string, label: string, hint?: string) => (
+        <CheckRow
+            checked={!!checks[key]}
+            disabled={!store.open}
+            hint={hint}
+            onChange={(e) => setChecks({ ...checks, [key]: e.target.checked })}
+        >
+            {label}
+        </CheckRow>
+    );
+
     return (
-        <div className="rounded-2xl bg-surface px-4 py-3.5">
-            <div className="text-xs text-mute">{k}</div>
-            <div className="mt-1 text-[15px] font-semibold break-words">{v ?? '—'}</div>
-            {s && <div className="text-[13px] break-words">{s}</div>}
-        </div>
+        <>
+            <Head title={store.name} />
+            <div>
+                <BackLink href="/admin/applications">Back to the new stores</BackLink>
+                <AdminTitle
+                    title={store.name}
+                    sub={`Sent on ${store.sent}.${store.late ? ' Please answer today.' : ''}`}
+                />
+            </div>
+            {store.state === 'approved' && (
+                <Note tone="ok">
+                    <b>This store is approved{store.decided && ` since ${store.decided}`}</b>
+                    <p>
+                        It sees the prices and can order.{' '}
+                        {store.companyId && (
+                            <Link
+                                href={`/admin/customers?selected=${store.companyId}`}
+                                className="font-bold text-link underline"
+                            >
+                                Open this customer
+                            </Link>
+                        )}
+                    </p>
+                </Note>
+            )}
+            {store.state === 'declined' && (
+                <Note tone="bad">
+                    <b>You refused this store{store.decided && ` on ${store.decided}`}</b>
+                    {store.note && <p>We wrote to them: {store.note}</p>}
+                    <p>They can correct their details and apply again.</p>
+                </Note>
+            )}
+            {store.state === 'info_requested' && (
+                <Note tone="wait">
+                    <b>We wait for an answer of this store</b>
+                    <p>{store.note ? `You asked: ${store.note}` : 'You asked for a resale certificate.'}</p>
+                </Note>
+            )}
+            <div className="master-detail">
+                <div className="stack gap-6">
+                    <section className="card">
+                        <h2>What the store told us</h2>
+                        <dl className="facts-list mt-4">
+                            <dt>Kind of store</dt>
+                            <dd>{store.type}</dd>
+                            <dt>Address</dt>
+                            <dd>
+                                {store.address ? (
+                                    <>
+                                        {store.address.line1}, {store.address.line2}
+                                        <br />
+                                        <a
+                                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${store.address.line1}, ${store.address.line2}`)}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex min-h-11 items-center text-link underline"
+                                        >
+                                            See it on a map
+                                        </a>
+                                    </>
+                                ) : (
+                                    'Not given'
+                                )}
+                            </dd>
+                            <dt>Tax number (EIN)</dt>
+                            <dd className="tabular-nums">{store.ein ?? 'Not given'}</dd>
+                            <dt>Contact</dt>
+                            <dd>
+                                {store.contact.name}
+                                {store.contact.phone && (
+                                    <>
+                                        ,{' '}
+                                        <a
+                                            href={telHref(store.contact.phone)}
+                                            className="whitespace-nowrap text-link underline"
+                                        >
+                                            {store.contact.phone}
+                                        </a>
+                                    </>
+                                )}
+                            </dd>
+                            <dt>Email</dt>
+                            <dd className="break-all">{store.contact.email}</dd>
+                            <dt>Website or social page</dt>
+                            <dd className="break-all">{store.website ?? 'Not given'}</dd>
+                        </dl>
+                    </section>
+                    <section className="card">
+                        <div className="row spread">
+                            <h2>Resale certificate</h2>
+                            {certificate && (
+                                <a
+                                    href={certificate.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="btn secondary full-phone"
+                                >
+                                    <Eye size={22} aria-hidden />
+                                    <span>Open the file</span>
+                                </a>
+                            )}
+                        </div>
+                        {certificate ? (
+                            <>
+                                <p className="mt-2 break-all">
+                                    {certificate.name}
+                                    {certificate.state && `, from ${certificate.state}`}
+                                </p>
+                                {store.open && (
+                                    <TextField
+                                        box="mt-4 max-w-[320px]"
+                                        type="date"
+                                        label="Good until"
+                                        hint="The date printed on the paper"
+                                        value={expires}
+                                        onChange={(e) => setExpires(e.target.value)}
+                                    />
+                                )}
+                            </>
+                        ) : (
+                            <p className="mt-2">
+                                {certificateRequired
+                                    ? 'The store did not send one. Your settings ask for it, so ask the store before you approve.'
+                                    : 'The store did not send one. It is optional: the store can add it later under Business documents.'}
+                            </p>
+                        )}
+                    </section>
+                </div>
+                {store.open && (
+                    <aside className="card">
+                        <h2>Did you check these?</h2>
+                        <div className="mt-2">
+                            {check('storefront_address', 'The store is real', 'Website, map or phone call')}
+                            {check('ein_matches', 'The tax number matches the name')}
+                            {(certificate || certificateRequired) &&
+                                check('certificate_valid', 'The certificate is readable and still valid')}
+                        </div>
+                        <div className="stack mt-4 gap-3">
+                            <Button
+                                big
+                                full
+                                icon={Check}
+                                disabled={busy}
+                                onClick={() =>
+                                    decide('approve', { checklist: checks, certificate_expires: expires || null })
+                                }
+                            >
+                                Approve this store
+                            </Button>
+                            <WithReason
+                                kind="secondary"
+                                full
+                                icon={Mail}
+                                busy={busy}
+                                label="What do you want to ask?"
+                                hint="The store gets it by email, with a button to add a paper."
+                                placeholder="Please send a photo of your business license"
+                                send="Send the question"
+                                onSend={(note) => decide('request-document', { note })}
+                            >
+                                Ask the store a question
+                            </WithReason>
+                            <WithReason
+                                kind="danger"
+                                danger
+                                full
+                                busy={busy}
+                                label="Why do you refuse it?"
+                                hint="The store gets this by email."
+                                placeholder="We only sell to stores with a shop"
+                                send="Refuse this store"
+                                onSend={(note) => decide('decline', { note })}
+                            >
+                                Refuse
+                            </WithReason>
+                        </div>
+                        <p className="mt-4 text-sm text-mute">
+                            After you approve, the store gets an email and sees the prices right away.
+                        </p>
+                    </aside>
+                )}
+            </div>
+        </>
     );
 }

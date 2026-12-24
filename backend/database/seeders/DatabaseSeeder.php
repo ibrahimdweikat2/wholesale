@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(DesignCatalogSeeder::class);
+        $this->call(HomePicturesSeeder::class);
 
         if (DemoAccountsSeeder::allowed()) {
             $this->call(DemoAccountsSeeder::class);

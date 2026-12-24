@@ -1,97 +1,333 @@
+import { Check, CreditCard, Printer, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
+import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
-import { uploadCheckPhoto } from '@/features/account/accountThunks';
-import { reorder } from '@/features/cart/cartThunks';
-import type { OrderDetailData } from '@/components/lw/order-detail';
-import { OrderLines, OrderSteps, OrderTotals } from '@/components/lw/order-detail';
 import { CheckPhotoField } from '@/components/lw/check-photo-field';
-import { Btn, Pill } from '@/components/lw/ui';
-import { useState } from 'react';
+import { Confirm } from '@/components/lw/confirm';
+import { useContact } from '@/components/lw/contact';
+import { Button, ButtonLink, DataTable, HowSteps, Note, Tracker } from '@/components/lw/kit';
+import { OrderStatus } from '@/components/lw/order-status';
+import { CopyButton, OrderTotals } from '@/components/lw/order-summary';
+import { cancelOrder, sayMoneySent, uploadCheckPhoto } from '@/features/account/accountThunks';
+import { reorder } from '@/features/cart/cartThunks';
+import type { OrderDetail } from '@/types';
 
+type Pay = {
+    method: 'zelle' | 'check';
+    total: string;
+    zelleTo: string;
+    zelleName: string;
+    checkTo: string;
+    checkPhoto: string | null;
+    canUploadCheck: boolean;
+    canSaySent: boolean;
+    /** "Tuesday, December 22" */
+    sentOn: string | null;
+    holdUntil: string | null;
+};
 type Props = {
-    order: OrderDetailData;
-    pay: { method: string; text: string; checkPhoto: string | null; canUploadCheck: boolean; holdUntil: string | null } | null;
+    order: OrderDetail;
+    placedBy: string | null;
+    canCancel: boolean;
+    pay: Pay | null;
     canPayCard: boolean;
 };
 
-export default function OrderShow({ order, pay, canPayCard }: Props) {
+const TRACK: Record<string, (number: string) => string> = {
+    UPS: (n) => `https://www.ups.com/track?tracknum=${n}`,
+    FedEx: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}`,
+    USPS: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`,
+};
+/** Where the order is: how many steps are behind it. */
+const AT: Record<string, number> = { awaiting_payment: 1, paid: 2, packing: 2, shipped: 3, delivered: 5 };
+
+export default function OrderShow({ order, placedBy, canCancel, pay, canPayCard }: Props) {
     const dispatch = useAppDispatch();
-    const [uploading, setUploading] = useState(false);
+    const { words } = useContact();
+    const [busy, setBusy] = useState(false);
+    const pickup = order.shipMethod === 'pickup';
+    const cancelled = order.status === 'cancelled';
+    const link = order.carrier && order.tracking && TRACK[order.carrier]?.(encodeURIComponent(order.tracking));
+
+    const run = (action: Promise<unknown>) => {
+        setBusy(true);
+        void action.finally(() => setBusy(false));
+    };
 
     return (
         <>
             <Head title={`Order ${order.number}`} />
-            <Link href="/account/orders" className="text-sm font-semibold underline">
-                All orders
-            </Link>
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-[44px] leading-none tracking-tight">Order {order.number}</h1>
-                <Pill color={order.color}>{order.buyerStatus}</Pill>
+            <div>
+                <Link href="/account/orders" className="font-bold text-link underline print:hidden">
+                    Back to my orders
+                </Link>
+                <div className="row mt-2 gap-4">
+                    <h1>Order {order.number}</h1>
+                    <OrderStatus status={order.status} label={order.buyerStatus} />
+                </div>
+                <p className="mt-2 text-mute">
+                    Placed on {order.date}
+                    {placedBy && ` by ${placedBy}`}
+                    {order.po && ` · Your PO number: ${order.po}`}
+                </p>
             </div>
-            <p className="mt-2 text-[15px] text-mute">
-                Placed {order.date} · {order.pay} · {order.ship}
-            </p>
 
-            {pay && (
-                <div className="mt-6 rounded-[22px] bg-peach px-6 py-5 text-[15px] leading-relaxed text-[#111]">
-                    <div className="text-[13px] font-semibold tracking-[1px]">{pay.checkPhoto ? 'PAYMENT' : 'HOW TO PAY'} · {pay.method.toUpperCase()}</div>
-                    <div className="mt-1.5">{pay.text}</div>
-                    {pay.canUploadCheck && (
-                        <div className="mt-3 max-w-[560px]">
-                            <CheckPhotoField
-                                current={pay.checkPhoto}
-                                busy={uploading}
-                                onPick={(photo) => {
-                                    setUploading(true);
-                                    void dispatch(uploadCheckPhoto({ number: order.number, photo })).finally(() => setUploading(false));
-                                }}
+            {cancelled ? (
+                <Note tone="info">
+                    <b>This order was cancelled.</b>
+                    {order.cancelReason && <p>{order.cancelReason}</p>}
+                </Note>
+            ) : (
+                <div className="flow-2 align-top print:hidden">
+                    {pay && <PayCard order={order} pay={pay} busy={busy} run={run} />}
+                    {canPayCard && (
+                        <section className="card important">
+                            <h2>Your card payment is not finished</h2>
+                            <p className="mt-2">
+                                Pay {order.total} to finish this order. If it is not paid within an hour, the order is
+                                cancelled and you can order again.
+                            </p>
+                            <ButtonLink
+                                href={`/checkout/orders/${order.number}/pay`}
+                                icon={CreditCard}
+                                full="phone"
+                                className="mt-6"
+                            >
+                                Pay by card
+                            </ButtonLink>
+                        </section>
+                    )}
+                    {order.tracking && (
+                        <section className="card important">
+                            <h2>
+                                {order.status === 'delivered' ? 'Your box was delivered' : 'Your box is on the way'}
+                            </h2>
+                            <p className="mt-2">
+                                {order.carrier} brings it. Tracking number:{' '}
+                                <b className="break-all">{order.tracking}</b>
+                            </p>
+                            <div className="row mt-2 gap-3">
+                                <CopyButton text={order.tracking}>Copy the number</CopyButton>
+                                {link && (
+                                    <a href={link} target="_blank" rel="noreferrer" className="btn small mt-2">
+                                        See where it is
+                                        <span className="sr-only"> (opens the page of {order.carrier})</span>
+                                    </a>
+                                )}
+                            </div>
+                        </section>
+                    )}
+                    <section className={pay || canPayCard || order.tracking ? 'card' : 'card all'}>
+                        <h2>Where is my order?</h2>
+                        <div className="mt-6">
+                            <Tracker
+                                upright={Boolean(pay || canPayCard || order.tracking)}
+                                at={AT[order.status] ?? 1}
+                                steps={[
+                                    { label: 'Order placed', note: order.date },
+                                    {
+                                        label: 'Payment confirmed',
+                                        note:
+                                            order.status !== 'awaiting_payment'
+                                                ? 'Done'
+                                                : pay?.sentOn
+                                                  ? 'We are looking for it'
+                                                  : pay?.checkPhoto
+                                                    ? 'Waiting for the bank'
+                                                    : 'Waiting for you',
+                                    },
+                                    { label: 'Packing' },
+                                    pickup ? { label: 'Ready to pick up' } : { label: 'On the way' },
+                                    { label: pickup ? 'Picked up' : 'Delivered' },
+                                ]}
                             />
                         </div>
-                    )}
-                    {pay.holdUntil && <div className="mt-2 text-sm font-semibold">Your stock is held until {pay.holdUntil}.</div>}
-                </div>
-            )}
-            {canPayCard && (
-                <div className="mt-6 flex flex-wrap items-center gap-3 rounded-[22px] bg-peach px-6 py-5 text-[#111]">
-                    <span className="flex-1 text-[15px]">The card payment for this order is not finished.</span>
-                    <Link href={`/checkout/orders/${order.number}/pay`} className="btn inline-flex h-11 items-center rounded-full bg-[#111] px-5 text-sm font-semibold text-white">
-                        Pay by card
-                    </Link>
+                    </section>
                 </div>
             )}
 
-            <div className="mt-6 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-                <section className="rounded-[22px] border border-line p-5">
-                    <h2 className="mb-3.5 text-lg font-semibold">Items</h2>
-                    <OrderLines lines={order.lines} />
-                    <div className="mt-4">
+            <section className="card">
+                <h2>What you ordered</h2>
+                <div className="mt-4">
+                    <DataTable
+                        caption="Products in this order"
+                        minWidth={560}
+                        columns={[
+                            { label: 'Product', width: 46 },
+                            { label: 'How many', width: 22 },
+                            { label: 'Price', width: 16, right: true },
+                            { label: 'Total', width: 16, right: true },
+                        ]}
+                        rows={order.lines.map((l, i) => ({
+                            key: i,
+                            cells: [
+                                <span key="p" className="row nowrap gap-3">
+                                    {l.img ? (
+                                        <LazyImage src={l.img} alt="" className="thumb" />
+                                    ) : (
+                                        <span className="thumb" />
+                                    )}
+                                    <span>
+                                        {l.name}
+                                        {l.item && (
+                                            <span className="block text-sm font-normal text-mute">Item {l.item}</span>
+                                        )}
+                                    </span>
+                                </span>,
+                                <span key="q">
+                                    {l.amount}
+                                    {l.colors && <span className="block text-sm text-mute">{l.colors}</span>}
+                                    {l.deal && <span className="block text-sm font-bold text-ok">{l.deal}</span>}
+                                </span>,
+                                l.eachText,
+                                <span key="t">
+                                    {l.t}
+                                    {l.was && (
+                                        <s className="block text-sm text-mute">
+                                            <span className="sr-only">Before the offer: </span>
+                                            {l.was}
+                                        </s>
+                                    )}
+                                </span>,
+                            ],
+                        }))}
+                    />
+                </div>
+                <div className="grid-2 one-on-phone mt-6">
+                    <div>
+                        <h3>{pickup ? 'You pick it up' : 'Send to'}</h3>
+                        <p>{order.shipToLabel}</p>
+                        {order.shipMethod !== 'pickup' && <p className="mt-2">{order.ship}</p>}
+                        <h3 className="mt-4">Paid with</h3>
+                        <p>{order.pay}</p>
+                    </div>
+                    <div>
                         <OrderTotals order={order} />
                     </div>
-                </section>
-                <section className="flex flex-col gap-4 rounded-[22px] bg-surface p-5">
-                    <OrderSteps steps={order.steps} />
-                    <div className="text-sm leading-relaxed">
-                        <b className="font-semibold">{order.shipMethod === 'pickup' ? 'Pickup' : 'Ship to'}</b>
-                        <br />
-                        {order.shipToLabel}
-                    </div>
-                    {order.tracking && (
-                        <div className="text-sm">
-                            <b className="font-semibold">Tracking</b>
-                            <br />
-                            {order.carrier} · {order.tracking}
-                        </div>
-                    )}
-                    {order.po && <div className="text-sm">PO {order.po}</div>}
-                    {order.cancelReason && <div className="text-sm text-danger">Cancelled: {order.cancelReason}</div>}
-                    {['delivered', 'shipped', 'paid', 'packing'].includes(order.status) && (
-                        <Btn variant="outline" onClick={() => void dispatch(reorder(order.number))}>
-                            Reorder these items
-                        </Btn>
-                    )}
-                </section>
+                </div>
+            </section>
+
+            <div className="row top gap-3 print:hidden">
+                {order.status !== 'awaiting_payment' && (
+                    <Button
+                        kind="secondary"
+                        icon={RotateCcw}
+                        full="phone"
+                        disabled={busy}
+                        onClick={() => run(dispatch(reorder(order.number)))}
+                    >
+                        Add these to my cart
+                    </Button>
+                )}
+                <Button kind="secondary" icon={Printer} full="phone" onClick={() => window.print()}>
+                    Print this order
+                </Button>
+                {canCancel && (
+                    <Confirm
+                        kind="danger"
+                        full="phone"
+                        disabled={busy}
+                        question={
+                            pay?.method === 'zelle'
+                                ? 'Cancel this order? Do this only if you did not send the money.'
+                                : 'Cancel this order? We will not use the photo of your check.'
+                        }
+                        yes="Yes, cancel the order"
+                        onYes={() => run(dispatch(cancelOrder(order.number)))}
+                    >
+                        Cancel this order
+                    </Confirm>
+                )}
             </div>
+            {words && <p className="text-mute print:hidden">Is something wrong with this order? You can {words}.</p>}
         </>
+    );
+}
+
+function PayCard({
+    order,
+    pay,
+    busy,
+    run,
+}: {
+    order: OrderDetail;
+    pay: Pay;
+    busy: boolean;
+    run: (action: Promise<unknown>) => void;
+}) {
+    const dispatch = useAppDispatch();
+    const hold = pay.holdUntil && (
+        <p className="mt-2">
+            We hold your products until <b>{pay.holdUntil}</b>.
+        </p>
+    );
+
+    if (pay.method === 'zelle') {
+        return pay.sentOn ? (
+            <section className="card important">
+                <h2>We are looking for your payment</h2>
+                <p className="mt-2">
+                    You told us on {pay.sentOn} that you sent {pay.total} with Zelle. We email you when it arrives. You
+                    have nothing more to do.
+                </p>
+            </section>
+        ) : (
+            <section className="card important">
+                <h2>Send {pay.total} with Zelle</h2>
+                {hold}
+                <div className="mt-4">
+                    <HowSteps
+                        steps={[
+                            <>
+                                In your bank app, send <b>{pay.total}</b> to{' '}
+                                <b className="break-words">{pay.zelleTo}</b> ({pay.zelleName}).
+                                <br />
+                                <CopyButton text={pay.zelleTo}>Copy the address</CopyButton>
+                            </>,
+                            <>
+                                Write <b>{order.number}</b> in the memo.
+                                <br />
+                                <CopyButton text={order.number}>Copy the order number</CopyButton>
+                            </>,
+                            'Press the button below, so we look for it right away.',
+                        ]}
+                    />
+                </div>
+                {pay.canSaySent && (
+                    <Button
+                        icon={Check}
+                        full="phone"
+                        className="mt-6"
+                        disabled={busy}
+                        onClick={() => run(dispatch(sayMoneySent(order.number)))}
+                    >
+                        I sent the money
+                    </Button>
+                )}
+            </section>
+        );
+    }
+
+    return (
+        <section className="card important">
+            <h2>{pay.checkPhoto ? 'We have the photo of your check' : 'Add a photo of your check'}</h2>
+            <p className="mt-2">
+                {pay.checkPhoto
+                    ? `You have nothing more to do, and nothing to mail. We ship when the check for ${pay.total} clears, usually after 3 to 5 business days.`
+                    : `Write a check for ${pay.total} to ${pay.checkTo} and take a photo of the front. You do not mail it.`}
+            </p>
+            {!pay.checkPhoto && hold}
+            {pay.canUploadCheck && (
+                <div className="mt-4">
+                    <CheckPhotoField
+                        current={pay.checkPhoto}
+                        busy={busy}
+                        onPick={(photo) => run(dispatch(uploadCheckPhoto({ number: order.number, photo })))}
+                    />
+                </div>
+            )}
+        </section>
     );
 }

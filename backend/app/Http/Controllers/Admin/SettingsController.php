@@ -43,9 +43,9 @@ class SettingsController extends Controller
             'stripeTestMode' => str_contains((string) config('cashier.secret'), '_test_'),
             'stripeWebhook' => filled(config('cashier.webhook.secret')),
             'team' => User::whereIn('role', [Role::Admin, Role::SuperAdmin])->orderByDesc('role')->orderBy('name')->get()
-                ->map(fn (User $u) => ['id' => $u->id, 'initial' => mb_strtoupper(mb_substr($u->name, 0, 1)), 'name' => $u->name, 'email' => $u->email, 'role' => $u->roleLabel(), 'you' => $u->id === $user->id, 'canManage' => $this->canManage($user, $u)]),
+                ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->isSuperAdmin() ? 'super_admin' : ($u->admin_scope ? 'packing' : 'admin'), 'you' => $u->id === $user->id, 'canManage' => $this->canManage($user, $u)]),
             'invites' => TeamInvitation::whereNull('company_id')->whereNull('accepted_at')->where('expires_at', '>', now())->get()
-                ->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'role' => $i->admin_scope ? 'Admin · packing only' : $i->role->label(), 'canCancel' => $this->canCancel($user, $i)]),
+                ->map(fn (TeamInvitation $i) => ['id' => $i->id, 'email' => $i->email, 'role' => $i->role === Role::SuperAdmin ? 'super_admin' : ($i->admin_scope ? 'packing' : 'admin'), 'canCancel' => $this->canCancel($user, $i)]),
             'canGrantSuperAdmin' => $user->isSuperAdmin(),
             // Every state, with the sales tax rate in percent; null = no rate yet, so stores without a certificate cannot order there.
             'taxRates' => TaxRate::percentByState(CheckoutController::states()),
@@ -82,6 +82,7 @@ class SettingsController extends Controller
             'tax.charge_tax_without_certificate' => ['required', 'boolean'],
             'alerts.new_order' => ['required', 'boolean'],
             'alerts.new_application' => ['required', 'boolean'],
+            'alerts.money_sent' => ['required', 'boolean'],
             'alerts.offline_payment_paid' => ['required', 'boolean'],
             'tax_rates' => ['sometimes', 'array:'.implode(',', CheckoutController::states())],
             'tax_rates.*' => ['nullable', 'numeric', 'min:0', 'max:20'],
@@ -109,7 +110,7 @@ class SettingsController extends Controller
             }
         });
         Audit::log('settings.updated', null, $data);
-        $this->toast('Settings saved.');
+        $this->toast('Saved. The store follows these rules now.');
 
         return $this->done();
     }
@@ -157,7 +158,7 @@ class SettingsController extends Controller
         if ($data['role'] === 'remove') {
             $member->delete();
             Audit::log('team.removed', null, ['email' => $member->email]);
-            $this->toast($member->name.' was removed.');
+            $this->toast($member->name.' cannot open the back office any more.');
 
             return $this->done();
         }
@@ -167,7 +168,7 @@ class SettingsController extends Controller
             'admin_scope' => $data['role'] === 'packing' ? AdminScope::Packing : null,
         ]);
         Audit::log('team.role_changed', $member, ['role' => $data['role']]);
-        $this->toast($member->name.' is now '.$member->fresh()->roleLabel().'.');
+        $this->toast('Saved for '.$member->name.'.');
 
         return $this->done();
     }

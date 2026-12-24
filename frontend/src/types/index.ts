@@ -23,6 +23,26 @@ export type TopBar = {
     showEverywhere: boolean;
 } | null;
 
+/** The store's rules and contacts (Admin → Settings). Null: not filled in yet, so leave the sentence out. */
+export type StoreInfo = {
+    minimum: number;
+    freeShipping: number;
+    approvalSla: string;
+    siteName: string;
+    phone: string | null;
+    email: string | null;
+    warehouse: string | null;
+    groundCents: number;
+    expressCents: number;
+    pickup: boolean;
+    handling: string;
+    holdDays: number;
+    payBy: ('card' | 'zelle' | 'check')[];
+};
+
+/** "Shop by category". A category without a photo of its own has up to 4 photos of its products. */
+export type CategoryLink = { name: string; slug: string; count: number; images: string[] };
+
 export type AdminCounts = { orders: number; applications: number; payments: number; customers: number };
 
 /** GET /api/session: what every screen shares (backend: App/Support/SessionPayload.php). */
@@ -32,9 +52,13 @@ export type SessionData = {
     can: Can;
     cartCount: number;
     cartQty: Record<string, number>;
+    /** Null for everybody who may not order: it is a wholesale price. */
+    cartTotal: number | null;
     topBar: TopBar;
     theme: { key: string; vars: Record<string, string> };
-    store: { minimum: number; freeShipping: number; approvalSla: string; siteName: string };
+    store: StoreInfo;
+    categories: CategoryLink[];
+    productCount: number;
     passwordRules: string;
 };
 
@@ -69,9 +93,12 @@ export type ProductCardData = {
     image: string | null;
     category: string;
     categorySlug: string;
-    badge: { text: string; color: string } | null;
+    badge: { text: string } | null;
     deal: string | null;
     packText: string;
+    /** What is counted inside a dozen, box or carton: "pieces", "packs", "bottles". */
+    pieces: string;
+    hasColors: boolean;
     variantsText: string | null;
     inStock: boolean;
     groundOnly: boolean;
@@ -80,3 +107,75 @@ export type ProductCardData = {
     units: UnitInfo[];
 };
 
+export type PosterData = {
+    id: number | null;
+    kind: 'ready' | 'own';
+    look: 'purple' | 'pink' | 'gold';
+    big: string;
+    name: string;
+    line: string;
+    button: string;
+    href: string;
+    images: string[];
+    /** "Buy 5, get 1 free": the 5, for the drawing. */
+    buy: number | null;
+    image: string | null;
+    imagePhone: string | null;
+    alt: string | null;
+};
+
+/** A wide picture at the top of the home page that opens a category. */
+export type CategoryPictureData = { image: string; imagePhone: string; alt: string; href: string };
+
+export type OrderStep = { name: string; done: boolean };
+
+/** One order as buyers and staff see it (backend: Account/OrderController::presentDetail). */
+export type OrderDetail = {
+    number: string;
+    date: string;
+    status: string;
+    statusLabel: string;
+    buyerStatus: string;
+    pay: string;
+    method: string;
+    shipMethod: string;
+    ship: string;
+    shipTo: Record<string, string | null> | null;
+    shipToLabel: string;
+    store: string;
+    po: string | null;
+    note: string | null;
+    carrier: string | null;
+    tracking: string | null;
+    cancelReason: string | null;
+    holdUntil: string | null;
+    holdExpired: boolean;
+    lines: {
+        img: string | null;
+        name: string;
+        brand: string | null;
+        item: string | null;
+        unit: string;
+        detail: string | null;
+        q: number;
+        /** "5 dozen" */
+        amount: string;
+        /** "Pink 2, Black 2, Lime 1" */
+        colors: string | null;
+        each: string;
+        /** "$0.80 a pack" */
+        eachText: string;
+        deal: string | null;
+        t: string;
+        was: string | null;
+        productId: number | null;
+    }[];
+    regular: string;
+    discount: string | null;
+    sub: string;
+    shipCost: string;
+    tax: string;
+    taxExempt: boolean;
+    total: string;
+    steps: OrderStep[];
+};

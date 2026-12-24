@@ -3,7 +3,7 @@ import { Suspense, useEffect, useMemo } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { Head } from '@/components/head';
-import { Link } from '@/components/link';
+import { Button, ButtonLink } from '@/components/lw/kit';
 import { CatalogSkeleton } from '@/components/skeletons';
 import type { LazyPage } from './lazyPage';
 import type { ScreenThunk } from './screenThunks';
@@ -137,28 +137,38 @@ export function Screen<Data>({ thunk, component: Page, skeleton = <CatalogSkelet
 function ProgressBar() {
     return (
         <div
-            className="fixed inset-x-0 top-0 z-50 h-[3px] animate-pulse bg-ink"
+            className="fixed inset-x-0 top-0 z-50 h-1 animate-pulse bg-accent"
             role="progressbar"
             aria-label="Loading"
         />
     );
 }
 
-function ScreenError({ status, message }: { status: number; message?: string }) {
-    const title =
-        status === 404 ? 'Page not found' : status === 403 ? 'Not available for your account' : 'Something went wrong';
+export function ScreenError({ status, message }: { status: number; message?: string }) {
+    const [title, text] =
+        status === 404
+            ? ['We can’t find that page', 'The link may be old, or the product is no longer sold.']
+            : status === 403
+              ? ['This page is not for your account', message ?? 'Sign in with another account to see it.']
+              : status === 0
+                ? ['We can’t reach AMANA', 'Check your internet connection and try again. Your cart is saved.']
+                : ['Something went wrong on our side', 'Try again in a minute. Your cart is saved.'];
 
     return (
-        <div className="mx-auto flex min-h-[50vh] max-w-[560px] flex-col items-center justify-center gap-3 px-4 text-center">
+        <div className="page-wrap section">
             <Head title={title} />
-            <h1 className="font-display text-[44px] leading-none tracking-tight">{title}</h1>
-            {message && status !== 404 && <p className="text-[15px] text-mute">{message}</p>}
-            <Link
-                href="/"
-                className="btn mt-3 inline-flex h-11 items-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas"
-            >
-                Back to the store
-            </Link>
+            <div className="card stack mx-auto max-w-[620px] items-start">
+                <h1>{title}</h1>
+                <p>{text}</p>
+                <div className="row gap-3">
+                    {status !== 404 && status !== 403 && (
+                        <Button onClick={() => window.location.reload()}>Try again</Button>
+                    )}
+                    <ButtonLink href="/" kind={status === 404 || status === 403 ? 'main' : 'secondary'}>
+                        Go to the home page
+                    </ButtonLink>
+                </div>
+            </div>
         </div>
     );
 }

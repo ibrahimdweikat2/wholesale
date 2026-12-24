@@ -1,198 +1,293 @@
-import { useAppDispatch } from '@/app/hooks';
-import { LazyImage } from '@/components/lazy-image';
+import { Box, CreditCard, FileText, Package, Store } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Head } from '@/components/head';
-import { Link } from '@/components/link';
-import { decideApplication, transitionOrder } from '@/features/admin/adminThunks';
+import { AdminTitle, WithPhoto } from '@/components/lw/admin';
+import { ButtonLink, Note } from '@/components/lw/kit';
 import { useSession } from '@/hooks/use-session';
-import { useState } from 'react';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
-import { Btn, Initial, StatCard, tint } from '@/components/lw/ui';
+import { plural } from '@/lib/money';
 
 type Change = { percent: number; against: string };
+type Day = { day: string; date: string; cents: number; amount: string };
 type Props = {
     today: string;
     sales: { label: string; amount: string; orders: number; change: Change }[];
-    stats: { ordersToday: number; orderedToday: string; waitingAmount: string; waitingCount: number; pendingApps: number; oldestApp: string; toPack: number };
-    apps: { id: number; initial: string; name: string; meta: string }[];
-    payments: { id: number; number: string; amount: string; method: string; color: string; who: string }[];
-    packing: { number: string; who: string; img: string | null; items: string; ship: string; state: string; status: string; color: string; next: string | null; needsTracking: boolean }[];
+    week: { amount: string; change: number; days: Day[] };
+    best: { name: string; image: string | null; amount: string }[];
+    stats: { ordersToday: number; orderedToday: string; waitingAmount: string; waitingCount: number };
+    /** Super admin only. */
+    visitors: { buyers: number; guests: number; total: number } | null;
+    todo: {
+        payments: number;
+        sent: number;
+        toPack: number;
+        oldestToPack: string | null;
+        stores: number;
+        oldestStore: string | null;
+        certificates: number;
+        endedCertificates: number;
+        endedStore: { id: number; display_name: string } | null;
+        lowStock: number;
+        lowStockNames: string[];
+    };
 };
 
-/** How sales moved since the period before: "▲ 35.2% vs November". 0% also when there is nothing to compare with. */
-function SalesChange({ percent, against }: Change) {
-    if (!percent) return <span className="block text-mute">0% vs {against}</span>;
-    const up = percent > 0;
-    return (
-        <span className="block">
-            <span className={up ? 'font-semibold text-[#17633F]' : 'font-semibold text-danger'}>
-                <span aria-hidden>{up ? '▲' : '▼'} </span>
-                <span className="sr-only">{up ? 'Up ' : 'Down '}</span>
-                {Math.abs(percent).toLocaleString('en-US')}%
+/** "12% more than the week before". 0 also when there is nothing to compare with. */
+function ChangeText({ percent, against }: Change) {
+    const part = Math.abs(percent).toLocaleString('en-US');
+
+    return percent ? (
+        <span className="text-sm">
+            <span className={percent > 0 ? 'up' : 'down'}>
+                {part}% {percent > 0 ? 'more' : 'less'}
             </span>{' '}
-            vs {against}
+            than {against}
         </span>
+    ) : (
+        <span className="text-sm text-mute">Nothing to compare with yet</span>
     );
 }
 
-/** Admin artboard: overview. */
-export default function Overview({ today, sales, stats, apps, payments, packing }: Props) {
-    const { auth } = useSession();
-    const dispatch = useAppDispatch();
-    const [busy, setBusy] = useState<string | null>(null);
-    // One-click actions of the overview (approve, next order step); the screen reloads afterwards.
-    const post = (key: string, change: Promise<unknown>) => {
-        setBusy(key);
-        change.catch(() => undefined).finally(() => setBusy(null));
-    };
+function Task({
+    icon: Icon,
+    title,
+    text,
+    href,
+    button,
+    quiet,
+}: {
+    icon: LucideIcon;
+    title: string;
+    text: string;
+    href: string;
+    button: string;
+    quiet?: boolean;
+}) {
+    return (
+        <li className="task">
+            <span className="task-icon">
+                <Icon size={26} aria-hidden />
+            </span>
+            <div>
+                <h3>{title}</h3>
+                <p className="text-mute">{text}</p>
+            </div>
+            <ButtonLink href={href} kind={quiet ? 'secondary' : 'main'}>
+                {button}
+            </ButtonLink>
+        </li>
+    );
+}
 
+function Kpi({ label, value, children }: { label: string; value: string | number; children: ReactNode }) {
+    return (
+        <div className="kpi">
+            {label}
+            <b className="tabular-nums">{value}</b>
+            {children}
+        </div>
+    );
+}
+
+/** One bar per day with its amount on top: no scale to read. */
+function WeekChart({ days }: { days: Day[] }) {
+    const top = Math.max(...days.map((d) => d.cents), 1);
+
+    return (
+        <div
+            role="img"
+            aria-label={`Sales by day. ${days.map((d) => `${d.date}: ${d.amount}`).join(', ')}.`}
+            className="week-chart"
+        >
+            {days.map((d) => (
+                <div key={d.date} title={`${d.date}: ${d.amount}`}>
+                    <b>{Math.round(d.cents / 100).toLocaleString('en-US')}</b>
+                    <i style={{ height: `${(Math.max(0, d.cents) / top) * 100}%` }} />
+                    <span>
+                        {d.day}
+                        <br />
+                        {d.date.split(' ')[1]}
+                    </span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+export default function Today({ today, sales, week, best, stats, visitors, todo }: Props) {
+    const { auth, store } = useSession();
     const hour = new Date().getHours();
-    const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    const [salesToday, ...longer] = sales;
+    const nothing =
+        !todo.payments &&
+        !todo.toPack &&
+        !todo.stores &&
+        !todo.certificates &&
+        !todo.endedCertificates &&
+        !todo.lowStock;
 
     return (
         <>
-            <Head title="Admin overview" />
+            <Head title="Today" />
             <AdminTitle
-                title={`${greet}, ${auth.user?.name.split(' ')[0]}`}
-                sub={today}
-                action={
-                    <Link href="/admin/orders" className="btn inline-flex h-11 items-center rounded-full bg-[#111] px-[18px] text-sm font-semibold text-white">
-                        Open all orders
-                    </Link>
-                }
+                title={`${greeting}, ${auth.user?.name.split(' ')[0]}`}
+                sub={`${today}.${nothing ? '' : ' Start with the list below, from top to bottom.'}`}
             />
+            <div className="today-grid">
+                <section className="card">
+                    <h2>To do now</h2>
+                    {nothing && (
+                        <Note tone="ok" className="mt-4">
+                            <b>Nothing is waiting for you</b>
+                            <p>New orders, payments and stores show up here.</p>
+                        </Note>
+                    )}
+                    <ul className="mt-2">
+                        {todo.payments > 0 && (
+                            <Task
+                                icon={CreditCard}
+                                title={`${plural(todo.payments, 'payment')} to check`}
+                                text={
+                                    'Did the money arrive? We pack these orders after you say yes.' +
+                                    (todo.sent
+                                        ? ` ${plural(todo.sent, 'store')} already told us the money is sent.`
+                                        : '')
+                                }
+                                href="/admin/payments"
+                                button="Check payments"
+                            />
+                        )}
+                        {todo.toPack > 0 && (
+                            <Task
+                                icon={Package}
+                                title={`${plural(todo.toPack, 'order')} to pack`}
+                                text={`Paid and ready.${todo.oldestToPack ? ` The oldest one was paid ${todo.oldestToPack}.` : ''}`}
+                                href="/admin/orders"
+                                button="See orders to pack"
+                            />
+                        )}
+                        {todo.stores > 0 && (
+                            <Task
+                                icon={Store}
+                                title={`${plural(todo.stores, 'new store')} to approve`}
+                                text={`They can’t see prices until you answer. We promise ${store.approvalSla}.${todo.oldestStore ? ` The oldest one applied ${todo.oldestStore}.` : ''}`}
+                                href="/admin/applications"
+                                button="Look at new stores"
+                            />
+                        )}
+                        {todo.certificates > 0 && (
+                            <Task
+                                icon={FileText}
+                                title={`${plural(todo.certificates, 'new certificate')} to check`}
+                                text="A customer sent a new resale certificate. Until you accept it, the old one counts."
+                                href="/admin/customers?status=review"
+                                button="Check the certificates"
+                                quiet
+                            />
+                        )}
+                        {todo.endedCertificates > 0 && (
+                            <Task
+                                icon={FileText}
+                                title={
+                                    todo.endedCertificates === 1
+                                        ? '1 certificate has ended'
+                                        : `${todo.endedCertificates} certificates have ended`
+                                }
+                                text={
+                                    todo.endedCertificates === 1 && todo.endedStore
+                                        ? `${todo.endedStore.display_name} needs a new resale certificate to stay free of sales tax.`
+                                        : 'These stores need a new resale certificate to stay free of sales tax.'
+                                }
+                                href={
+                                    todo.endedCertificates === 1 && todo.endedStore
+                                        ? `/admin/customers?selected=${todo.endedStore.id}`
+                                        : '/admin/customers?status=expiring'
+                                }
+                                button={todo.endedCertificates === 1 ? 'Open the customer' : 'See the customers'}
+                                quiet
+                            />
+                        )}
+                        {todo.lowStock > 0 && (
+                            <Task
+                                icon={Box}
+                                title={`${plural(todo.lowStock, 'product')} ${todo.lowStock === 1 ? 'is' : 'are'} almost sold out`}
+                                text={
+                                    todo.lowStockNames.join(', ') +
+                                    (todo.lowStock > todo.lowStockNames.length
+                                        ? ` and ${todo.lowStock - todo.lowStockNames.length} more.`
+                                        : '.')
+                                }
+                                href="/admin/products?status=low"
+                                button="Update the stock"
+                                quiet
+                            />
+                        )}
+                    </ul>
+                </section>
 
-            <section className="mt-[22px]">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <h2 className="text-lg font-semibold">Sales</h2>
-                    <span className="text-[13px] text-mute">Paid orders only. Zelle and checks count once you confirm the payment.</span>
-                </div>
-                <div className="mt-2.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-                    {sales.map((s, i) => (
-                        <StatCard
-                            key={s.label}
-                            label={s.label}
-                            value={s.amount}
-                            sub={
-                                <>
-                                    <SalesChange {...s.change} />
-                                    {s.orders.toLocaleString('en-US')} paid {s.orders === 1 ? 'order' : 'orders'}
-                                </>
-                            }
-                            tint={i === 0 ? '#CDEFE3' : undefined}
-                        />
-                    ))}
-                </div>
-            </section>
+                <section className="grid-4 two-on-phone" aria-label="Numbers of today">
+                    <Kpi label="Sales today" value={salesToday.amount}>
+                        <span className="text-sm text-mute">{plural(salesToday.orders, 'paid order')}</span>
+                    </Kpi>
+                    <Kpi label="Last 7 days" value={week.amount}>
+                        <ChangeText percent={week.change} against="the week before" />
+                    </Kpi>
+                    <Kpi label="Waiting for payment" value={stats.waitingAmount}>
+                        <span className="text-sm text-mute">{plural(stats.waitingCount, 'order')}</span>
+                    </Kpi>
+                    {visitors ? (
+                        <Kpi label="People on the site today" value={visitors.total.toLocaleString('en-US')}>
+                            <span className="text-sm text-mute">{visitors.buyers} signed in</span>
+                        </Kpi>
+                    ) : (
+                        <Kpi label="New orders today" value={stats.ordersToday}>
+                            <span className="text-sm text-mute">{stats.orderedToday}, paid or not</span>
+                        </Kpi>
+                    )}
+                </section>
 
-            <h2 className="mt-[22px] text-lg font-semibold">Orders and tasks</h2>
-            <div className="mt-2.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard label="Orders today" value={stats.ordersToday} sub={`${stats.orderedToday} ordered, paid or not`} />
-                <StatCard label="Waiting on payment" value={stats.waitingAmount} sub={`${stats.waitingCount} Zelle and check orders`} tint="#FCDCC5" />
-                <StatCard label="New applications" value={stats.pendingApps} sub={stats.oldestApp} tint="#F9D3DF" />
-                <StatCard label="To pack" value={stats.toPack} sub="Paid orders not shipped yet" tint="#E3E8D0" />
-            </div>
-
-            <div className="mt-[18px] grid gap-[18px] xl:grid-cols-2">
-                <Card>
-                    <div className="flex items-baseline justify-between">
-                        <h2 className="text-lg font-semibold">Account applications</h2>
-                        <Link href="/admin/applications" className="text-[13px] font-semibold underline">See all</Link>
-                    </div>
-                    <div className="mt-3 flex flex-col">
-                        {apps.length === 0 && <p className="border-t border-line py-4 text-sm text-mute">No applications waiting.</p>}
-                        {apps.map((a) => (
-                            <div key={a.id} className="flex animate-pop flex-wrap items-center gap-3 border-t border-line py-3">
-                                <Initial letter={a.initial} color={tint(a.id)} />
-                                <Link href={`/admin/applications?selected=${a.id}`} className="min-w-0 flex-1">
-                                    <span className="block text-[15px] font-semibold hover:underline">{a.name}</span>
-                                    <span className="block text-xs text-mute">{a.meta}</span>
-                                </Link>
-                                <span className="flex gap-1.5">
-                                    <Link href={`/admin/applications?selected=${a.id}`} className="btn inline-flex h-9 items-center rounded-full border border-[#D9D8D3] bg-white px-3 text-[13px] font-semibold">
-                                        Review
-                                    </Link>
-                                    <Btn size="sm" disabled={busy === `a${a.id}`} onClick={() => post(`a${a.id}`, dispatch(decideApplication({ id: a.id, decision: 'approve' })).unwrap())}>
-                                        Approve
-                                    </Btn>
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                </Card>
-
-                <Card>
-                    <div className="flex items-baseline justify-between">
-                        <h2 className="text-lg font-semibold">Payments to confirm</h2>
-                        <Link href="/admin/payments" className="text-[13px] font-semibold underline">See all</Link>
-                    </div>
-                    <div className="mt-3 flex flex-col">
-                        {payments.length === 0 && <p className="border-t border-line py-4 text-sm text-mute">Every Zelle and check payment is matched.</p>}
-                        {payments.map((p) => (
-                            <div key={p.id} className="flex animate-pop flex-wrap items-center gap-3 border-t border-line py-3">
-                                <span className="w-[58px] shrink-0 rounded-full py-1 text-center text-xs font-semibold" style={{ background: p.color }}>
-                                    {p.method}
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                    <span className="block text-[15px] font-semibold">
-                                        {p.number} · {p.amount}
-                                    </span>
-                                    <span className="block text-xs text-mute">{p.who}</span>
-                                </span>
-                                <Btn size="sm" disabled={busy === p.number} onClick={() => post(p.number, dispatch(transitionOrder({ number: p.number, expected_status: 'awaiting_payment' })).unwrap())}>
-                                    Mark as paid
-                                </Btn>
-                            </div>
-                        ))}
-                    </div>
-                </Card>
-            </div>
-
-            <Card className="mt-[18px]">
-                <div className="flex items-baseline justify-between">
-                    <h2 className="text-lg font-semibold">Packing queue</h2>
-                    <span className="text-[13px] text-mute">Paid orders, oldest first</span>
-                </div>
-                <div className="mt-2.5 overflow-x-auto">
-                    <div className="min-w-[720px]">
-                        <div className="grid grid-cols-[1fr_1.6fr_1.6fr_0.8fr_1.6fr] gap-3 border-b border-line py-2.5 text-xs font-semibold tracking-[1px] text-mute">
-                            <span>ORDER</span>
-                            <span>CUSTOMER</span>
-                            <span>ITEMS</span>
-                            <span>DELIVERY</span>
-                            <span className="text-right">STEP</span>
+                <div className="master-detail">
+                    <section className="card">
+                        <h2>Sales in the last 7 days</h2>
+                        <p className="text-mute">In dollars. {week.days[week.days.length - 1].date} is today.</p>
+                        <div className="mt-4">
+                            <WeekChart days={week.days} />
                         </div>
-                        {packing.length === 0 && <p className="py-4 text-sm text-mute">Nothing to pack right now.</p>}
-                        {packing.map((k) => (
-                            <div key={k.number} className="grid grid-cols-[1fr_1.6fr_1.6fr_0.8fr_1.6fr] items-center gap-3 border-b border-line py-2.5 text-sm hover:bg-[#FAF9F6]">
-                                <Link href={`/admin/orders?selected=${k.number}`} className="font-semibold hover:underline">
-                                    {k.number}
-                                </Link>
-                                <span>{k.who}</span>
-                                <span className="flex items-center gap-2">
-                                    {k.img && <LazyImage src={k.img} alt="" className="size-9 rounded-lg object-cover" />}
-                                    <span className="text-mute">{k.items}</span>
-                                </span>
-                                <span>{k.ship}</span>
-                                <span className="flex items-center justify-end gap-2">
-                                    <span className="rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: k.color }}>
-                                        {k.status}
-                                    </span>
-                                    {k.next &&
-                                        (k.needsTracking ? (
-                                            <Link href={`/admin/orders?selected=${k.number}`} className="btn inline-flex h-9 items-center rounded-full border-[1.5px] border-[#111] bg-white px-3.5 text-[13px] font-semibold">
-                                                Add tracking
-                                            </Link>
-                                        ) : (
-                                            <button type="button" disabled={busy === k.number} onClick={() => post(k.number, dispatch(transitionOrder({ number: k.number, expected_status: k.state })).unwrap())} className="btn h-9 rounded-full border-[1.5px] border-[#111] bg-white px-3.5 text-[13px] font-semibold">
-                                                {k.next}
-                                            </button>
-                                        ))}
-                                </span>
-                            </div>
+                    </section>
+                    <section className="card">
+                        <h2>Sold most this week</h2>
+                        {best.length ? (
+                            <ol className="stack mt-4 gap-3">
+                                {best.map((b) => (
+                                    <li key={b.name + b.amount}>
+                                        <WithPhoto image={b.image} second={b.amount}>
+                                            {b.name}
+                                        </WithPhoto>
+                                    </li>
+                                ))}
+                            </ol>
+                        ) : (
+                            <p className="mt-4 text-mute">No paid orders in the last 7 days.</p>
+                        )}
+                    </section>
+                </div>
+
+                <section className="card">
+                    <h2>Sales by month and year</h2>
+                    <p className="text-mute">
+                        Only paid orders count. A Zelle payment or a check counts from the day you confirm it.
+                    </p>
+                    <div className="grid-3 one-on-phone mt-4">
+                        {longer.map((s) => (
+                            <Kpi key={s.label} label={s.label} value={s.amount}>
+                                <span className="block text-sm text-mute">{plural(s.orders, 'paid order')}</span>
+                                <ChangeText {...s.change} />
+                            </Kpi>
                         ))}
                     </div>
-                </div>
-            </Card>
+                </section>
+            </div>
         </>
     );
 }

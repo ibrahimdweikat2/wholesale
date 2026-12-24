@@ -1,15 +1,18 @@
+import { Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
+import { AddressForm, NO_ADDRESS } from '@/components/lw/address-form';
+import { CheckPhotoField } from '@/components/lw/check-photo-field';
+import { useContact } from '@/components/lw/contact';
+import { Button, Choice, HowSteps, Note, TextField } from '@/components/lw/kit';
+import { MiniLines, Totals } from '@/components/lw/order-summary';
 import { addAddress } from '@/features/account/accountThunks';
 import { placeOrder } from '@/features/checkout/checkoutThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { useMemo, useRef, useState } from 'react';
-import { CheckPhotoField } from '@/components/lw/check-photo-field';
-import { Btn, ErrorText } from '@/components/lw/ui';
-import { money } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { money, plural } from '@/lib/money';
 import type { CartLineView } from '@/pages/cart/show';
-import { LineThumb } from '@/pages/cart/show';
 
 type Props = {
     addresses: { id: number; name: string; recipient: string; l1: string; l2: string }[];
@@ -17,24 +20,36 @@ type Props = {
     payments: { id: string; name: string; sub: string }[];
     payee: { zelle: string; zelleName: string; checkPayable: string; holdDays: number };
     review: CartLineView[];
-    totals: { subtotal: number; discount: number; tax: Record<string, number>; taxMissing: Record<string, string>; exempt: boolean };
+    totals: {
+        subtotal: number;
+        discount: number;
+        tax: Record<string, number>;
+        taxMissing: Record<string, string>;
+        exempt: boolean;
+    };
     states: string[];
+    groundOnly: boolean;
 };
 
-const Step = ({ n, color, title, children }: { n: number; color: string; title: string; children: React.ReactNode }) => (
-    <section className="rounded-[22px] border border-line p-5 md:p-[22px]">
-        <h2 className="flex items-center text-lg font-semibold">
-            <span className="mr-2.5 inline-flex size-7 items-center justify-center rounded-full text-sm text-[#111]" style={{ background: color }}>
-                {n}
-            </span>
-            {title}
-        </h2>
-        {children}
-    </section>
-);
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+    return (
+        <section className="card">
+            <h2 className="flex flex-nowrap items-center gap-3">
+                <span className="number-badge size-[38px]! text-[1.1875rem]!" aria-hidden>
+                    {n}
+                </span>
+                {title}
+            </h2>
+            <div className="stack mt-4 gap-3">{children}</div>
+        </section>
+    );
+}
 
-/** Checkout artboard: ship to, delivery, payment, PO/note, order review. */
-export default function Checkout({ addresses, delivery, payments, payee, review, totals, states }: Props) {
+/** "5 dozen, 3 colors" */
+const amount = (l: CartLineView) =>
+    plural(l.count, l.word, l.words) + (l.colors.length ? `, ${plural(l.colors.length, 'color')}` : '');
+
+export default function Checkout({ addresses, delivery, payments, payee, review, totals, states, groundOnly }: Props) {
     const form = useThunkForm({
         address_id: (addresses[0]?.id ?? null) as number | null,
         shipping_method: delivery[0]?.id ?? 'ground',
@@ -43,230 +58,274 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
         warehouse_note: '',
         check_photo: null as File | null,
     });
-    const checkPhoto = useRef<HTMLDivElement>(null);
+    const address = useThunkForm({ ...NO_ADDRESS });
     const [adding, setAdding] = useState(addresses.length === 0);
-    const errors = form.errors;
-    const addr = useThunkForm({ label: '', recipient: '', line1: '', line2: '', city: '', state: 'LA', zip: '', phone: '', is_default: false });
+    const checkPhoto = useRef<HTMLDivElement>(null);
+    const { words } = useContact();
+    const { data, errors } = form;
 
-    const ship = delivery.find((d) => d.id === form.data.shipping_method) ?? delivery[0];
-    const taxKey = form.data.shipping_method === 'pickup' ? 'pickup' : String(form.data.address_id);
-    const tax = totals.tax[taxKey] ?? 0;
-    const taxMissing = totals.taxMissing[taxKey];
+    const ship = delivery.find((d) => d.id === data.shipping_method) ?? delivery[0];
+    const pickup = data.shipping_method === 'pickup';
+    const place = pickup ? 'pickup' : String(data.address_id);
+    const tax = totals.tax[place] ?? 0;
+    const taxMissing = totals.taxMissing[place];
     const total = totals.subtotal + (ship?.cents ?? 0) + tax;
-    const isCard = form.data.payment_method === 'card';
-    const isCheck = form.data.payment_method === 'check';
+    const isCheck = data.payment_method === 'check';
+    const ready = payments.length > 0 && !taxMissing && (pickup || data.address_id !== null);
 
     // The API answers with the next screen: card payment or the order confirmation.
-    const place = () => {
-        if (isCheck && !form.data.check_photo) {
+    const send = () => {
+        if (isCheck && !data.check_photo) {
             form.setError('check_photo', 'Add a photo of your check.');
-            checkPhoto.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            checkPhoto.current?.scrollIntoView({ block: 'center' });
+            checkPhoto.current?.querySelector('button')?.focus({ preventScroll: true });
             return;
         }
         // The photo only goes along when the order is paid by check.
-        void form.submit(placeOrder, { transform: ({ check_photo, ...data }) => (isCheck ? { ...data, check_photo } : data) });
-    };
-
-    const saveAddress = (e: React.FormEvent) => {
-        e.preventDefault();
-        void addr.submit(addAddress, {
-            onSuccess: (result) => {
-                setAdding(false);
-                addr.reset();
-                form.setData('address_id', result.newAddressId);
-            },
+        void form.submit(placeOrder, {
+            transform: ({ check_photo, ...rest }) => (isCheck ? { ...rest, check_photo } : rest),
         });
     };
 
-    const payText = useMemo(() => {
-        if (form.data.payment_method === 'zelle') {
-            return (
-                <>
-                    <div className="text-[15px] font-semibold">How Zelle works here</div>
-                    Place the order, then send <b>{money(total)}</b> with Zelle to <b>{payee.zelle}</b> ({payee.zelleName}). Put your order number in the memo. We confirm the payment and ship, usually the
-                    same business day. We hold your stock for {payee.holdDays} business days.
-                </>
-            );
-        }
-        if (form.data.payment_method === 'check') {
-            return (
-                <>
-                    <div className="text-[15px] font-semibold">Paying by check</div>
-                    Write a check to <b>{payee.checkPayable}</b> for <b>{money(total)}</b>, take a photo of it and add it here. There is nothing to mail. Orders ship once the check clears, usually
-                    3–5 business days.
-                </>
-            );
-        }
-        return <>Card details are entered on the next step and handled by Stripe. They are never stored on our servers. Your order ships as soon as payment clears.</>;
-    }, [form.data.payment_method, total, payee]);
+    const how: Record<string, ReactNode> = {
+        zelle: (
+            <div className="card tinted p-[18px]!">
+                <h3 className="mb-3">How paying with Zelle works</h3>
+                <HowSteps
+                    steps={[
+                        'Place the order. You get an order number.',
+                        <>
+                            Open your bank app and send <b>{money(total)}</b> to <b>{payee.zelle}</b> ({payee.zelleName}
+                            ).
+                        </>,
+                        'Write the order number in the memo.',
+                        'We confirm the payment, usually the same business day, and ship.',
+                    ]}
+                />
+                <p className="mt-3">We hold your products for {plural(payee.holdDays, 'business day')}.</p>
+            </div>
+        ),
+        check: (
+            <div className="card tinted p-[18px]!">
+                <h3 className="mb-3">How paying by check works</h3>
+                <HowSteps
+                    steps={[
+                        <>
+                            Write a check to <b>{payee.checkPayable}</b> for <b>{money(total)}</b>.
+                        </>,
+                        'Take a clear photo of the front and add it here.',
+                        'We ship when the check clears, usually after 3 to 5 business days.',
+                    ]}
+                />
+                <div ref={checkPhoto} className="mt-4">
+                    <CheckPhotoField
+                        file={data.check_photo}
+                        error={errors.check_photo}
+                        busy={form.processing}
+                        onPick={(file) => {
+                            form.clearErrors('check_photo');
+                            form.setData('check_photo', file);
+                        }}
+                    />
+                </div>
+            </div>
+        ),
+    };
 
     return (
-        <main className="mx-auto max-w-[1180px] px-4 pt-8 pb-20 md:px-8">
+        <div className="page-wrap pb-[60px]">
             <Head title="Checkout" />
-            <Link href="/cart" className="text-sm font-semibold underline">
-                Back to your order
-            </Link>
-            <h1 className="mt-2.5 font-display text-[44px] leading-none tracking-tight md:text-[52px]">Checkout</h1>
-            {errors.checkout && <div className="mt-4 rounded-2xl bg-blush px-4 py-3 text-sm font-medium text-[#111]" role="alert">{errors.checkout}</div>}
-
-            <div className="mt-6 flex flex-col gap-8 lg:flex-row lg:items-start">
-                <div className="flex min-w-0 flex-1 flex-col gap-[18px]">
-                    <Step n={1} color="#CDEFE3" title="Ship to">
-                        <div className="mt-4 flex flex-wrap gap-3">
-                            {addresses.map((a) => {
-                                const on = form.data.address_id === a.id && form.data.shipping_method !== 'pickup';
-                                return (
-                                    <button
+            <p className="mt-6">
+                <Link className="font-bold text-link underline" href="/cart">
+                    Back to your cart
+                </Link>
+            </p>
+            <h1 className="mt-2">Checkout</h1>
+            <p className="lead mt-2">Three choices, then you place the order.</p>
+            <div className="split mt-6">
+                <div className="stack gap-6">
+                    <Step n={1} title="Where should we send it?">
+                        {addresses.length > 0 && (
+                            <fieldset className="stack gap-3">
+                                <legend className="sr-only">Address</legend>
+                                {addresses.map((a) => (
+                                    <Choice
                                         key={a.id}
-                                        type="button"
-                                        onClick={() => form.setData('address_id', a.id)}
-                                        className={cn('btn flex-[1_1_240px] rounded-2xl border-[1.5px] p-4 text-left text-sm leading-normal', on ? 'border-ink bg-surface' : 'border-[#D9D8D3]')}
-                                    >
-                                        <span className="block text-[15px] font-semibold">{a.name}</span>
-                                        {a.l1}
-                                        <br />
-                                        {a.l2}
-                                    </button>
-                                );
-                            })}
-                            {!adding && (
-                                <button type="button" onClick={() => setAdding(true)} className="btn flex-[1_1_240px] rounded-2xl border-[1.5px] border-dashed border-[#D9D8D3] p-4 text-left text-sm leading-normal">
-                                    <span className="block text-[15px] font-semibold">Add a new address</span>
-                                    Another store or a receiving warehouse
-                                </button>
-                            )}
-                        </div>
-                        {adding && (
-                            <form onSubmit={saveAddress} className="mt-4 grid grid-cols-1 gap-3 rounded-2xl bg-surface p-4 sm:grid-cols-2">
-                                <label className="label">Name on the address<input className="field" value={addr.data.recipient} onChange={(e) => addr.setData('recipient', e.target.value)} required /><ErrorText message={addr.errors.recipient} /></label>
-                                <label className="label">Label (optional)<input className="field" value={addr.data.label} onChange={(e) => addr.setData('label', e.target.value)} placeholder="Second store" /></label>
-                                <label className="label sm:col-span-2">Street address<input className="field" value={addr.data.line1} onChange={(e) => addr.setData('line1', e.target.value)} required /><ErrorText message={addr.errors.line1} /></label>
-                                <label className="label">City<input className="field" value={addr.data.city} onChange={(e) => addr.setData('city', e.target.value)} required /><ErrorText message={addr.errors.city} /></label>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <label className="label">State<select className="field" value={addr.data.state} onChange={(e) => addr.setData('state', e.target.value)}>{states.map((s) => <option key={s}>{s}</option>)}</select></label>
-                                    <label className="label">ZIP<input className="field" value={addr.data.zip} onChange={(e) => addr.setData('zip', e.target.value)} required /><ErrorText message={addr.errors.zip} /></label>
-                                </div>
-                                <div className="flex gap-2 sm:col-span-2">
-                                    <Btn type="submit" size="sm" disabled={addr.processing}>Save address</Btn>
-                                    {addresses.length > 0 && <Btn variant="ghost" size="sm" onClick={() => setAdding(false)}>Cancel</Btn>}
-                                </div>
-                            </form>
+                                        name="address"
+                                        title={a.name}
+                                        hint={
+                                            <>
+                                                {a.recipient !== a.name && `${a.recipient}, `}
+                                                {a.l1}, {a.l2}
+                                            </>
+                                        }
+                                        checked={data.address_id === a.id}
+                                        onChange={() => form.setData('address_id', a.id)}
+                                    />
+                                ))}
+                            </fieldset>
                         )}
-                    </Step>
-
-                    <Step n={2} color="#FCDCC5" title="Delivery">
-                        <div className="mt-4 flex flex-col gap-2.5">
-                            {delivery.map((d) => {
-                                const on = form.data.shipping_method === d.id;
-                                return (
-                                    <button
-                                        key={d.id}
-                                        type="button"
-                                        role="radio"
-                                        aria-checked={on}
-                                        onClick={() => form.setData('shipping_method', d.id)}
-                                        className={cn('btn flex items-center gap-3.5 rounded-2xl border-[1.5px] px-4 py-3.5 text-left', on ? 'border-ink bg-surface' : 'border-[#D9D8D3]')}
-                                    >
-                                        <span className="inline-flex size-5 items-center justify-center rounded-full border-2 border-ink">
-                                            <span className={cn('size-2.5 rounded-full', on && 'bg-ink')} />
-                                        </span>
-                                        <span className="flex-1">
-                                            <span className="block text-[15px] font-semibold">{d.name}</span>
-                                            <span className="block text-[13px] text-mute">{d.sub}</span>
-                                        </span>
-                                        <span className="text-[15px] font-semibold">{d.price}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </Step>
-
-                    <Step n={3} color="#F6EBB5" title="Payment">
-                        <div role="radiogroup" aria-label="Payment method" className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                            {payments.map((p) => {
-                                const on = form.data.payment_method === p.id;
-                                return (
-                                    <button key={p.id} type="button" role="radio" aria-checked={on} onClick={() => form.setData('payment_method', p.id)} className={cn('btn rounded-2xl border-[1.5px] px-4 py-3.5 text-left', on ? 'border-ink bg-surface' : 'border-[#D9D8D3]')}>
-                                        <span className="block text-[15px] font-semibold">{p.name}</span>
-                                        <span className="mt-0.5 block text-xs text-mute">{p.sub}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        {payments.length === 0 && <p className="mt-3 text-sm text-danger">No payment method is turned on. Contact us to complete your order.</p>}
-                        <div className="mt-4 animate-fade rounded-2xl bg-surface px-[18px] py-4 text-sm leading-relaxed">{payText}</div>
-                        {isCheck && (
-                            <div ref={checkPhoto} className="mt-3 animate-fade">
-                                <CheckPhotoField
-                                    file={form.data.check_photo}
-                                    error={errors.check_photo}
-                                    busy={form.processing}
-                                    onPick={(file) => {
-                                        form.clearErrors('check_photo');
-                                        form.setData('check_photo', file);
-                                    }}
+                        {adding ? (
+                            <div className="card tinted">
+                                <h3 className="mb-4">New address</h3>
+                                <AddressForm
+                                    form={address}
+                                    states={states}
+                                    onCancel={addresses.length ? () => setAdding(false) : undefined}
+                                    onSubmit={() =>
+                                        void address.submit(addAddress, {
+                                            onSuccess: (result) => {
+                                                setAdding(false);
+                                                address.reset();
+                                                form.setData('address_id', result.newAddressId);
+                                            },
+                                        })
+                                    }
                                 />
                             </div>
+                        ) : (
+                            <div>
+                                <Button kind="secondary" icon={Plus} onClick={() => setAdding(true)}>
+                                    Use another address
+                                </Button>
+                            </div>
                         )}
                     </Step>
 
-                    <section className="grid grid-cols-1 gap-3 rounded-[22px] border border-line p-5 sm:grid-cols-[1fr_2fr] md:p-[22px]">
-                        <label className="label">
-                            <span>PO number <span className="hint">(optional)</span></span>
-                            <input className="field" placeholder="PO-0000" value={form.data.po_number} onChange={(e) => form.setData('po_number', e.target.value)} />
-                        </label>
-                        <label className="label">
-                            <span>Note for the warehouse <span className="hint">(optional)</span></span>
-                            <input className="field" maxLength={500} placeholder="Receiving hours, dock door, anything we should know" value={form.data.warehouse_note} onChange={(e) => form.setData('warehouse_note', e.target.value)} />
-                        </label>
-                    </section>
+                    <Step n={2} title="How should it get there?">
+                        <fieldset className="stack gap-3">
+                            <legend className="sr-only">Delivery</legend>
+                            {delivery.map((d) => (
+                                <Choice
+                                    key={d.id}
+                                    name="delivery"
+                                    title={d.name}
+                                    hint={d.sub}
+                                    right={d.price}
+                                    checked={data.shipping_method === d.id}
+                                    onChange={() => form.setData('shipping_method', d.id)}
+                                />
+                            ))}
+                        </fieldset>
+                        {groundOnly && (
+                            <p className="text-mute">
+                                Your cart has perfume. It travels by road, so express shipping is not available.
+                            </p>
+                        )}
+                    </Step>
+
+                    <Step n={3} title="How do you want to pay?">
+                        {payments.length ? (
+                            <fieldset className="stack gap-3">
+                                <legend className="sr-only">Payment</legend>
+                                {payments.map((p) => (
+                                    <div key={p.id} className="stack gap-3">
+                                        <Choice
+                                            name="payment"
+                                            title={p.name}
+                                            hint={p.sub}
+                                            checked={data.payment_method === p.id}
+                                            onChange={() => form.setData('payment_method', p.id)}
+                                        />
+                                        {data.payment_method === p.id && how[p.id]}
+                                    </div>
+                                ))}
+                            </fieldset>
+                        ) : (
+                            <Note tone="bad">
+                                <b>You can’t pay online right now.</b>
+                                <p>
+                                    {words ? (
+                                        <>Please {words} to finish your order.</>
+                                    ) : (
+                                        'Please try again later. Your cart is saved.'
+                                    )}
+                                </p>
+                            </Note>
+                        )}
+                    </Step>
+
+                    <Step n={4} title="Anything we should know?">
+                        <div className="form-grid">
+                            <TextField
+                                label="Your own order number"
+                                hint="If your store uses purchase orders (PO)"
+                                optional
+                                maxLength={60}
+                                value={data.po_number}
+                                error={errors.po_number}
+                                onChange={(e) => form.setData('po_number', e.target.value)}
+                            />
+                            <TextField
+                                label="Note for our warehouse"
+                                hint="For example, the hours you can receive boxes"
+                                optional
+                                maxLength={500}
+                                value={data.warehouse_note}
+                                error={errors.warehouse_note}
+                                onChange={(e) => form.setData('warehouse_note', e.target.value)}
+                            />
+                        </div>
+                    </Step>
                 </div>
 
-                <aside className="flex w-full flex-col gap-3.5 rounded-3xl bg-surface p-6 lg:w-[400px]">
-                    <h2 className="text-xl font-semibold">Order review</h2>
-                    {review.map((l) => (
-                        <div key={l.id} className="flex items-center gap-3">
-                            <span className="relative">
-                                <LineThumb line={l} size={56} />
-                                <span className="absolute -top-1.5 -right-1.5 inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-ink px-1.5 text-[11px] font-semibold text-canvas">{l.q}</span>
-                            </span>
-                            <span className="min-w-0 flex-1 text-sm leading-snug">
-                                {l.name}
-                                <span className="block text-xs text-mute">{l.unit}{l.deal ? ` · ${l.deal}` : ''}</span>
-                            </span>
-                            <span className="text-sm font-semibold">{l.total}</span>
+                <aside className="card" aria-label="Your order">
+                    <h2 className="text-[1.3125rem]">Your order</h2>
+                    <div className="mt-4">
+                        <MiniLines
+                            lines={review.map((l) => ({
+                                key: l.id,
+                                image: l.image,
+                                name: l.name,
+                                text: amount(l),
+                                total: l.total,
+                            }))}
+                        />
+                    </div>
+                    <hr />
+                    <Totals
+                        products={money(totals.subtotal + totals.discount)}
+                        savings={totals.discount > 0 ? money(totals.discount) : null}
+                        shipping={ship?.price ?? '$0.00'}
+                        shippingLabel={pickup ? 'Pick up' : (ship?.name ?? 'Shipping')}
+                        tax={taxMissing ? '—' : money(tax)}
+                        taxNote={totals.exempt ? 'None, you have a resale certificate' : undefined}
+                        total={money(total)}
+                    >
+                        <div role="alert" className="mt-4 empty:hidden">
+                            {errors.checkout && (
+                                <Note tone="bad">
+                                    <b>{errors.checkout}</b>
+                                </Note>
+                            )}
+                            {taxMissing && (
+                                <Note tone="wait">
+                                    <p>{taxMissing}</p>
+                                    <p>
+                                        <Link href="/account/documents" className="font-bold text-link underline">
+                                            Add your resale certificate
+                                        </Link>
+                                    </p>
+                                </Note>
+                            )}
                         </div>
-                    ))}
-                    <div className="flex flex-col gap-2 border-t border-[#D9D8D3] pt-3.5 text-[15px]">
-                        {totals.discount > 0 && (
-                            <div className="flex items-center justify-between">
-                                <span className="rounded-full bg-blush px-2.5 py-0.5 text-[13px] font-semibold text-[#111]">Offers</span>
-                                <span className="font-semibold">−{money(totals.discount)}</span>
-                            </div>
+                        <Button big full className="mt-4" disabled={form.processing || !ready} onClick={send}>
+                            {form.processing
+                                ? 'Placing your order…'
+                                : data.payment_method === 'card'
+                                  ? `Go on and pay ${money(total)}`
+                                  : 'Place the order'}
+                        </Button>
+                        {!ready && !taxMissing && payments.length > 0 && (
+                            <p className="mt-3 font-bold">First save the address we should send it to.</p>
                         )}
-                        <div className="flex justify-between"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
-                        <div className="flex justify-between"><span>Shipping</span><span>{ship?.price}</span></div>
-                        <div className="flex justify-between"><span>Sales tax</span><span>{taxMissing ? '—' : money(tax)}</span></div>
-                        {totals.exempt && <div className="-mt-1 text-[13px] text-mute">Exempt with your resale certificate</div>}
-                    </div>
-                    <div className="flex items-baseline justify-between border-t border-[#D9D8D3] pt-3.5">
-                        <span className="text-base font-semibold">Total</span>
-                        <span className="text-[30px] font-semibold">{money(total)}</span>
-                    </div>
-                    {taxMissing && (
-                        <div className="rounded-2xl bg-blush px-4 py-3 text-sm text-[#111]" role="alert">
-                            {taxMissing}{' '}
-                            <Link href="/account/documents" className="font-semibold underline">
-                                Business documents
-                            </Link>
-                        </div>
-                    )}
-                    <Btn size="lg" onClick={place} disabled={form.processing || !!taxMissing || payments.length === 0 || (form.data.shipping_method !== 'pickup' && !form.data.address_id)}>
-                        {form.processing ? 'Placing…' : isCard ? `Continue to pay ${money(total)}` : 'Place order'}
-                    </Btn>
-                    <div className="text-xs leading-normal text-mute">By placing the order you confirm these items are for resale{totals.exempt ? ' under your certificate on file' : ''}.</div>
+                        <p className="mt-4 text-sm text-mute">
+                            You pay nothing on this page. By placing the order you confirm that you buy these products
+                            to sell them.
+                        </p>
+                    </Totals>
                 </aside>
             </div>
-        </main>
+        </div>
     );
 }

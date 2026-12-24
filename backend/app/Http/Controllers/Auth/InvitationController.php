@@ -23,6 +23,8 @@ class InvitationController extends Controller
             'token' => $token,
             'email' => $invite->email,
             'name' => $invite->name,
+            // What the person may do in the store; null for our own team.
+            'access' => $invite->company_id ? ($invite->company_role->value ?? 'member') : null,
             'joining' => $invite->company->display_name ?? Settings::get('store.site_name').' team',
         ]);
     }
@@ -64,6 +66,6 @@ class InvitationController extends Controller
 
         Auth::login($user);
 
-        return $this->goTo($user->isStaff() ? '/admin' : '/catalog');
+        return $this->goTo($user->isStaff() ? '/admin' : '/');
     }
 }

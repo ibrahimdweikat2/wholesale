@@ -1,132 +1,118 @@
 # 02 — Screen Inventory
 
-This file maps every artboard in the [design canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG) to a route, a
-React page component, its access rule, the data (props) it needs, and its interactions. Mobile artboards do **not** become separate pages.
-They are the responsive layout of the same route (see §6).
+Every screen of the platform: its route, its React page, who may open it, and what people do there. The look comes from the
+[new design canvas](https://claude.ai/artifact/H3G32JLBsDdvcaJjiizv5v) (92 screens, approved by the owner on 24 December 2026, see
+[ADR-034](10-decisions-and-open-questions.md)). It replaces the
+[first canvas](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG). The screens named `Phone-…` are the same routes on a phone, not separate pages (§6).
 
 Conventions:
 
 - Page components live in `frontend/src/pages/…`; `frontend/src/router.tsx` maps each route to its page and to the thunk that loads its data from `GET /api/<same path>`.
+- The props of a page are the `Props` type at the top of its file. This document says what a screen is for, not every field.
 - "Access" refers to the guards and policies in [06-routes-and-endpoints.md](06-routes-and-endpoints.md).
-- `price?` means the prop is **left out** of the response unless the viewer is an approved buyer or staff.
+- Prices are **left out** of the response unless the viewer is an approved buyer or staff.
 
-## 1. Home page (canvas page "Home")
+## 1. Store: open to everybody
 
-| Artboard | Route | Page component | Access |
+| Screen in the design | Route | Page component | What people do there |
 |---|---|---|---|
-| [Main](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Main) | `GET /` | `storefront/home` | public |
-| [Palettes](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Palettes) | — (reference for themes; becomes the preview in Super admin → Appearance) | `admin/appearance` | super admin |
-| [HomeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-HomeMobile) | `GET /` (responsive) | `storefront/home` | public |
+| Main, MainNoOffers | `/` (guest) | `storefront/home` | Posters of the live offers (the area is gone when no offer runs), the title with photos the admin chose, three ways to begin, categories, best sellers, new products, how to start, brands, questions |
+| HomeBuyer | `/` (approved store) | `storefront/home` | "Hello, Dana": what needs attention (an order to pay, a certificate that ends), the posters, order again, quick order, categories, best sellers, new products, brands |
+| Catalog | `/catalog/{category?}` | `storefront/catalog` | Pictures of the categories, filters (brand, how it is sold, bead size and color where they exist, on sale, in stock), sorting, search (`?q=`), pages. Order from the card |
+| ProductColors, ProductPerfume | `/products/{slug}` | `storefront/product` | Photos, the way to buy, a number for every color, the total, the offer in words, details, delivery, "Stores also buy" |
+| Brands | `/brands` | `storefront/brands` | All brands from A to Z; one opens the catalog with its products |
+| Sales | `/sales` | `storefront/sales` | Every live offer with its last day, filter by kind (`?kind=`), order from the card |
+| QuickOrder | `/quick-order` | `storefront/quick-order` | Type item numbers one by one, paste a list, or upload a CSV file. The list is checked and priced before it goes to the cart. Guests see what the page is for |
+| Help | `/help` | `storefront/help` | Answers about accounts, ordering, paying and delivery, with the store's own numbers, and how to reach a person |
 
-**Home props:** `topBar` (shared), `theme` (shared), `ways[]` (static copy), `categories[]` (home tiles: name,
-cover, tile color, summary), `bestSellers{top, rest[]}` (rank, product card, `reorderCount`), `newProducts[]`
-(product card with `units[]` and `price?`),
-`recentOrders[]` (signed-in buyer only), `brandStrip[]`.
+## 2. Store: accounts
 
-**Interactions:**
-- Toggle the unit on a card (piece ↔ display/carton). This is client-side; the prices for both units come in the props.
-- Add to the cart with a stepper (`POST /cart/lines`).
-- Quick order: textarea or CSV (`POST /cart/quick-order`).
-- Reorder (`POST /account/orders/{order}/reorder`).
-- Sign in.
-
-## 2. Buyer flow (canvas page "Buyer flow")
-
-| Artboard | Route | Page component | Access | Props | Key interactions |
-|---|---|---|---|---|---|
-| [Apply](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Apply) | `GET /apply`, `POST /apply` | `auth/apply` | guest | `businessTypes[]`, `states[]`, `approvalSla` | Submit, then the in-page confirmation state |
-| [SignIn](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SignIn) | `GET /login` (Fortify) | `auth/login` | guest | — | Remember me, forgot password (`auth/forgot-password`, `auth/reset-password` from the starter kit, restyled) |
-| [Sales](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Sales) | `GET /sales` | `storefront/sales` | public | `headlineOffers[]`, `kinds[]` with counts, `items[]` (offer card: badge, endsAt, `price?{now, was}`, unit) | Filter by offer kind (query `?kind=`), add/stepper |
-| [Catalog](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Catalog) | `GET /catalog/{category?}` | `storefront/catalog` | public | `categories[]` with counts, `filters{brands[], soldAs[], beadSizes[], colors[]}`, `products` (paginated), `sort`, `query` | Tabs, sort, filters, search (`?q=`), infinite scroll or pagination, add/stepper |
-| [Product](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Product) | `GET /products/{product:slug}` | `storefront/product` | public | `product{gallery[], brand, itemNumber, description, attributes, badges[]}`, `units[]` (`price?`, `wasPrice?`, step, min), `variants[]` (name, hex, stockState), `activeOffer?`, `infoChips[]`, `tabs{details[], packaging[], shipping[]}`, `related[]` | Gallery, unit radio, per-color steppers, live total, "Add to order" (`POST /cart/lines` with a variant breakdown) |
-| [ProductPerfume](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductPerfume) | same route | `storefront/product` (perfume layout variant) | public | as above + `scentNotes[]`, `isGroundOnly` | Gallery prev/next + counter, single-quantity stepper (no colors) |
-| [ProductKayali](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductKayali) | same route | `storefront/product` | public | as perfume (descriptive notes: "Juicy and bright", …) | as perfume |
-| [Cart](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Cart) | `GET /cart` | `cart/show` | approved buyer | `lines[]` (each with unit, step, `each`, `was`, `deal`, `hint`, `total`), `summary{subtotal, savings, shipping, tax, total, minimum, freeShippingAt, progress}` | Step quantity (`PATCH /cart/lines/{line}`), remove (`DELETE`) |
-| [Checkout](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Checkout) | `GET /checkout`, `POST /checkout` | `checkout/show` | approved buyer, cart ≥ minimum | `addresses[]`, `deliveryOptions[]`, `paymentMethods[]` (enabled only, with Zelle/check payee text), `review{lines[], summary}`, `stripe{publishableKey}` | Pick address/delivery/payment; card flow: `POST /checkout/payment-intent` → Stripe Payment Element confirm → place order; Zelle/check: place order |
-| Checkout — confirmation | `GET /orders/{order}/placed` | `checkout/confirmation` | owner of order | `order{number, total, method, holdUntil?}`, `timeline[]`, `payInstructions?` | Links to My orders and the catalog |
-| [Account](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Account) | `GET /account/orders` | `account/orders/index` | buyer (any status) | `statusCards{account, awaitingPayment, onTheWay, certificate}`, `filters[]` with counts, `orders` (paginated) | Filter (`?status=`), "How to pay" (opens the order), Reorder |
-
-### Buyer pages implied by the design but not drawn
-
-These are built with the same layout and components as *Account*. They are linked from the account side nav.
-
-| Page | Route | Page component | Notes |
-|---|---|---|---|
-| Order detail | `GET /account/orders/{order}` | `account/orders/show` | Lines, totals, timeline, payment instructions if awaiting, tracking |
-| Addresses | `/account/addresses` | `account/addresses` | CRUD; one default |
-| Business documents | `/account/documents` | `account/documents` | Upload a new resale certificate, see expiry and review status |
-| Team members | `/account/team` | `account/team` | Owner invites or removes members |
-| Application status | `GET /account` when pending | `account/pending` | Shows the Submitted → Verifying → Approved steps; lets the buyer upload a requested document |
-| Saved lists | `/account/lists` | — | **Phase 2** |
-
-## 3. Admin (canvas page "Admin")
-
-Every admin page shares `layouts/admin-layout` (dark sidebar, nav counters from shared props:
-`orders.open`, `applications.pending`, `payments.toConfirm`).
-
-| Artboard | Route | Page component | Access | Props | Key interactions |
-|---|---|---|---|---|---|
-| [Admin](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Admin) | `GET /admin` | `admin/overview` | admin, super admin | `sales[]` *(added)* (`label`, `amount`, `orders`, `change{percent, against}` of today, this month, last month, this year), `stats{ordersToday, orderedToday, waitingAmount, waitingCount, pendingApps, oldestAppDays, toPack}`, `apps[]` (latest 4), `paymentsToConfirm[]`, `packingQueue[]` | Approve/decline inline, mark paid inline, advance packing step |
-| [AdminOrders](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminOrders) | `GET /admin/orders`, `GET /admin/orders/{order}` | `admin/orders/index` (detail panel via partial reload `only: ['selected']`) | admin, packing-only | `filters[]` with counts, `orders` (paginated), `selected{…lines, address, steps, nextAction}` | Search, filter, select a row, next step (`POST /admin/orders/{order}/transition`), tracking input, packing slip PDF (`GET /admin/orders/{order}/packing-slip`) |
-| [AdminApplications](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminApplications) | `GET /admin/applications` | `admin/applications/index` | admin | `tabs[]` with counts, `applications[]`, `selected{contact, ein, address, website, certificate{url (signed, 5 min), expiresAt}, checklist}` | Approve / Ask for a document / Decline (`POST /admin/applications/{application}/{approve\|request-document\|decline}`) |
-| [AdminPayments](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminPayments) | `GET /admin/payments` | `admin/payments/index` | admin | `stats{toConfirmAmount, toConfirmCount, zelleWaiting, checksInProgress, cardThisWeek}`, `tabs[]`, `open[]`, `confirmed[]`, `card[]` | Enter reference, mark paid / mark received / mark cleared (`POST /admin/payments/{payment}/advance`) |
-| [AdminCustomers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminCustomers) | `GET /admin/customers`, `GET /admin/customers/{company}` | `admin/customers/index` | admin | `filters[]`, `customers` (paginated, with orders count, spent, last order), `selected{…, note, certificate}` | Search, filter, hold/reactivate (`POST /admin/customers/{company}/hold\|reactivate`), save private note |
-| [AdminSettings](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AdminSettings) | `GET/PUT /admin/settings` | `admin/settings` | admin (super admin role: super admin only) | `settings{store, orderRules, payments, tax, alerts}`, `team[]` | Anchored sections, switches, save; invite a team member (`POST /admin/team/invitations`) |
-
-## 4. Super admin (canvas page "Super admin")
-
-The design draws a separate "SUPER ADMIN" sidebar. In the build, **one admin layout** shows two nav groups:
-*Operations* (admin pages) and *Store content* (the pages below). Admins and super admins see both, but *Visitors*, *Backups* and *Appearance* are for super admins only; packing-only staff see only Orders.
-
-| Artboard | Route | Page component | Props | Key interactions |
+| Screen in the design | Route | Page component | Access | What people do there |
 |---|---|---|---|---|
-| [SuperProducts](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperProducts) | `GET /admin/products/create`, `POST /admin/products`; `GET /admin/products/{product}/edit`, `PUT …` | `admin/products/form` | `brands[]`, `categories[]`, `product?`, `recent[]` | Photo upload/reorder/remove, unit switches with contents and price, variant chips, stock, switches, Publish / Save as draft, live card preview |
-| Products list *(not drawn)* | `GET /admin/products` | `admin/products/index` | `products` (paginated, search, status filter, low-stock flag) | Edit, archive, duplicate |
-| [SuperCategories](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperCategories) | `GET/POST /admin/categories`, `PUT/DELETE /admin/categories/{category}` | `admin/categories` | `categories[]` (with product counts), `tileColors[]`, `coverChoices[]` | Add or edit, parent select, tile color, cover photo, switches, live home-tiles preview, reorder |
-| [SuperBrands](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperBrands) | `GET/POST /admin/brands`, `PUT/DELETE /admin/brands/{brand}` | `admin/brands` | `brands[]` (with product counts) | Logo upload, fields, strip switch, live strip preview |
-| [SuperOffers](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperOffers) | `GET/POST /admin/offers`, `PUT /admin/offers/{offer}`, `POST /admin/offers/{offer}/toggle` | `admin/offers` | `offers[]` (with computed status), `targets{products[], categories[], brands[]}` | Type pills, target pickers, unit scope, dates, switches, live sales-card preview, pause/resume |
-| [SuperAnnouncement](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SuperAnnouncement) | `GET /admin/top-bar`, `POST /admin/top-bar` | `admin/top-bar` | `current`, `history[]`, `colors[]` | Text length hints, link, color, show switches, "Use again", desktop and phone previews, publish |
-| **Appearance** *(added)* | `GET/PUT /admin/appearance` | `admin/appearance` | `palettes[]` (9 token sets), `current` | Pick a palette; the preview grid looks like the *Palettes* artboard; save, which busts the theme cache |
-| **Visitors** *(added)* | `GET /admin/visitors` | `admin/visitors` | `today`, `months[]` (newest first, at most 12), `since`, `timezone` | Read only: three numbers and a table with a bar per month (no bars on a phone) |
-| **Backups** *(added)* | `GET /admin/backups` | `admin/backups` | `available`, `status`, `last`, `overdue`, `backups[]` (newest first), `timezone` | Back up now; download the database or the files after the password. Reloads every 3 s while a backup runs |
+| Apply | `/apply` | `auth/apply` | guest, or the owner of a declined store | "Wholesale registration" in four short steps on one page. No file is asked for (ADR-028) |
+| SignIn | `/login` | `auth/login` | guest | Sign in, forgot password, open an account |
+| ForgotPassword, ResetPassword | `/forgot-password`, `/reset-password/{token}` | `auth/forgot-password`, `auth/reset-password` | guest | |
+| Invitation | `/invitations/{token}` | `auth/invitation` | guest | Make a password and join a store or the team |
+| CheckEmail | `/verify-email` | `auth/verify-email` | signed in | Send the link again |
+| ConfirmPassword | `/confirm-password` | `auth/confirm-password` | signed in | "Is it still you?" before a protected change |
+| Pending | `/account` | `account/pending` | a store that is not approved | Where the application stands and what to do now; send a document that was asked for; apply again |
+| MyOrders | `/account/orders` | `account/orders/index` | buyer | Filter, open an order, see how to pay, put it in the cart again |
+| OrderDetail | `/account/orders/{order}` | `account/orders/show` | same store | What to do now (pay, "I sent the money", add the photo of the check, track the box), where the order is, what was ordered, cancel an unpaid order, print |
+| Addresses | `/account/addresses` | `account/addresses` | buyer | Add, change, remove, choose the main one |
+| Documents | `/account/documents` | `account/documents` | buyer | Send a resale certificate; see which one counts and until when |
+| Team | `/account/team` | `account/team` | buyer; changes: owner of the store | Invite a person and choose what they may do; remove |
+| Profile | `/settings/profile` | `settings/profile` | signed in | Name, email and password on one page. `/settings/security` leads here |
 
-## 5. Shared UI (every buyer page)
+## 3. Store: ordering
 
-From `GET /api/session` (`App\Support\SessionPayload`, kept in the `session` Redux slice):
+| Screen in the design | Route | Page component | Access | What people do there |
+|---|---|---|---|---|
+| Cart | `/cart` | `cart/show` | can order | Change numbers and colors, remove, see how much is missing to the smallest order and to free shipping |
+| Checkout | `/checkout` | `checkout/show` | can order, cart at the minimum | Four numbered steps on one page: where, how, paying, notes. The total stays in view |
+| PayCard | `/checkout/orders/{order}/pay` | `checkout/pay` | same store | Stripe Payment Element |
+| OrderPlaced | `/orders/{order}/placed` | `checkout/confirmation` | same store | The next step for the chosen way to pay, then what happens |
 
-- `auth.user` (name, role, company {name, status})
-- `can` (abilities: `seePrices`, `order`, `admin`, `superAdmin`)
-- `cart.count` (number of lines, used by the "Order (n)" pill)
-- `topBar` (text, mobile text, link, color; whether it shows on this page)
-- `theme` (palette tokens)
-- `flash`
-- `settings.public` (minimum order, free shipping threshold, approval SLA, accepted payment methods)
+## 4. Back office
 
-## 6. Mobile artboards (canvas page "Buyer flow — mobile")
+One layout (`layouts/admin-layout`) with a menu in groups. A badge counts what waits: orders, payments, new stores.
+"Warehouse lead" (`packing` scope) sees only Orders and Help. The parts marked *super admin* are hidden from admins.
 
-Every mobile artboard is the 390 px layout of the route above. Build them with responsive Tailwind classes, not separate
-components. Mobile-specific patterns seen in the design:
+One order, store or customer opens through the address (`?selected=`), and the forms of categories, brands and offers through `?edit=new` or
+`?edit={id}`, so the back button of the browser closes them.
 
-| Artboard | Route | Mobile specifics |
-|---|---|---|
-| [HomeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-HomeMobile) | `/` | Navigation bar pinned to the bottom, replacing the artboard's "Open menu" (ADR-030); header is logo and search; compact top bar text (`text_mobile`); sections stack |
-| [CatalogMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CatalogMobile) | `/catalog` | Filters in a collapsible panel; 2-column card grid; "Your order" pill with count |
-| [ProductMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductMobile) | `/products/{slug}` | Gallery on top, color grid in one column, add button and total stay together |
-| [ProductPerfumeMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductPerfumeMobile) | `/products/{slug}` | Same as the perfume desktop layout, stacked |
-| [ProductKayaliMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-ProductKayaliMobile) | `/products/{slug}` | Same |
-| [SalesMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-SalesMobile) | `/sales` | Kind tabs scroll horizontally; one card per row |
-| [CartMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CartMobile) | `/cart` | Lines become cards (no table header); summary below the lines |
-| [CheckoutMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-CheckoutMobile) | `/checkout` | Steps stack; payment options in one column; order review after the steps |
-| [AccountMobile](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-AccountMobile) | `/account/orders` | Orders as cards; account nav as a list at the bottom (`<nav aria-label="Account">`) |
+| Menu | Screen in the design | Route | Page component | What people do there |
+|---|---|---|---|---|
+| Every day | AdminHome | `/admin` | `admin/overview` | "To do now" in the order to do it, today's numbers, sales of the last 7 days, what sold most, sales by month and year |
+| | AdminOrders, AdminOrderDetail | `/admin/orders` | `admin/orders` | Opens on what has to be packed, oldest first. Tick the lines while packing, type the tracking number, send. Print one packing list or all |
+| | AdminPayments | `/admin/payments` | `admin/payments` | Zelle: "The money arrived" or remind the store. Checks: look at the photo, deposited, cleared, or ask for a new photo. Cards are for information |
+| | AdminStores, AdminStoreReview | `/admin/applications` | `admin/applications` | Read what the store wrote, tick three checks, approve, ask a question or refuse |
+| | AdminCustomers, AdminCustomerDetail | `/admin/customers` | `admin/customers` | Search, orders and spending, check a new certificate or ask for one, private note, stop or start a store |
+| What you sell | AdminProducts, AdminProductForm | `/admin/products`, `/admin/products/create`, `/admin/products/{product}/edit` | `admin/products/index`, `admin/products/form` | Four numbered steps: what it is, photos, how it is sold and the price, stock. The rest is under "More details". The card of the product shows beside the form |
+| | AdminCategories | `/admin/categories` | `admin/categories` | Name, photo, how its products are sold; order with arrows |
+| | AdminBrands | `/admin/brands` | `admin/brands` | Name and logo |
+| | AdminOffers | `/admin/offers` | `admin/offers` | What kind of offer, on what, from when to when, with a poster or without; the result in one sentence; switch on and off |
+| How the store looks | AdminHomePage | `/admin/home-page` | `admin/home/index` | The offer posters and the category pictures: which, in what order, on or off; add or change a picture; the picture of all products |
+| | AdminPoster | `/admin/home-page/poster/{poster?}` | `admin/home/poster` | A ready poster (words and color) or two pictures of their own, with a preview for computer and phone |
+| | AdminTopMessage | `/admin/top-bar` | `admin/top-bar` | One short message above the store, with a link and a last day |
+| | AdminColors *(super admin)* | `/admin/appearance` | `admin/appearance` | Choose one of 9 color sets, try it on the store first |
+| Settings and system | AdminSettings | `/admin/settings` | `admin/settings` | Order rules, delivery, ways to pay, sales tax, contact, emails to the team, people who work here |
+| | AdminVisitors *(super admin)* | `/admin/visitors` | `admin/visitors` | People of the last 7 days, 30 days or this year beside the days before, and month by month |
+| | AdminServer *(super admin)* | `/admin/server` | `admin/server` | Is everything all right; then the numbers. Reloads every 5 s while the tab is in view |
+| | AdminBackups *(super admin)* | `/admin/backups` | `admin/backups` | Make a backup, download it after the password. Reloads every 3 s while one runs |
+| Help | AdminHelp | `/admin/help` | `admin/help` | How to do each job, step by step, only for the jobs this person has |
 
-Admin screens are designed desktop-first. They must stay usable on tablets: the sidebar wraps above the content and tables
-scroll horizontally inside their card, as the admin artboards' `min-width` tables already show.
+## 5. Shared by every screen
 
-## 7. Coverage check
+From `GET /api/session` (`App\Support\SessionPayload`, kept in the `session` Redux slice): `auth.user`, `can` (abilities such as `seePrices`,
+`order`, `admin`, `superAdmin`), the cart badge and total, `topBar`, `theme` (palette variables), the categories of the menu and the store's public
+settings (smallest order, free shipping, ways to pay, contact).
 
-All 33 artboards in `canvas.json` are mapped above:
-Main, Palettes, HomeMobile, Apply, SignIn, Sales, Catalog, Product, ProductPerfume, ProductKayali, Cart, Checkout,
-Account, CatalogMobile, ProductMobile, ProductPerfumeMobile, ProductKayaliMobile, SalesMobile, CartMobile,
-CheckoutMobile, AccountMobile, Admin, AdminOrders, AdminApplications, AdminPayments, AdminCustomers,
-AdminSettings, SuperProducts, SuperCategories, SuperBrands, SuperOffers, SuperAnnouncement.
-Added: Appearance, Visitors, Backups, Products list, the account sub-pages, order detail and the checkout confirmation route.
+- **Header:** Home, All products, Shop by category, Brands on one side; Wholesale registration (not for signed-in people), Sales, Quick order and Help
+  on the other; search, account and cart above. "My account" opens a small menu (`components/lw/account-menu.tsx`): My Store (`/account`; staff: Name and password)
+  and Sign out. On phones both are on the account page, from the menu at the bottom.
+- **Swipers** (`components/lw/swiper.tsx`, posters and category pictures of the home page): circles in the middle under the picture, one press goes to a picture;
+  also by finger, by dragging with the mouse and from the keyboard. They go round in both directions: after the last picture comes the first. They move by
+  themselves every 6 seconds and have no pause button (ADR-034); they wait while somebody uses them, and stand still for people who asked their device for less motion.
+- **Categories of the home page** (`CategoryTiles` in `components/lw/categories.tsx`, `ArrowSwiper`): four in view, two on a phone, and "All products" at the end. Only people move them:
+  with the button on each side, by dragging with the mouse, or with a finger, round in both directions. No circles. The buttons show while the mouse is over the row or the
+  keyboard is in it, and always on touch screens. A card has a square photo and its words in the middle.
+- **Product rows of the home page** (best sellers, new products; `ProductRow` in `storefront/home`): up to four products stand side by side. From five on the row
+  is the same `ArrowSwiper` as the categories: four in view, three on a tablet, one and a part of the next on a phone. The server sends the 10 best sellers
+  (docs/05) and at most 12 new products.
+- **How to start buying** (only before signing in): three cards, each with a picture of our own page in a drawn phone: the form, the page while we check the store, the cart with the ways to pay
+  (two pages in one picture, a little shorter than the real ones).
+  The pictures are files in `frontend/src/assets/how-to-start/` (680 × 940, taken at a width of 340 px); take new ones when those pages change. Never one with a price: visitors do not see prices.
+- **Brands of the home page** ("Shop by brand", `BrandTiles` in `components/lw/brands.tsx`, `ArrowSwiper`): every brand with something to buy, from A to Z. Six in view, five on a
+  narrow computer screen, four on a tablet, two on a phone. A white frame with the logo from Admin → Brands and the name on its lower edge; a brand without a logo shows the photo of a product.
+  A press opens the products of the brand.
+
+## 6. On a phone
+
+- Up to 900 px the menu is a bar at the bottom of the screen (ADR-030) and the header keeps the logo, help and search.
+- Tables become cards (`DataTable`). Steps, forms and summaries stack; buttons take the full width.
+- The cart shows as a bar above the menu while somebody shops: the total and how much is missing.
+- The back office has a "Menu" button at the top. Everything works on a phone, including packing.
+
+## 7. Not in the design canvas
+
+`checkout/pay` errors, the 404 page and the printed packing list follow the same components. *Saved lists* (`/account/lists`) stay in phase 2.

@@ -4,13 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Enums\DozenMode;
 use App\Enums\SellingUnitType;
-use App\Enums\TileColor;
 use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\CatalogPhotos;
 use App\Services\DozenRule;
 use App\Support\Audit;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,26 +23,51 @@ class CategoryController extends Controller
 {
     public function index(): JsonResponse
     {
-        $categories = Category::withCount(['products' => fn ($q) => $q->active()])->orderBy('sort')->orderBy('name')->get();
+        // Groups inside another one stand right under it.
+        $all = $this->ordered();
+        $top = $all->filter(fn (Category $c) => ! $c->parent_id || ! $all->contains('id', $c->parent_id));
+        $rows = $top->flatMap(fn (Category $c) => [$c, ...$all->where('parent_id', $c->id)]);
+        $level = fn (Category $c) => $c->parent_id ? $all->where('parent_id', $c->parent_id) : $top;
 
         return $this->page([
-            'categories' => $categories->map(fn (Category $c) => [
+            'categories' => $rows->values()->map(fn (Category $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'parentId' => $c->parent_id,
                 'parent' => $c->parent?->name,
+                'first' => $level($c)->first()?->id === $c->id,
+                'last' => $level($c)->last()?->id === $c->id,
                 'count' => $c->products_count,
-                'color' => $c->tile_color->value,
-                'hex' => $c->tile_color->hex(),
                 'cover' => $c->coverUrl(),
-                'summary' => $c->summary,
-                'showOnHome' => $c->show_on_home,
                 'dozenMode' => $c->dozen_mode->value,
-                'active' => $c->is_active,
             ]),
-            'tileColors' => TileColor::options(),
-            'dozenModes' => array_map(fn (DozenMode $m) => ['id' => $m->value, 'name' => $m->label()], DozenMode::cases()),
         ]);
+    }
+
+    /** One place up or down, among the categories of the same level. The menu of the store has the same order. */
+    public function move(Request $request, Category $category): JsonResponse
+    {
+        $by = (int) $request->validate(['by' => ['required', 'integer', Rule::in([-1, 1])]])['by'];
+
+        DB::transaction(function () use ($category, $by) {
+            $ids = $this->ordered()->where('parent_id', $category->parent_id)->pluck('id')->values()->all();
+            $from = (int) array_search($category->id, $ids, true);
+            $to = $from + $by;
+            if (isset($ids[$to])) {
+                [$ids[$from], $ids[$to]] = [$ids[$to], $ids[$from]];
+            }
+            foreach ($ids as $i => $id) {
+                Category::whereKey($id)->update(['sort' => $i + 1]);
+            }
+        });
+
+        return $this->done();
+    }
+
+    /** @return Collection<int, Category> */
+    private function ordered(): Collection
+    {
+        return Category::with('parent')->withCount(['products' => fn ($q) => $q->active()])->orderBy('sort')->orderBy('name')->get();
     }
 
     public function store(Request $request): JsonResponse
@@ -50,7 +75,7 @@ class CategoryController extends Controller
         $category = new Category;
         $this->save($request, $category);
         Audit::log('category.created', $category);
-        $this->toast($category->name.' was added. Assign products to it from Products.');
+        $this->toast($category->name.' is added. Choose it when you add or change a product.');
 
         return $this->done();
     }
@@ -67,7 +92,7 @@ class CategoryController extends Controller
     public function destroy(Category $category): JsonResponse
     {
         if ($category->products()->exists()) {
-            $this->toast('Move or archive its products before deleting '.$category->name.'.', 'error');
+            $this->toast('Move the products of '.$category->name.' to another category first.', 'error');
 
             return $this->done();
         }
@@ -82,9 +107,6 @@ class CategoryController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
             'parent_id' => ['nullable', 'exists:categories,id', Rule::notIn([$category->id])],
-            'tile_color' => ['required', Rule::enum(TileColor::class)],
-            'summary' => ['nullable', 'string', 'max:120'],
-            'show_on_home' => ['boolean'],
             'dozen_mode' => ['nullable', Rule::enum(DozenMode::class)],
             'cover' => ['nullable', 'image', 'max:8192'],
         ]);
@@ -94,16 +116,13 @@ class CategoryController extends Controller
         if ($changed && $mode !== DozenMode::Off) {
             $unpriced = $category->products()->whereDoesntHave('sellingUnits', fn ($u) => $u->where('type', SellingUnitType::Single)->where('price_cents', '>', 0))->value('name');
             if ($unpriced) {
-                throw ValidationException::withMessages(['dozen_mode' => 'Set a single price for '.$unpriced.' first. A dozen is priced from it.']);
+                throw ValidationException::withMessages(['dozen_mode' => 'Give '.$unpriced.' a price for one piece first. We make the price of a dozen from it.']);
             }
         }
 
         $category->fill([
             'name' => $data['name'],
             'parent_id' => $data['parent_id'] ?? null,
-            'tile_color' => $data['tile_color'],
-            'summary' => $data['summary'] ?? null,
-            'show_on_home' => (bool) ($data['show_on_home'] ?? false),
             'dozen_mode' => $mode,
         ]);
         if (! $category->exists) {

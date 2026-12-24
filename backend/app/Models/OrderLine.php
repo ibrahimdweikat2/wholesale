@@ -64,4 +64,50 @@ class OrderLine extends Model
     {
         return $this->image_path ? Storage::disk('public')->url($this->image_path) : null;
     }
+
+    /** Hair beads are priced per pack and ordered 12 packs at a time, so buyers count them in dozens. */
+    public function lot(): int
+    {
+        return $this->unit_label === 'Pack' && $this->quantity % SellingUnit::DOZEN === 0
+            && $this->items->every(fn (OrderLineItem $i) => $i->quantity % SellingUnit::DOZEN === 0) ? SellingUnit::DOZEN : 1;
+    }
+
+    /** One of what was ordered: dozen, bottle, carton. */
+    public function word(): string
+    {
+        return $this->lot() > 1 ? 'dozen' : match ($this->unit_type) {
+            'display', 'carton' => $this->unit_type,
+            // Older orders have the offer in the name of the unit: "Dozen · 1 free".
+            default => mb_strtolower(trim(explode('·', $this->unit_label)[0])),
+        };
+    }
+
+    /** "6 dozen", "3 bottles". */
+    public function amount(): string
+    {
+        return self::count(intdiv($this->quantity, $this->lot()), $this->word());
+    }
+
+    /** "1 bottle", "3 bottles", "3 dozen". */
+    public static function count(int $count, string $word): string
+    {
+        return $count.' '.($count === 1 || str_starts_with($word, 'dozen') ? $word : $word.'s');
+    }
+
+    /** What one of them costs before offers like "buy 5, get 1 free". */
+    public function eachCents(): int
+    {
+        return $this->unit_price_cents * $this->lot();
+    }
+
+    /** "Pink 2, Black 2, Lime 1", or null for products without colors. */
+    public function colors(): ?string
+    {
+        $items = $this->kind === OrderLineKind::Single ? $this->items : collect();
+        if ($items->count() < 2 && ! str_contains((string) $this->detail, (string) ($items->first()->variant_name ?? '-').' ')) {
+            return null;
+        }
+
+        return $items->map(fn (OrderLineItem $i) => $i->variant_name.' '.intdiv($i->quantity, $this->lot()))->implode(', ');
+    }
 }

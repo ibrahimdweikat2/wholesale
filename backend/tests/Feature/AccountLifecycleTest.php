@@ -46,8 +46,8 @@ class AccountLifecycleTest extends TestCase
         Notification::assertSentTo($this->admin, Notice::class, fn (Notice $n) => str_contains($n->subject, 'certificate to review'));
 
         $this->as($this->admin)->getJson('/api/admin/counts')->assertJsonPath('customers', 1);
-        $page = $this->getJson('/api/admin/customers?status=review')->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('selected.name', $company->display_name);
-        $id = $page->json('selected.toReview.0.id');
+        $page = $this->getJson('/api/admin/customers?status=review')->assertOk()->assertJsonCount(1, 'rows')->assertJsonPath('rows.0.name', $company->display_name)->assertJsonPath('selected', null);
+        $id = $this->getJson('/api/admin/customers?selected='.$page->json('rows.0.id'))->json('selected.toReview.0.id');
 
         $this->postJson("/api/admin/certificates/$id/accept", ['expires_at' => now()->subDay()->toDateString()])->assertJsonPath('toast.type', 'error');
         $this->assertFalse($company->isTaxExempt(), 'an expired one is not accepted');
@@ -153,7 +153,7 @@ class AccountLifecycleTest extends TestCase
         $invite('sam@lumiere.test')->assertOk();
         $invite('glow@lumiere.test')->assertJsonValidationErrorFor('email');
 
-        $this->accept('sam@lumiere.test')->assertOk()->assertJsonPath('redirect', '/catalog');
+        $this->accept('sam@lumiere.test')->assertOk()->assertJsonPath('redirect', '/');
         $member = $member->fresh();
         $this->assertSame([$owner->company_id, 'member', true], [$member->company_id, $member->company_role->value, $member->canOrder()]);
         $this->assertSame(1, User::where('email', 'sam@lumiere.test')->count());

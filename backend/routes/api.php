@@ -17,6 +17,7 @@ use App\Http\Controllers\Checkout\ConfirmationController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Storefront\BrandController;
 use App\Http\Controllers\Storefront\CatalogController;
 use App\Http\Controllers\Storefront\HomeController;
 use App\Http\Controllers\Storefront\ProductController;
@@ -45,6 +46,7 @@ Route::get('/home', HomeController::class)->name('home');
 Route::get('/catalog/{category:slug?}', [CatalogController::class, 'index'])->name('catalog');
 Route::get('/products/{product:slug}', [ProductController::class, 'show'])->name('products.show');
 Route::get('/sales', SalesController::class)->name('sales');
+Route::get('/brands', BrandController::class)->name('brands');
 
 /*
 | Apply (replaces registration) and team invitations.
@@ -80,6 +82,8 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
     Route::get('/account/orders', [AccountOrderController::class, 'index'])->name('account.orders');
     Route::get('/account/orders/{order}', [AccountOrderController::class, 'show'])->name('account.orders.show');
     Route::post('/account/orders/{order}/check-photo', [AccountOrderController::class, 'checkPhoto'])->middleware('throttle:20,1');
+    Route::post('/account/orders/{order}/sent', [AccountOrderController::class, 'sent'])->middleware('throttle:20,1');
+    Route::post('/account/orders/{order}/cancel', [AccountOrderController::class, 'cancel'])->middleware('throttle:20,1');
     Route::get('/account/addresses', [AddressController::class, 'index'])->name('account.addresses');
     Route::post('/account/addresses', [AddressController::class, 'store']);
     Route::put('/account/addresses/{address}', [AddressController::class, 'update']);
@@ -99,6 +103,7 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
         Route::patch('/cart/lines/{line}', [CartLineController::class, 'update'])->name('cart.lines.update');
         Route::delete('/cart/lines/{line}', [CartLineController::class, 'destroy'])->name('cart.lines.destroy');
         Route::post('/cart/quick-order', [QuickOrderController::class, 'store'])->name('cart.quick');
+        Route::post('/cart/quick-order/check', [QuickOrderController::class, 'check'])->name('cart.quick.check');
         Route::get('/checkout', [CheckoutController::class, 'show'])->name('checkout');
         Route::post('/checkout', [CheckoutController::class, 'store'])->name('checkout.store');
         Route::get('/checkout/orders/{order}/pay', [CardPaymentController::class, 'show'])->name('checkout.pay');
@@ -107,7 +112,7 @@ Route::middleware(['auth:sanctum', 'buyer'])->group(function () {
 
 /*
 | Admin back office. fulfilment = any staff; admin = full admins and the super admin;
-| super = super admin (appearance, visitors, backups).
+| super = super admin (appearance, visitors, server, backups).
 | Only a super admin may grant, change or remove the super admin role (SettingsController).
 */
 Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(function () {
@@ -125,10 +130,12 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
         Route::post('/applications/{application}/decline', [Admin\ApplicationController::class, 'decline']);
         Route::get('/payments', [Admin\PaymentController::class, 'index'])->name('admin.payments');
         Route::post('/payments/{payment}/advance', [Admin\PaymentController::class, 'advance']);
+        Route::post('/payments/{payment}/remind', [Admin\PaymentController::class, 'remind']);
         Route::get('/customers', [Admin\CustomerController::class, 'index'])->name('admin.customers');
         Route::patch('/customers/{company}', [Admin\CustomerController::class, 'update']);
         Route::post('/customers/{company}/hold', [Admin\CustomerController::class, 'hold']);
         Route::post('/customers/{company}/reactivate', [Admin\CustomerController::class, 'reactivate']);
+        Route::post('/customers/{company}/ask-certificate', [Admin\CustomerController::class, 'askCertificate']);
         Route::post('/certificates/{document}/accept', [Admin\CustomerController::class, 'acceptCertificate']);
         Route::post('/certificates/{document}/reject', [Admin\CustomerController::class, 'rejectCertificate']);
         Route::get('/settings', [Admin\SettingsController::class, 'edit'])->name('admin.settings');
@@ -148,6 +155,7 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
         Route::get('/categories', [Admin\CategoryController::class, 'index'])->name('admin.categories');
         Route::post('/categories', [Admin\CategoryController::class, 'store']);
         Route::put('/categories/{category}', [Admin\CategoryController::class, 'update']);
+        Route::post('/categories/{category}/move', [Admin\CategoryController::class, 'move']);
         Route::delete('/categories/{category}', [Admin\CategoryController::class, 'destroy']);
 
         Route::get('/brands', [Admin\BrandController::class, 'index'])->name('admin.brands');
@@ -162,12 +170,22 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
 
         Route::get('/top-bar', [Admin\ContentController::class, 'topBar'])->name('admin.top-bar');
         Route::post('/top-bar', [Admin\ContentController::class, 'publishTopBar']);
+
+        Route::get('/home-page', [Admin\HomePageController::class, 'index'])->name('admin.home-page');
+        Route::put('/home-page', [Admin\HomePageController::class, 'update']);
+        Route::post('/home-page/pictures', [Admin\HomePageController::class, 'uploadPicture']);
+        Route::get('/home-page/poster/{poster?}', [Admin\HomePageController::class, 'poster'])->name('admin.home-page.poster');
+        Route::post('/home-page/posters', [Admin\HomePageController::class, 'storePoster']);
+        // Multipart (pictures): sent as POST with _method=PUT.
+        Route::put('/home-page/posters/{poster}', [Admin\HomePageController::class, 'updatePoster']);
+        Route::delete('/home-page/posters/{poster}', [Admin\HomePageController::class, 'destroyPoster']);
     });
 
     Route::middleware('staff:super')->group(function () {
         Route::get('/appearance', [Admin\ContentController::class, 'appearance'])->name('admin.appearance');
         Route::put('/appearance', [Admin\ContentController::class, 'saveAppearance']);
         Route::get('/visitors', Admin\VisitorController::class)->name('admin.visitors');
+        Route::get('/server', Admin\ServerController::class)->name('admin.server');
         Route::get('/backups', [Admin\BackupController::class, 'index'])->name('admin.backups');
         Route::post('/backups', [Admin\BackupController::class, 'store'])->middleware('throttle:10,60,backups');
         // The file itself is a browser route (routes/web.php).

@@ -89,7 +89,7 @@ sold"):
 - Changing the mode converts prices ($2.00 each ↔ $24.00 a dozen) and open carts (72 pieces ↔ 6 dozen, odd quantities round up).
   It needs a single price on every product of the category. Choosing "Any unit" leaves the products as they are.
 - Reordering an older order adds the same number of pieces in today's unit.
-- Quick order: `MX488, 2 dozen`, `MX488, 24 pieces` and `MX488, 2` all mean two dozen; `238, 4 dozen` is 48 packs.
+- Quick order: `MX488, 2 dozen`, `MX488, 24 pieces` and `MX488, 2` all mean two dozen; `238, 4 dozen` and `238, 4` are both 48 packs, `238, 48 packs` too.
 
 ## 5. Cart totals, minimum order and shipping
 
@@ -154,7 +154,7 @@ colleague was faster, nothing changes and the admin is told.
 stateDiagram-v2
     [*] --> awaiting_payment: order placed
     awaiting_payment --> paid: payment confirmed (Stripe webhook / admin marks paid or check cleared)
-    awaiting_payment --> cancelled: admin cancels / card abandoned
+    awaiting_payment --> cancelled: admin or store cancels / card abandoned
     paid --> packing: Start packing
     packing --> shipped: Mark shipped (carrier + tracking required) / Ready for pickup
     shipped --> delivered: Mark delivered / Mark picked up
@@ -170,12 +170,12 @@ stateDiagram-v2
 | `paid` → `packing` | admin, packing-only | `packing_at` |
 | `packing` → `shipped` | admin, packing-only | Requires carrier and tracking unless pickup; buyer email with tracking or "ready for pickup"; stock consumed |
 | `shipped` → `delivered` | admin, packing-only | `delivered_at` |
+| `awaiting_payment` → `cancelled` | a person of the store | Zelle and check orders only, until the store says it sent the money or the check is deposited. Stock released |
 | → `cancelled` | admin | Reason required; stock released; for paid card orders the admin records the Stripe refund (refunds are done in Stripe) |
 
-Buyer-facing labels (Account page): `awaiting_payment` → *Awaiting payment*; `paid`/`packing` → *Processing*;
-`shipped` → *Shipped*; `delivered` → *Delivered*; `cancelled` → *Cancelled*.
-Admin labels: *Awaiting payment*, *Paid · to pack*, *Packing*, *Shipped*, *Delivered*, *Cancelled*.
-Progress bar: Placed, Paid, Packed, Shipped, Delivered.
+Labels for the store: `awaiting_payment` → *Waiting for payment*; `paid`/`packing` → *Packing*; `shipped` → *On the way* (or *Ready to pick up*);
+`delivered` → *Delivered* (or *Picked up*); `cancelled` → *Cancelled*. The back office tells `paid` (*To pack*) from `packing` (*Packing now*).
+Where is my order: Order placed, Payment confirmed, Packing, On the way, Delivered.
 
 ### 8.2 Payments
 
@@ -190,7 +190,7 @@ stateDiagram-v2
     }
     state Zelle {
         [*] --> waiting
-        waiting --> zelle_paid: Mark as paid (confirmation ref)
+        waiting --> zelle_paid: The money arrived (confirmation number optional)
     }
     state BusinessCheck {
         [*] --> photo_received: order placed with a photo (stored as waiting)
@@ -202,7 +202,10 @@ stateDiagram-v2
 - Zelle *paid* and check *cleared* move the order to `paid`. Checks show "Photo received" / "Deposited" stage pills.
 - A check is paid with a **photo** (JPG, PNG or WebP, up to 10 MB), required at checkout. Nothing is mailed. The buyer can replace the
   photo until the check is marked deposited. Check orders placed before this rule can add one from the order page.
-- Admins match Zelle payments by the **memo = order number**.
+- Admins match Zelle payments by the **memo = order number**. The confirmation number is optional.
+- **"I sent the money"** (`payments.buyer_sent_at`): the store says it paid by Zelle. It changes no status; the back office shows it on the payment and the
+  store cannot cancel the order itself any more.
+- **Reminder:** an admin can email a store that the money is not there, or that the photo of its check is not clear, once a day at most for each.
 
 ### 8.3 Account application and company
 
@@ -229,9 +232,10 @@ stateDiagram-v2
   account, password and EIN stay. It creates a new application for the same company.
 - **Renewed certificate:** an approved or on-hold store uploads one under Business documents. Staff are emailed and see it under Customers →
   *Certificate to review*, where they accept it (with its expiry date) or reject it with a reason. The store is emailed either way. Until it is
-  accepted, the certificate on file counts. Accepting it does not lift a hold.
+  accepted, the certificate on file counts. Accepting it does not lift a hold. An admin can ask a store for a new certificate by email, once a day at most.
+- **A certificate that ended** changes only the sales tax ([§6](#6-tax)). The store can still order.
 - **Team:** the owner can invite people once the store is approved and their own email is verified, at most 20 an hour. A pending invitation can be
-  cancelled, which ends its link. A removed member can be invited again and keeps the same account, if its email address was verified; otherwise a new
+  cancelled, which ends its link. The owner chooses what the person may do: order only, or the same as the owner. A removed member can be invited again and keeps the same account, if its email address was verified; otherwise a new
   account is made.
 - **Email address:** changing it needs the password. The old address gets a notice, and the new one has to be verified before the next order.
 - **Certificates:** a store can have at most 5 waiting for review.
@@ -242,8 +246,8 @@ stateDiagram-v2
 
 - **Order number:** `LW-` + a zero-padded sequence starting at `[10000]`, assigned in the placement transaction.
 - **Best sellers this month:** on the 1st of each month, rank active products for the previous calendar month by
-  **reorders** (the number of distinct companies that bought the product in 2 or more orders), ties broken by units sold. Store the top 6
-  in `best_seller_rankings`. #1 is "Most reordered".
+  **reorders** (the number of distinct companies that bought the product in 2 or more orders), ties broken by units sold. Store the top 10
+  in `best_seller_rankings`. When the ranking is shorter, the home page fills it up to 10 with the products that sold best since the start of last month (`BestSellers`). #1 is "Most reordered".
 - **Sales** (admin overview): the money that came in today, this calendar month, the last one and this calendar year, in the time zone of the store.
   - A payment counts **once it is confirmed, on that day**, not on the day of the order: a card when Stripe charged it, Zelle when an admin marks it
     paid, a check when an admin marks it cleared. A check that is only deposited does not count yet.
@@ -258,14 +262,15 @@ stateDiagram-v2
     connection are one guest (with IPv6: the first half of the address).
   - A guest who signs in later that day counts only as their account, and their address is not a new guest after they sign out.
   - Staff and search engine robots are not counted. Days follow the time zone of the store.
+  - The page compares the last 7 or 30 days, or this year until today, with as many days before. It compares nothing until people were counted on all of those days.
   - A visit is a `GET /api/session` of the React app: opening the site, or coming back to its tab.
 - **New in the catalog:** products with `new_until ≥ today` (publish date + 30 days when "Show under New" is on).
 - **Reorder:** copy a past order's lines (with color splits) into the cart at **today's prices and offers**. Skip archived
   products and cap at available stock, listing what changed in a flash message.
 - **Quick order parser:** one line per item, `SKU[,| ] qty [unit]`. Item numbers may hold any character (`AB/12.5`); only a header line
   ("SKU, quantity") is skipped, and every other line is reported. Units (case-insensitive, singular or plural): `piece`, `pc`,
-  `pack`, `bottle` → single; `dozen`, `dz` → 12 singles; `display`, `box` → display; `carton`, `case` → carton. A missing unit means the product's
-  single unit. Errors per line: unknown SKU, unit not sold, quantity not a multiple of the step, not enough stock. CSV takes the
+  `pack`, `bottle` → single; `dozen`, `dz` → 12 singles; `display`, `box` → display; `carton`, `case` → carton. A number without a unit counts what the
+  product is ordered by: dozens for everything sold by the dozen, bottles for perfume. Errors per line: unknown SKU, unit not sold, quantity not a multiple of the step, not enough stock. CSV takes the
   same three columns (`sku,quantity,unit`). Products with colors get an even split across in-stock colors, and the buyer can
   edit the split in the cart. The split goes in full steps (a dozen of each bead color) and skips colors without enough stock.
 
@@ -325,3 +330,23 @@ Unpaid Zelle/check orders LW-10482 $312.04 + LW-10479 $571.20 + LW-10474 $301.48
 | #321 Pink 12 · Black 24 | accepted, 36 packs |
 | #321 Pink 6 · Black 6 | refused: "… (Pink) is sold by the dozen: 12, 24, 36 packs and so on." |
 | #321 Orange 24 with 18 in stock | refused: "only 1 dozen in stock"; the stepper stops at 12 |
+
+## 11. Home page: posters and category pictures
+
+- **Posters** belong to an offer. One shows only when it is switched on, its offer is live, and at least one product of the offer is in the store. Pausing or ending the offer
+  takes the poster away; there is no separate date. Without posters the area is gone.
+- A **ready** poster writes itself from the offer: "20% off", "all hair beads", "From $5.76 a dozen, until December 31". Every part can be replaced by own words. The price is sent only
+  to people who may see prices. The button opens the category, brand or product of the offer, or the Sales page.
+- An **own** poster is two pictures (computer and phone) with a description for screen readers.
+- **Category pictures** stand under the posters, the same before and after signing in. Without a poster they come first. All their words are in the picture, and a press opens the products of the category.
+  At most 12. Each has a wide picture for computers (2576 × 880), a tall one for phones (1080 × 1350) and a description for screen readers. A category that is hidden takes its picture
+  along. Without pictures the area is gone.
+- A store starts with three pictures that come with the platform: perfume, lip gloss and hair beads (`HomePicturesSeeder`, files in `backend/database/seeders/images/home`). They are
+  added once, when the store has no picture yet.
+- **The picture of all products** stands above "I want to look first", for visitors. The ready one is `frontend/src/assets/all-products.webp` and shows products that were active on
+  24 December 2026. Admins and super admins can put an own picture there (1500 × 720) and go back to the ready one. It does not change by itself when products come or go.
+- **Until an admin opens Admin → Home page** the store makes the posters by itself, one for each of the first four live offers of the Sales page. Opening
+  the page saves these as a start (`home.started`), and from then on only the saved ones show.
+- A new offer gets a poster when "Show a poster on the home page" is on.
+- **Top message:** at most 80 letters. With a last day it leaves at midnight after that day, in the time zone of the store. A link to a category or product that is not in the store any more
+  is left out; the message stays.

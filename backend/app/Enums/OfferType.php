@@ -19,16 +19,6 @@ enum OfferType: string
         };
     }
 
-    public function valueLabel(): string
-    {
-        return match ($this) {
-            self::Percent => 'Percent off',
-            self::Amount => 'Dollars off each unit',
-            self::BuyXGetOne => 'Buy how many to get 1 free',
-            self::CartonPrice => 'New carton price',
-        };
-    }
-
     public function salesKind(): string
     {
         return match ($this) {

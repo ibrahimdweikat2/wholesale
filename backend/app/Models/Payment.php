@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $card_last4
  * @property int $refunded_cents
  * @property Carbon|null $received_at
+ * @property Carbon|null $buyer_sent_at The store says it sent the Zelle payment
  * @property Carbon|null $confirmed_at
  * @property int|null $confirmed_by
  * @property-read Order $order
@@ -36,6 +37,7 @@ class Payment extends Model
             'method' => PaymentMethod::class,
             'status' => PaymentStatus::class,
             'received_at' => 'datetime',
+            'buyer_sent_at' => 'datetime',
             'confirmed_at' => 'datetime',
         ];
     }
@@ -50,6 +52,13 @@ class Payment extends Model
     public function acceptsCheckPhoto(): bool
     {
         return $this->method === PaymentMethod::Check && $this->status === PaymentStatus::Waiting && $this->order->status === OrderStatus::AwaitingPayment;
+    }
+
+    /** The store can tell us that the Zelle payment is on its way. It changes nothing but the admin's list. */
+    public function acceptsSentNote(): bool
+    {
+        return $this->method === PaymentMethod::Zelle && $this->status === PaymentStatus::Waiting
+            && $this->buyer_sent_at === null && $this->order->status === OrderStatus::AwaitingPayment;
     }
 
     /** @return BelongsTo<Order, $this> */

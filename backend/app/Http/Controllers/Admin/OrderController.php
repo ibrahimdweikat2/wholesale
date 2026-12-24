@@ -23,41 +23,66 @@ use Stripe\Exception\ApiErrorException;
 
 class OrderController extends Controller
 {
+    /** One PDF has at most this many orders, so it is ready in a few seconds. */
+    private const MAX_LISTS = 50;
+
     public function index(Request $request): JsonResponse
     {
-        $status = $this->queryText($request, 'status', 'all');
         $q = $this->queryText($request, 'q');
-        $statuses = ['await' => OrderStatus::AwaitingPayment, 'paid' => OrderStatus::Paid, 'packing' => OrderStatus::Packing, 'shipped' => OrderStatus::Shipped, 'delivered' => OrderStatus::Delivered, 'cancelled' => OrderStatus::Cancelled];
+        // The list opens on the work of the day; a search looks through every order.
+        $status = $this->queryText($request, 'status', $q === '' ? 'pack' : 'all');
+        $tabs = [
+            'pack' => ['To pack', [OrderStatus::Paid, OrderStatus::Packing]],
+            'await' => ['Waiting for payment', [OrderStatus::AwaitingPayment]],
+            'shipped' => ['On the way', [OrderStatus::Shipped]],
+            'delivered' => ['Delivered', [OrderStatus::Delivered]],
+            'cancelled' => ['Cancelled', [OrderStatus::Cancelled]],
+            'all' => ['All', OrderStatus::cases()],
+        ];
+        $status = isset($tabs[$status]) ? $status : 'all';
 
         $orders = Order::with('company')
-            ->when(isset($statuses[$status]), fn ($query) => $query->where('status', $statuses[$status]))
+            ->when($status !== 'all', fn ($query) => $query->whereIn('status', $tabs[$status][1]))
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('number', 'like', '%'.$q.'%')
                 ->orWhereHas('company', fn ($c) => $c->where('display_name', 'like', '%'.$q.'%'))))
-            ->latest('placed_at')->paginate(25)->withQueryString();
+            // The order that waits the longest is packed first.
+            ->when($status === 'pack', fn ($query) => $query->oldest('paid_at')->oldest('id'), fn ($query) => $query->latest('placed_at')->latest('id'))
+            ->paginate(25)->withQueryString();
 
         $counts = Order::selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
-        $selectedNumber = $this->queryText($request, 'selected', (string) $orders->first()?->number);
-        $selected = $selectedNumber !== '' ? Order::with(['company', 'lines.items', 'events', 'payment'])->where('number', $selectedNumber)->first() : null;
+        $number = $this->queryText($request, 'selected');
+        $selected = $number !== '' ? Order::with(['company', 'lines.items', 'events', 'payment'])->where('number', $number)->first() : null;
 
         /** @var User $user */
         $user = $request->user();
 
         return $this->page([
-            'filters' => collect(['all' => 'All', 'await' => 'Awaiting payment', 'paid' => 'To pack', 'packing' => 'Packing', 'shipped' => 'Shipped', 'delivered' => 'Delivered', 'cancelled' => 'Cancelled'])
-                ->map(fn ($name, $id) => ['id' => $id, 'name' => $name, 'count' => $id === 'all' ? (int) $counts->sum() : (int) ($counts[$statuses[$id]->value] ?? 0)])->values(),
+            'filters' => collect($tabs)->map(fn (array $tab, string $id) => [
+                'id' => $id, 'name' => $tab[0], 'count' => (int) collect($tab[1])->sum(fn (OrderStatus $s) => (int) ($counts[$s->value] ?? 0)),
+            ])->values(),
             'status' => $status,
             'q' => $q,
             'rows' => collect($orders->items())->map(fn (Order $o) => [
                 'number' => $o->number,
-                'date' => $o->placed_at->format('M j'),
+                'date' => BusinessCalendar::local($o->placed_at)->format('M j'),
                 'who' => $o->company->display_name,
+                'where' => $o->isPickup() ? 'Picks it up' : trim(($o->ship_to['city'] ?? '').', '.($o->ship_to['state'] ?? ''), ', '),
                 'pay' => $o->payment_method->label(),
                 'total' => Money::format($o->total_cents),
-                'status' => $o->status->adminLabel().($o->hold_expired_at ? ' · hold expired' : ''),
-                'color' => $o->hold_expired_at ? '#F9D3DF' : $o->status->color(),
+                'state' => $o->status->value,
+                'status' => $this->stateWords($o),
+                'late' => $o->hold_expired_at !== null,
             ]),
             'pagination' => ['prev' => spa_path($orders->previousPageUrl()), 'next' => spa_path($orders->nextPageUrl()), 'total' => $orders->total()],
             'selected' => $selected ? BuyerOrderController::presentDetail($selected) + [
+                'stateWords' => $this->stateWords($selected),
+                'recipient' => $selected->ship_to['recipient'] ?? null,
+                'customerId' => $user->isFullAdmin() ? $selected->company_id : null,
+                'phone' => $selected->company->phone,
+                'paidOn' => $selected->paid_at ? BusinessCalendar::local($selected->paid_at)->format('M j') : null,
+                'sentOn' => $selected->shipped_at ? BusinessCalendar::local($selected->shipped_at)->format('M j') : null,
+                'arrivedOn' => $selected->delivered_at ? BusinessCalendar::local($selected->delivered_at)->format('M j') : null,
+                'storeSaidSent' => $selected->payment?->buyer_sent_at ? BusinessCalendar::local($selected->payment->buyer_sent_at)->format('l, F j') : null,
                 'next' => $selected->status === OrderStatus::AwaitingPayment
                     ? ($user->isFullAdmin() && $selected->payment_method->isOffline() ? 'Mark as paid' : null)
                     : $selected->status->nextActionLabel($selected->isPickup()),
@@ -77,6 +102,19 @@ class OrderController extends Controller
     }
 
     /** The next step of an order. "expected_status" is the status on the admin's screen: a stale or repeated click changes nothing. */
+    /** The state in the words of the packing list. */
+    private function stateWords(Order $order): string
+    {
+        return match ($order->status) {
+            OrderStatus::AwaitingPayment => $order->hold_expired_at ? 'Not paid in time' : 'Waiting for payment',
+            OrderStatus::Paid => 'To pack',
+            OrderStatus::Packing => 'Packing now',
+            OrderStatus::Shipped => $order->isPickup() ? 'Ready to pick up' : 'On the way',
+            OrderStatus::Delivered => $order->isPickup() ? 'Picked up' : 'Delivered',
+            OrderStatus::Cancelled => 'Cancelled',
+        };
+    }
+
     public function transition(Request $request, Order $order, OrderWorkflow $workflow): JsonResponse
     {
         $data = $request->validate([
@@ -141,6 +179,16 @@ class OrderController extends Controller
     {
         $order->load(['company', 'lines.items']);
 
-        return Pdf::loadView('pdf.packing-slip', ['order' => $order])->stream('packing-slip-'.$order->number.'.pdf');
+        return Pdf::loadView('pdf.packing-slip', ['orders' => [$order]])->stream('packing-list-'.$order->number.'.pdf');
+    }
+
+    /** The lists of every order that waits to be packed, one page or more for each order. */
+    public function packingSlips(): Response
+    {
+        $orders = Order::with(['company', 'lines.items'])->whereIn('status', [OrderStatus::Paid, OrderStatus::Packing])
+            ->oldest('paid_at')->oldest('id')->take(self::MAX_LISTS)->get();
+        abort_if($orders->isEmpty(), 404, 'There is no order to pack.');
+
+        return Pdf::loadView('pdf.packing-slip', ['orders' => $orders])->stream('packing-lists.pdf');
     }
 }

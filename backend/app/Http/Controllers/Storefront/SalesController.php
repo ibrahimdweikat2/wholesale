@@ -3,16 +3,19 @@
 namespace App\Http\Controllers\Storefront;
 
 use App\Enums\OfferTarget;
+use App\Enums\OfferType;
 use App\Http\Controllers\Controller;
 use App\Http\Presenters\ProductPresenter;
 use App\Models\Offer;
 use App\Models\Product;
+use App\Services\HomeContent;
+use App\Support\BusinessCalendar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class SalesController extends Controller
 {
-    public function __invoke(Request $request, ProductPresenter $presenter): JsonResponse
+    public function __invoke(Request $request, ProductPresenter $presenter, HomeContent $home): JsonResponse
     {
         $priced = $this->priced($request);
         $offers = Offer::query()->live()->where('show_on_sales', true)->with('targets')->orderBy('ends_at')->get();
@@ -33,7 +36,7 @@ class SalesController extends Controller
                 if ($card === []) {
                     continue; // none of the product's units can use this offer
                 }
-                $advertised[$offer->id] ??= ['name' => $offer->name, 'badge' => $card['saleBadge'], 'image' => $product->coverUrl()];
+                $advertised[$offer->id] ??= $this->words($offer, $home->draft($offer, $products)['name'], $card['saleBadge'], $product->coverUrl());
                 $key = $product->id.'-'.$offer->type->value;
                 if (! isset($seen[$key])) {
                     $seen[$key] = true;
@@ -51,10 +54,26 @@ class SalesController extends Controller
             ->filter(fn ($k) => $k['id'] === 'all' || $k['count'] > 0)->values();
 
         return $this->page([
-            'headline' => collect($advertised)->take(3)->map(fn ($a) => $a['name'] === $a['badge'] ? $a['name'] : $a['badge'].' · '.$a['name'])->values(),
+            'offers' => array_values($advertised),
             'kinds' => $kinds,
             'items' => $cards,
-            'heroImages' => collect($advertised)->pluck('image')->filter()->take(2)->values(),
         ]);
+    }
+
+    /**
+     * "20% off all hair beads", "Until December 31".
+     *
+     * @return array{title: string, detail: string, image: string|null}
+     */
+    private function words(Offer $offer, string $name, string $badge, ?string $image): array
+    {
+        $until = $offer->ends_at ? 'until '.BusinessCalendar::local($offer->ends_at)->format('F j') : 'no end date';
+        $percent = in_array($offer->type, [OfferType::Percent, OfferType::Amount], true);
+
+        return [
+            'title' => $percent ? $badge.' '.$name : $badge,
+            'detail' => $percent ? ucfirst($until) : $name.', '.$until,
+            'image' => $image,
+        ];
     }
 }

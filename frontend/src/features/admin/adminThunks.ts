@@ -17,16 +17,22 @@ export const fetchProductForm = createScreenThunk('admin/productForm', (arg) => 
 export const fetchCategories = createScreenThunk('admin/categories', (arg) => adminApi.getScreen(arg));
 export const fetchBrands = createScreenThunk('admin/brands', (arg) => adminApi.getScreen(arg));
 export const fetchOffers = createScreenThunk('admin/offers', (arg) => adminApi.getScreen(arg));
+export const fetchHomePage = createScreenThunk('admin/homePage', (arg) => adminApi.getScreen(arg));
+export const fetchPoster = createScreenThunk('admin/poster', (arg) => adminApi.getPoster(arg));
 export const fetchTopBar = createScreenThunk('admin/topBar', (arg) => adminApi.getScreen(arg));
 export const fetchAppearance = createScreenThunk('admin/appearance', (arg) => adminApi.getScreen(arg));
 export const fetchVisitors = createScreenThunk('admin/visitors', (arg) => adminApi.getScreen(arg));
+export const fetchServer = createScreenThunk('admin/server', (arg) => adminApi.getScreen(arg));
 export const fetchBackups = createScreenThunk('admin/backups', (arg) => adminApi.getScreen(arg));
 
 /** Changes in the back office reload the screen and the sidebar counts. */
 function adminChange<Returned, Arg>(
     type: string,
     call: (arg: Arg) => Promise<Returned>,
-    reload: { fresh?: boolean } = {},
+    {
+        menu,
+        ...reload
+    }: { fresh?: boolean; /** Also the menu and the texts of the store change. */ menu?: boolean } = {},
 ) {
     return createAppAsyncThunk(type, async (arg: Arg, { dispatch, rejectWithValue }) => {
         try {
@@ -35,6 +41,9 @@ function adminChange<Returned, Arg>(
                 await dispatch(reloadScreen(reload));
             }
             void dispatch(fetchAdminCounts());
+            if (menu) {
+                void dispatch(fetchSession());
+            }
 
             return result;
         } catch (error) {
@@ -48,16 +57,18 @@ export const transitionOrder = adminChange('admin/transitionOrder', adminApi.tra
 export const cancelOrder = adminChange('admin/cancelOrder', adminApi.cancelOrder);
 export const extendHold = adminChange('admin/extendHold', adminApi.extendHold);
 export const advancePayment = adminChange('admin/advancePayment', adminApi.advancePayment);
+export const remindPayment = createApiThunk('admin/remindPayment', adminApi.remindPayment);
 
 // Applications and customers
 export const decideApplication = adminChange('admin/decideApplication', adminApi.decideApplication);
 export const updateCustomer = adminChange('admin/updateCustomer', adminApi.updateCustomer);
 export const holdCustomer = adminChange('admin/holdCustomer', adminApi.holdCustomer);
 export const reactivateCustomer = adminChange('admin/reactivateCustomer', adminApi.reactivateCustomer);
+export const askCertificate = createApiThunk('admin/askCertificate', adminApi.askCertificate);
 export const reviewCertificate = adminChange('admin/reviewCertificate', adminApi.reviewCertificate);
 
 // Rules and settings
-export const saveSettings = adminChange('admin/saveSettings', adminApi.saveSettings);
+export const saveSettings = adminChange('admin/saveSettings', adminApi.saveSettings, { menu: true });
 export const inviteStaff = adminChange('admin/inviteStaff', adminApi.inviteStaff);
 export const cancelStaffInvitation = adminChange('admin/cancelStaffInvitation', adminApi.cancelStaffInvitation);
 export const updateStaff = adminChange('admin/updateStaff', adminApi.updateStaff);
@@ -71,12 +82,20 @@ export const createProduct = createApiThunk('admin/createProduct', adminApi.crea
 /** Starts the form over: new colors now have an id, new photos are saved and the stock may have moved. */
 export const updateProduct = adminChange('admin/updateProduct', adminApi.updateProduct, { fresh: true });
 export const archiveProduct = createApiThunk('admin/archiveProduct', adminApi.archiveProduct);
-export const saveCategory = adminChange('admin/saveCategory', adminApi.saveCategory);
-export const deleteCategory = adminChange('admin/deleteCategory', adminApi.deleteCategory);
+export const saveCategory = adminChange('admin/saveCategory', adminApi.saveCategory, { menu: true });
+export const moveCategory = adminChange('admin/moveCategory', adminApi.moveCategory, { menu: true });
+export const deleteCategory = adminChange('admin/deleteCategory', adminApi.deleteCategory, { menu: true });
 export const saveBrand = adminChange('admin/saveBrand', adminApi.saveBrand);
 export const deleteBrand = adminChange('admin/deleteBrand', adminApi.deleteBrand);
 export const saveOffer = adminChange('admin/saveOffer', adminApi.saveOffer);
 export const toggleOffer = adminChange('admin/toggleOffer', adminApi.toggleOffer);
+
+// Home page: posters and photos
+export const saveHomePage = adminChange('admin/saveHomePage', adminApi.saveHomePage, { fresh: true });
+export const uploadHomePicture = createApiThunk('admin/uploadHomePicture', adminApi.uploadHomePicture);
+export const savePoster = createApiThunk('admin/savePoster', adminApi.savePoster);
+export const deletePoster = createApiThunk('admin/deletePoster', adminApi.deletePoster);
+
 export const publishTopBar = createAppAsyncThunk(
     'admin/publishTopBar',
     async (body: Record<string, unknown>, { dispatch, rejectWithValue }) => {

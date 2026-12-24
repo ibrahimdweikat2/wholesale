@@ -1,71 +1,156 @@
 import { Head } from '@/components/head';
-import { StatCard } from '@/components/lw/ui';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
+import { AdminTitle, Tabs } from '@/components/lw/admin';
+import { DataTable, Help } from '@/components/lw/kit';
 
 type Counts = { buyers: number; guests: number; total: number };
 type Month = Counts & { month: string; label: string };
-type Props = { today: Counts; months: Month[]; since: string | null; timezone: string };
+type Props = {
+    period: '7' | '30' | 'year';
+    people: Counts;
+    /** The same number of days before. Null: people were not counted on all of them. */
+    before: number | null;
+    applications: number;
+    orders: number;
+    today: Counts;
+    /** Newest first. */
+    months: Month[];
+    since: string | null;
+    timezone: string;
+};
 
 const number = (n: number) => n.toLocaleString('en-US');
-const split = (c: Counts) => `${number(c.buyers)} signed in · ${number(c.guests)} ${c.guests === 1 ? 'guest' : 'guests'}`;
+const PERIODS = [
+    { id: '7', name: 'Last 7 days' },
+    { id: '30', name: 'Last 30 days' },
+    { id: 'year', name: 'This year' },
+];
 
-/** Added screen (docs/02 §4), super admin only: how many people visit the site each month. */
-export default function Visitors({ today, months, since, timezone }: Props) {
-    const [current, previous] = months;
+/** "18% more than the 7 days before". */
+function Change({ now, before, period }: { now: number; before: number | null; period: Props['period'] }) {
+    if (!before || period === 'year') {
+        return null;
+    }
+    const change = Math.round(((now - before) / before) * 100);
+
+    return (
+        <>
+            {change === 0 ? (
+                'The same as'
+            ) : (
+                <span className={change > 0 ? 'up' : 'down'}>
+                    {Math.abs(change)}% {change > 0 ? 'more' : 'fewer'}
+                </span>
+            )}{' '}
+            {change === 0 ? '' : 'than '}the {period} days before
+        </>
+    );
+}
+
+/** Super admin only: how many people open the store (docs/05 §9). */
+export default function Visitors({
+    period,
+    people,
+    before,
+    applications,
+    orders,
+    today,
+    months,
+    since,
+    timezone,
+}: Props) {
     const most = Math.max(...months.map((m) => m.total), 1);
 
     return (
         <>
             <Head title="Visitors" />
-            <AdminTitle title="Visitors" sub="How many people visit the store each month. Everybody counts once a day, however often they come back." />
-
-            <div className="mt-[22px] grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                <StatCard label={`This month · ${current.label}`} value={number(current.total)} sub={split(current)} tint="#D3E6F7" />
-                <StatCard label="Today" value={number(today.total)} sub={split(today)} />
-                <StatCard
-                    label={previous ? `Last month · ${previous.label}` : 'Last month'}
-                    value={previous ? number(previous.total) : '–'}
-                    sub={previous ? split(previous) : since ? `Counting started on ${since}` : 'Nobody was counted yet'}
-                    muted
-                />
-            </div>
-
-            <Card className="mt-[18px]">
-                <h2 className="text-lg font-semibold">Visitors per month</h2>
-                <table className="mt-2.5 w-full table-fixed text-sm">
-                    <thead>
-                        <tr className="border-b border-line text-left text-[11px] text-mute sm:text-xs sm:tracking-[1px]">
-                            <th scope="col" className="py-2.5 font-semibold sm:w-[150px]">MONTH</th>
-                            {/* The bars compare the months; the numbers say it all on a phone. */}
-                            <th scope="col" aria-hidden className="hidden sm:table-cell" />
-                            <th scope="col" className="w-[66px] text-right font-semibold sm:w-[90px]">VISITORS</th>
-                            <th scope="col" className="w-[72px] text-right font-semibold sm:w-[90px]">SIGNED IN</th>
-                            <th scope="col" className="w-[60px] text-right font-semibold sm:w-[80px]">GUESTS</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {months.map((m) => (
-                            <tr key={m.month} className="border-b border-line last:border-0 hover:bg-[#FAF9F6]">
-                                <th scope="row" className="py-3.5 text-left font-semibold">{m.label}</th>
-                                <td aria-hidden className="hidden pr-2 sm:table-cell">
-                                    {previous && m.total > 0 && <div className="h-3 min-w-[3px] rounded-r-[4px] bg-[#111]" style={{ width: `${(m.total / most) * 100}%` }} />}
-                                </td>
-                                <td className="text-right font-semibold tabular-nums">{number(m.total)}</td>
-                                <td className="text-right tabular-nums">{number(m.buyers)}</td>
-                                <td className="text-right tabular-nums">{number(m.guests)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                <ul className="mt-4 flex list-disc flex-col gap-1 border-t border-line pt-4 pl-4 text-[13px] text-mute">
-                    <li>People with an account count once a day by their account, on all their devices together.</li>
-                    <li>Guests count once a day by their IP address, so people who share one internet connection are one guest.</li>
-                    <li>Your own team and search engine robots are not counted.</li>
+            <AdminTitle title="Visitors" sub="How many people open the store." />
+            <Tabs
+                label="Which days"
+                tabs={PERIODS}
+                value={period}
+                href={(id) => (id === '7' ? '/admin/visitors' : `/admin/visitors?period=${id}`)}
+            />
+            <section className="grid-4 two-on-phone" aria-label={PERIODS.find((p) => p.id === period)?.name}>
+                <div className="kpi">
+                    People
+                    <b className="tabular-nums">{number(people.total)}</b>
+                    <span className="text-sm">
+                        <Change now={people.total} before={before} period={period} />
+                    </span>
+                </div>
+                <div className="kpi">
+                    Signed in
+                    <b className="tabular-nums">{number(people.buyers)}</b>
+                    <span className="text-sm text-mute">{number(people.guests)} were not signed in</span>
+                </div>
+                <div className="kpi">
+                    Asked for an account
+                    <b className="tabular-nums">{number(applications)}</b>
+                    <span className="text-sm text-mute">New stores</span>
+                </div>
+                <div className="kpi">
+                    Orders placed
+                    <b className="tabular-nums">{number(orders)}</b>
+                    <span className="text-sm text-mute">
+                        {number(today.total)} {today.total === 1 ? 'person' : 'people'} on the site today
+                    </span>
+                </div>
+            </section>
+            <section className="card">
+                <h2>Month by month</h2>
+                {since ? (
+                    <>
+                        <p className="text-mute">We count people since {since}.</p>
+                        <div className="mt-4">
+                            <DataTable
+                                caption="Visitors of each month"
+                                minWidth={680}
+                                columns={[
+                                    { label: 'Month', width: 22 },
+                                    { label: 'People', width: 42 },
+                                    { label: 'Signed in', width: 18, right: true },
+                                    { label: 'Not signed in', width: 18, right: true },
+                                ]}
+                                rows={months.map((m) => ({
+                                    key: m.month,
+                                    cells: [
+                                        m.label,
+                                        <span key="p" className="flex items-center gap-3">
+                                            <b className="w-14 shrink-0 tabular-nums">{number(m.total)}</b>
+                                            <span className="hidden flex-1 desk:block" aria-hidden>
+                                                <i
+                                                    className="block h-2.5 rounded-r bg-acc"
+                                                    style={{ width: `${Math.max((m.total / most) * 100, 0.5)}%` }}
+                                                />
+                                            </span>
+                                        </span>,
+                                        <span key="b" className="tabular-nums">
+                                            {number(m.buyers)}
+                                        </span>,
+                                        <span key="g" className="tabular-nums">
+                                            {number(m.guests)}
+                                        </span>,
+                                    ],
+                                }))}
+                            />
+                        </div>
+                    </>
+                ) : (
+                    <p className="mt-2">Nobody was counted yet. The numbers start with the next visitor.</p>
+                )}
+            </section>
+            <Help title="How do you count people?" white>
+                <ul className="list-disc pl-5">
+                    <li>A signed-in store counts once a day, on all its phones and computers together.</li>
                     <li>
-                        Days follow the time zone of the store ({timezone}).{since && ` Counting started on ${since}.`}
+                        Everybody else counts once a day by their internet connection, so people who share one
+                        connection are one person.
                     </li>
+                    <li>Your own team and search engines do not count.</li>
+                    <li>We do not keep names or addresses of people who are not signed in.</li>
+                    <li>A day starts at midnight in the time zone of the store ({timezone}).</li>
                 </ul>
-            </Card>
+            </Help>
         </>
     );
 }

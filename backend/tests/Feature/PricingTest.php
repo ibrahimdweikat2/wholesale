@@ -190,7 +190,7 @@ class PricingTest extends TestCase
         $this->assertTrue($results[0]['ok']);
         $this->assertTrue($results[1]['ok']);
         $this->assertFalse($results[2]['ok']);
-        $this->assertStringContainsString('No active product', $results[2]['message']);
+        $this->assertStringContainsString('We could not find', $results[2]['message']);
         $this->assertFalse($results[3]['ok']);
     }
 }

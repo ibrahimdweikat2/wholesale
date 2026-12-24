@@ -309,6 +309,51 @@ gets the status *Superseded by ADR-xxx*.
   One size instead of the three that were planned: simpler, and small enough for this catalog.
 - **Consequences:** The original is not kept on the server. Photos from before this change stay as they are until they are uploaded again.
 
+### ADR-033 — The super admin sees the server on a page of the site
+
+- **Status:** Accepted (22 December 2026, asked for by the project owner).
+- **Decision:** Admin → Server shows how much of the processor, the memory and the disks is in use, what the server is, which programs use the
+  memory, whether nginx, PHP, the database and the queue worker run, and how much room the site's data takes. Super admin only.
+- **Read as files, nothing is run:** Linux keeps all of it in `/proc` and `/sys`, which PHP can read as the `amana` user. So the site needs no
+  rights to start programs and no extra package, and nothing has to be set up on the server. Processor use is the busy time between two readings
+  of `/proc/stat` a quarter of a second apart; memory in use leaves out the cache, as `free` does (MemAvailable).
+- **Not a monitoring service:** the page shows the moment it is open, every 5 seconds; it keeps no history and sends no alert. Alerts and history
+  stay with CloudWatch or a similar service (docs/08, M7).
+- **Consequences:** When the processes of other users cannot be seen (`/proc` mounted with `hidepid`), the services show as unknown instead
+  of stopped. Folder sizes are counted again only every 10 minutes, because counting them reads every file. On a Windows development machine
+  only the disk is shown.
+
+### ADR-034 — A new design for the whole platform, made for people who rarely use a computer
+
+- **Status:** Accepted (24 December 2026, approved by the project owner on the [new design canvas](https://claude.ai/artifact/H3G32JLBsDdvcaJjiizv5v)). Replaces the look of the first
+  canvas for every screen, store and back office. The rules of selling (dozens, minimum, offers, holds) stay.
+- **Why:** The owner wants stores to find their way without help. The ideas for the structure come from another wholesale site the owner named; the look, words and code are our own.
+- **Decision:**
+  - One font made for easy reading (Atkinson Hyperlegible Next), 17 px text and nothing under 15 px, targets of 44 px, wide pages with a clear space on both sides (docs/07 §3).
+  - Royal purple and gold is the default color set. Gold is only for offers and for numbers that wait. Store and back office share the same tokens (docs/07).
+  - Plain words, numbered steps, one main button per part, and an explanation beside everything that is hard. New pages Help, Brands, Quick order, and "How do I…?" for the team.
+  - The home page shows offer posters and pictures in swipers with circles, chosen by the admin (docs/05 §11). They have no pause button: the owner had it removed on
+    24 December 2026. WCAG 2.2.2 asks for a way to stop them, so this is a known gap.
+  - The back office starts with a list of what to do now, and its menu follows the work: every day, what you sell, how the store looks, settings.
+- **Left out on purpose:** a certificate in the registration (ADR-028), two-factor sign-in, switches for emails to buyers, refunds from the back office (Stripe does them), and fields nobody
+  sees any more: tile color, summary and home switch of categories; website, country and text of brands; an offer in the top message; separate text and color of the top message for phones.
+  Their columns stay in the database, so nothing is lost.
+- **Consequences:** The serif font, the pastel tiles, the dark back office and the brand strip are gone. Color sets still work, but the default changes from Category pastels; a set the owner
+  chose before stays. The first canvas is kept as history.
+
+### ADR-035 — Pictures of the categories at the top of the home page
+
+- **Status:** Accepted (24 December 2026, chosen by the project owner from a mock-up of both pages in `mockup/`).
+- **Why:** The owner wants the first screen to sell with pictures, not with text.
+- **Decision:** For visitors, the title, its text, buttons, facts and product photos are gone. In their place are wide advertising pictures of the categories, in a swiper of their own under the
+  offer posters. The owner chose two swipers, offers above, over one swiper for both. The title stays in the page for screen readers and search engines. Signed-in
+  stores see the same two swipers, under their greeting and an order that waits for payment.
+- **The first three pictures** were made for AMANA with its own product photos. The letters are Marcellus and Atkinson Hyperlegible Next (Google Fonts, SIL Open Font License).
+- **The same day:** the three product photos above "I want to look first" became one picture in the same style, with most of the products together. It is a file of the website, with a
+  setting for an own picture, so it needs no change of the database.
+- **Consequences:** `home_pictures` takes the place of `home_photos`; the photos that were chosen for beside the title are deleted by the migration. "Open an account" is in the header, in
+  "Everything you need to fill your shelves" and in "How to start buying".
+
 ## Part B — Open questions
 
 Placeholders from the design are kept **as is** in the docs and seed data until answered. "Assumed" is what the plan does

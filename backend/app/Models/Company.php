@@ -6,6 +6,7 @@ use App\Enums\BusinessType;
 use App\Enums\CompanyStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\OrderStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -55,7 +56,8 @@ class Company extends Model
     /** @return HasOne<User, $this> */
     public function owner(): HasOne
     {
-        return $this->hasOne(User::class)->where('company_role', 'owner');
+        // More than one person can have every right; the first one opened the account.
+        return $this->hasOne(User::class)->where('company_role', 'owner')->orderBy('id');
     }
 
     /** @return HasMany<AccountApplication, $this> */
@@ -115,6 +117,19 @@ class Company extends Model
         return $this->hasMany(BusinessDocument::class)
             ->where('type', 'resale_certificate')
             ->where('status', DocumentStatus::PendingReview);
+    }
+
+    /**
+     * Stores whose accepted certificate has ended and that have no other valid one.
+     *
+     * @param  Builder<Company>  $query
+     */
+    public function scopeWithEndedCertificate(Builder $query): void
+    {
+        $certificates = fn ($q) => $q->where('type', 'resale_certificate');
+        $query->whereHas('documents', fn ($q) => $certificates($q)->whereIn('status', [DocumentStatus::Accepted, DocumentStatus::Expired]))
+            ->whereDoesntHave('documents', fn ($q) => $certificates($q)->where('status', DocumentStatus::Accepted)
+                ->where(fn ($d) => $d->whereNull('expires_at')->orWhereDate('expires_at', '>=', now()->toDateString())));
     }
 
     public function isTaxExempt(): bool

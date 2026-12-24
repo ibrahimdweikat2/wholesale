@@ -1,78 +1,190 @@
+import { Eye, Upload } from 'lucide-react';
+import { useState } from 'react';
 import { Head } from '@/components/head';
+import { useContact } from '@/components/lw/contact';
+import { CertificateHelp } from '@/components/lw/explain';
+import { CertificateFile } from '@/components/lw/file-button';
+import { Button, SelectField, Status, TextField } from '@/components/lw/kit';
+import type { Tone } from '@/components/lw/kit';
 import { uploadDocument } from '@/features/account/accountThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { FileText } from 'lucide-react';
-import { useRef } from 'react';
-import { Btn, ErrorText, Pill } from '@/components/lw/ui';
 
-type Doc = { id: number; name: string; status: string; current: boolean; expires: string | null; uploaded: string; url: string };
+type Doc = {
+    id: number;
+    name: string;
+    status: 'pending_review' | 'accepted' | 'rejected' | 'expired';
+    statusLabel: string;
+    current: boolean;
+    /** "June 30, 2027" */
+    expires: string | null;
+    uploaded: string;
+    url: string;
+};
+type Props = { documents: Doc[]; states: string[]; einLast4: string | null; einAccepted: boolean };
 
-export default function Documents({ documents, states }: { documents: Doc[]; states: string[] }) {
-    const file = useRef<HTMLInputElement>(null);
-    const form = useThunkForm<{ certificate: File | null; issuing_state: string; expires_at: string }>({ certificate: null, issuing_state: '', expires_at: '' });
+const TONE: Record<Doc['status'], Tone> = { pending_review: 'wait', accepted: 'ok', rejected: 'bad', expired: 'bad' };
+
+export default function Documents({ documents, states, einLast4, einAccepted }: Props) {
+    const { words } = useContact();
+    // The certificate that counts now, else the newest one.
+    const main = documents.find((d) => d.current) ?? documents[0];
+    const others = documents.filter((d) => d !== main);
+    const [adding, setAdding] = useState(false);
+    const form = useThunkForm<{ certificate: File | null; issuing_state: string; expires_at: string }>({
+        certificate: null,
+        issuing_state: '',
+        expires_at: '',
+    });
+    const label = (d: Doc) => (
+        <Status tone={!d.current && d.status === 'accepted' ? 'bad' : TONE[d.status]}>
+            {!d.current && d.status === 'accepted' ? 'Expired' : d.statusLabel}
+        </Status>
+    );
 
     return (
         <>
             <Head title="Business documents" />
-            <h1 className="font-display text-[44px] leading-none tracking-tight md:text-[52px]">Business documents</h1>
-            <p className="mt-2 max-w-[600px] text-[15px] text-mute">Optional. With a state resale certificate on file your orders are tax-exempt. Upload a new one before it expires.</p>
+            <h1>Business documents</h1>
+            <p className="lead">Your papers stay private. Only our team can open them.</p>
 
-            <div className="mt-6 flex flex-col gap-2.5">
-                {documents.map((d) => (
-                    <div key={d.id} className="flex flex-wrap items-center gap-3.5 rounded-[18px] border border-line p-4">
-                        <FileText className="size-8 shrink-0" aria-hidden />
-                        <div className="min-w-0 flex-1">
-                            <div className="text-[15px] font-semibold">{d.name}</div>
-                            <div className="text-[13px] text-mute">
-                                Uploaded {d.uploaded}
-                                {d.expires ? ` · expires ${d.expires}` : ''}
-                            </div>
-                        </div>
-                        <Pill color={d.current ? '#CDEFE3' : d.status === 'Waiting for review' ? '#F6EBB5' : '#E6E6E2'}>{d.current ? 'Current' : d.status}</Pill>
-                        <a href={d.url} target="_blank" rel="noreferrer" className="text-sm font-semibold underline">
-                            Open file
-                        </a>
+            <div className="flow-2 align-top">
+                <section className="card stack">
+                    <div className="row spread">
+                        <h2>Resale certificate</h2>
+                        {main && label(main)}
                     </div>
-                ))}
-                {documents.length === 0 && <div className="rounded-[18px] bg-surface p-6 text-mute">No documents yet.</div>}
+                    {!main ? (
+                        <p>We have no certificate from you. It is optional: with it, you do not pay sales tax.</p>
+                    ) : main.current ? (
+                        <p>
+                            You do not pay sales tax.{' '}
+                            {main.expires && (
+                                <>
+                                    This paper is good until <b>{main.expires}</b>. We email you 30 days before it ends.
+                                </>
+                            )}
+                        </p>
+                    ) : main.status === 'pending_review' ? (
+                        <p>
+                            You sent it on {main.uploaded}. We are checking it. Until then sales tax can be added to an
+                            order.
+                        </p>
+                    ) : (
+                        <p>
+                            {main.status === 'rejected'
+                                ? 'We could not accept this paper. Please send another photo or a new certificate.'
+                                : 'This paper is too old. Please send a new one, so you do not pay sales tax.'}
+                        </p>
+                    )}
+                    <div className="row gap-3">
+                        {main && (
+                            <a href={main.url} target="_blank" rel="noreferrer" className="btn secondary">
+                                <Eye size={22} aria-hidden />
+                                <span>See the file</span>
+                            </a>
+                        )}
+                        {main && !adding && (
+                            <Button kind="secondary" icon={Upload} onClick={() => setAdding(true)}>
+                                Upload a new one
+                            </Button>
+                        )}
+                    </div>
+                    {(!main || adding) && (
+                        <form
+                            className="stack gap-6"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                void form.submit(uploadDocument, {
+                                    onSuccess: () => {
+                                        form.reset();
+                                        setAdding(false);
+                                    },
+                                });
+                            }}
+                        >
+                            <CertificateFile
+                                file={form.data.certificate}
+                                error={form.errors.certificate}
+                                onPick={(file) => form.setData('certificate', file)}
+                            />
+                            <div className="form-grid">
+                                <SelectField
+                                    label="Which state is it from?"
+                                    optional
+                                    value={form.data.issuing_state}
+                                    error={form.errors.issuing_state}
+                                    onChange={(e) => form.setData('issuing_state', e.target.value)}
+                                >
+                                    <option value="">Choose a state</option>
+                                    {states.map((s) => (
+                                        <option key={s}>{s}</option>
+                                    ))}
+                                </SelectField>
+                                <TextField
+                                    label="Good until"
+                                    optional
+                                    type="date"
+                                    value={form.data.expires_at}
+                                    error={form.errors.expires_at}
+                                    onChange={(e) => form.setData('expires_at', e.target.value)}
+                                />
+                            </div>
+                            <div className="row gap-3">
+                                <Button type="submit" disabled={!form.data.certificate || form.processing}>
+                                    {form.processing ? 'Sending…' : 'Send the certificate'}
+                                </Button>
+                                {adding && (
+                                    <Button kind="quiet" onClick={() => setAdding(false)}>
+                                        Cancel
+                                    </Button>
+                                )}
+                            </div>
+                        </form>
+                    )}
+                </section>
+
+                <section className="card stack">
+                    <div className="row spread">
+                        <h2>Tax number (EIN)</h2>
+                        {einLast4 && (
+                            <Status tone={einAccepted ? 'ok' : 'wait'}>
+                                {einAccepted ? 'Accepted' : 'We are checking it'}
+                            </Status>
+                        )}
+                    </div>
+                    <p>
+                        {einLast4
+                            ? `Ends in ${einLast4}. We never show the full number.`
+                            : 'We have no tax number from you.'}
+                    </p>
+                    {words && <p className="text-mute">To change it, {words}. We check a new number again.</p>}
+                </section>
             </div>
 
-            <form
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    void form.submit(uploadDocument, { onSuccess: () => form.reset() });
-                }}
-                className="mt-6 grid max-w-[640px] gap-3 rounded-[22px] bg-surface p-5 sm:grid-cols-2"
-            >
-                <h2 className="text-lg font-semibold sm:col-span-2">Upload a resale certificate</h2>
-                <div className="sm:col-span-2">
-                    <button type="button" onClick={() => file.current?.click()} className="btn flex h-24 w-full flex-col items-center justify-center rounded-[14px] border-[1.5px] border-dashed border-[#D9D8D3] bg-white text-sm">
-                        <b>{form.data.certificate?.name ?? 'Choose a PDF or photo'}</b>
-                        <span className="text-mute">Up to 10 MB</span>
-                    </button>
-                    <input ref={file} type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.heic" aria-label="Certificate file" onChange={(e) => form.setData('certificate', e.target.files?.[0] ?? null)} />
-                    <ErrorText message={form.errors.certificate} />
-                </div>
-                <label className="label">
-                    Issuing state
-                    <select className="field" value={form.data.issuing_state} onChange={(e) => form.setData('issuing_state', e.target.value)}>
-                        <option value="">Choose</option>
-                        {states.map((s) => (
-                            <option key={s}>{s}</option>
+            {others.length > 0 && (
+                <section>
+                    <h2>Other files you sent</h2>
+                    <ul className="stack mt-4 gap-3">
+                        {others.map((d) => (
+                            <li key={d.id} className="card row spread py-4!">
+                                <div className="min-w-0">
+                                    <a
+                                        href={d.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-bold break-words underline"
+                                    >
+                                        {d.name}
+                                    </a>
+                                    <p className="text-sm text-mute">Sent on {d.uploaded}</p>
+                                </div>
+                                {label(d)}
+                            </li>
                         ))}
-                    </select>
-                </label>
-                <label className="label">
-                    Expires on
-                    <input className="field" type="date" value={form.data.expires_at} onChange={(e) => form.setData('expires_at', e.target.value)} />
-                    <ErrorText message={form.errors.expires_at} />
-                </label>
-                <div>
-                    <Btn type="submit" disabled={!form.data.certificate || form.processing}>
-                        Upload
-                    </Btn>
-                </div>
-            </form>
+                    </ul>
+                </section>
+            )}
+            <CertificateHelp open={!main} white />
         </>
     );
 }

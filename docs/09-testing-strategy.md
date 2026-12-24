@@ -9,9 +9,9 @@ who can order, who can change statuses) and **stock** (reservations and holds). 
 |---|---|---|---|
 | Unit | PHPUnit | `Domain/Pricing`, `Money`, `BusinessCalendar`, quick-order parser, offer status, state machine guards | Every push |
 | Feature | PHPUnit + Laravel HTTP testing (`getJson`, `assertJsonPath`) | API endpoints, CORS, Sanctum sign-in, policies, actions, jobs, notifications, webhooks | Every push |
-| Frontend unit | Vitest + Testing Library | `QtyStepper`, `ColorMatrix`, `Price`, money formatting | Every push |
-| E2E | Playwright against a seeded app | The critical user journeys (§4) on desktop and 390 px mobile, with axe checks | PRs to `main` + nightly |
-| Static | Larastan, Pint, `tsc --noEmit`, ESLint | Types and style | Every push |
+| Frontend unit | Vitest + Testing Library | `Stepper`, colors of a product, money formatting. *Not set up yet* | Every push |
+| E2E | Playwright against a seeded app. *Not in the repository yet; the new design was checked this way by hand* | The critical user journeys (§4) on desktop and 390 px mobile, with axe checks | PRs to `main` + nightly |
+| Static | Larastan, Pint, `tsc --noEmit`, Prettier | Types and style | Every push |
 
 ## 2. Pricing fixtures (unit)
 
@@ -41,7 +41,7 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 - **Ordering:** pending, declined, on-hold and unverified buyers get 403 on cart and checkout routes.
 - **Tenant isolation:** a buyer cannot view or reorder another company's order, document or address (404/403).
 - **Staff roles:** packing-only can reach orders, transitions and packing slips; it gets 403 on applications, payments, settings,
-  customers and content. Admin reaches every back office screen except appearance, visitors and backups (403), and cannot give the super admin role or change a super admin's account.
+  customers and content. Admin reaches every back office screen except colors, visitors, server and backups (403), and cannot give the super admin role or change a super admin's account.
 - **Certificates:** file URLs are signed, expire, and are only issued after a policy check.
 - **Every route** in `routes/web.php` is covered by an authorization matrix test (role × route → expected status).
 
@@ -72,14 +72,17 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 - `ProductFormTest`: prices, stock edited while orders ship, color names, low-stock paging, offer dates at the store, guests and price sorting.
 - `AccountLifecycleTest`: renewed, rejected and expired certificates, applying again, invitations, settings.
 - `AbuseTest`: squatting an email address, old sessions after a new password, links in emails, guessing, flooding, data for the wrong people, headers.
+- `AdminDailyWorkTest`: Today, orders to pack, packing lists, reminders, customers. `AdminStoreFrontTest`: top message, category order, posters of offers, product tabs, color sets.
+- `HomeContentTest`: posters and category pictures of the home page, who sees prices on them, own pictures.
+- `StorefrontShellTest`, `BuyerAccountTest`: what the store sends to guests, buyers and other people of a store.
 - `DemoDataTest`: the demo accounts stay off staging and production.
 
 ## 6. Design fidelity
 
-- Playwright screenshots of each buyer page at 1440 px and 390 px in the default palette, compared to approved baselines.
+- Pictures of every screen at 390, 1024, 1440 and 1920 px in the default palette, looked at beside the design canvas.
 - A **palette contrast test** reads `config/themes.php` and asserts WCAG ratios for `ink/canvas`, `muted/canvas`, `muted/surface`,
   `onac/ac`, `ondk/dk` in all palettes (`ThemeTest`). A failure blocks the merge.
-- axe-core runs in every E2E journey. Zero serious or critical violations are allowed.
+- axe-core runs on every screen (WCAG 2.2 A and AA, and best practice): no violations. The same run looks for scrolling sideways, press targets under 44 px and text under 15 px.
 
 ## 7. Quality gates (CI)
 

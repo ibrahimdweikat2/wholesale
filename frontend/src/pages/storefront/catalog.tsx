@@ -1,10 +1,11 @@
+import { SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { Head } from '@/components/head';
-import { Link } from '@/components/link';
-import { useVisit } from '@/hooks/use-visit';
-import { SlidersHorizontal } from 'lucide-react';
-import { useState } from 'react';
+import { CategoryStrip } from '@/components/lw/categories';
+import { Button, ButtonLink, CheckRow, Crumbs, Help, SelectField } from '@/components/lw/kit';
 import { ProductCard } from '@/components/lw/product-card';
-import { cn } from '@/lib/utils';
+import { useVisit } from '@/hooks/use-visit';
+import { plural } from '@/lib/money';
 import type { ProductCardData } from '@/types';
 
 type Filters = {
@@ -20,8 +21,6 @@ type Filters = {
 
 type Props = {
     category: { name: string; slug: string } | null;
-    tabs: { name: string; slug: string; count: number }[];
-    allCount: number;
     filters: Filters;
     /** Only for people who see prices. */
     canSortByPrice: boolean;
@@ -32,183 +31,208 @@ type Props = {
         colors: { name: string; hex: string }[];
         onSaleCount: number;
     };
-    products: { data: ProductCardData[]; total: number; currentPage: number; lastPage: number; prev: string | null; next: string | null };
+    /** `more`: how many "Show more" adds. 0 at the end of the list. */
+    products: { data: ProductCardData[]; total: number; more: number };
 };
 
-const SOLD_AS: Record<string, string> = { single: 'Single piece or bottle', dozen: 'By the dozen', display: 'Display box', carton: 'Carton' };
+const SOLD_BY: Record<string, string> = {
+    single: 'The piece',
+    dozen: 'The dozen',
+    display: 'The display box',
+    carton: 'The carton',
+};
 
-export default function Catalog({ category, tabs, allCount, filters, canSortByPrice, facets, products }: Props) {
-    const [showFilters, setShowFilters] = useState(false);
+export default function Catalog({ category, filters, canSortByPrice, facets, products }: Props) {
     const visit = useVisit();
+    const list = useRef<HTMLUListElement>(null);
+    const shown = useRef(products.data.length);
     const base = category ? `/catalog/${category.slug}` : '/catalog';
+    const brand = facets.brands.find((b) => filters.brand.length === 1 && b.id === filters.brand[0]);
 
-    const apply = (patch: Partial<Filters>) => {
-        const next = { ...filters, ...patch };
-        const query: Record<string, unknown> = {};
-        if (next.q) query.q = next.q;
-        if (next.sort && next.sort !== 'best') query.sort = next.sort;
-        if (next.brand.length) query.brand = next.brand;
-        if (next.sold_as.length) query.sold_as = next.sold_as;
-        if (next.bead_size.length) query.bead_size = next.bead_size;
-        if (next.color.length) query.color = next.color;
-        if (next.in_stock) query.in_stock = 1;
-        if (next.on_sale) query.on_sale = 1;
-        visit(base, query, { preserveState: true, replace: true });
-    };
+    const open = (next: Filters, show?: number) =>
+        visit(
+            base,
+            {
+                q: next.q,
+                sort: next.sort === 'best' ? '' : next.sort,
+                brand: next.brand,
+                sold_as: next.sold_as,
+                bead_size: next.bead_size,
+                color: next.color,
+                in_stock: next.in_stock ? 1 : '',
+                on_sale: next.on_sale ? 1 : '',
+                show,
+            },
+            { preserveState: true, replace: true },
+        );
+    const change = (patch: Partial<Filters>) => open({ ...filters, ...patch });
 
-    const toggle = <K extends 'brand' | 'sold_as' | 'bead_size' | 'color'>(key: K, value: Filters[K][number]) => {
-        const list = filters[key] as (typeof value)[];
-        apply({ [key]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] } as Partial<Filters>);
-    };
+    // After "Show more" the keyboard goes on from the first new product, not from the top of the page.
+    useEffect(() => {
+        const before = shown.current;
+        shown.current = products.data.length;
+        if (before && products.data.length > before && document.activeElement?.id === 'show-more') {
+            list.current?.children[before]?.querySelector<HTMLElement>('a.name')?.focus({ preventScroll: true });
+        }
+    }, [products.data.length]);
 
-    const check = (on: boolean, label: React.ReactNode, onChange: () => void) => (
-        <label className="flex min-h-8 items-center gap-2.5 text-sm">
-            <input type="checkbox" checked={on} onChange={onChange} className="size-[18px]" />
-            {label}
-        </label>
+    const chosen = [
+        filters.brand.length,
+        filters.sold_as.length,
+        filters.bead_size.length,
+        filters.color.length,
+        filters.in_stock,
+        filters.on_sale,
+    ].filter(Boolean).length;
+    const title =
+        category?.name ??
+        (filters.q
+            ? `Results for “${filters.q}”`
+            : (brand?.name ?? (filters.brand.length ? 'Brands' : 'All products')));
+
+    const controls = (
+        <div className="filter-row" role="group" aria-label="Filters">
+            {facets.brands.length > 1 && (
+                <SelectField
+                    label="Brand"
+                    value={filters.brand[0] ?? ''}
+                    onChange={(e) => change({ brand: e.target.value ? [Number(e.target.value)] : [] })}
+                >
+                    <option value="">All brands</option>
+                    {facets.brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                            {b.name} ({b.count})
+                        </option>
+                    ))}
+                </SelectField>
+            )}
+            {facets.soldAs.length > 1 && (
+                <SelectField
+                    label="Sold by"
+                    value={filters.sold_as[0] ?? ''}
+                    onChange={(e) => change({ sold_as: e.target.value ? [e.target.value] : [] })}
+                >
+                    <option value="">Any way</option>
+                    {facets.soldAs.map((way) => (
+                        <option key={way} value={way}>
+                            {SOLD_BY[way] ?? way}
+                        </option>
+                    ))}
+                </SelectField>
+            )}
+            {category && facets.beadSizes.length > 1 && (
+                <SelectField
+                    label="Bead size"
+                    value={filters.bead_size[0] ?? ''}
+                    onChange={(e) => change({ bead_size: e.target.value ? [e.target.value] : [] })}
+                >
+                    <option value="">All sizes</option>
+                    {facets.beadSizes.map((size) => (
+                        <option key={size}>{size}</option>
+                    ))}
+                </SelectField>
+            )}
+            {category && facets.colors.length > 1 && (
+                <SelectField
+                    label="Color"
+                    value={filters.color[0] ?? ''}
+                    onChange={(e) => change({ color: e.target.value ? [e.target.value] : [] })}
+                >
+                    <option value="">All colors</option>
+                    {facets.colors.map((c) => (
+                        <option key={c.name}>{c.name}</option>
+                    ))}
+                </SelectField>
+            )}
+            <SelectField label="Sort by" value={filters.sort} onChange={(e) => change({ sort: e.target.value })}>
+                <option value="best">Best sellers first</option>
+                <option value="newest">Newest first</option>
+                {canSortByPrice && <option value="price">Lowest price first</option>}
+                <option value="item">Item number</option>
+            </SelectField>
+            <div className="filter-checks">
+                {facets.onSaleCount > 0 && (
+                    <CheckRow checked={filters.on_sale} onChange={(e) => change({ on_sale: e.target.checked })}>
+                        On sale only
+                    </CheckRow>
+                )}
+                <CheckRow checked={filters.in_stock} onChange={(e) => change({ in_stock: e.target.checked })}>
+                    In stock only
+                </CheckRow>
+            </div>
+        </div>
     );
 
-    const title = category?.name ?? (filters.q ? `Results for “${filters.q}”` : 'All products');
-
     return (
-        <main className="mx-auto max-w-[1280px] px-4 pt-8 pb-20 md:px-8">
+        <div className="page-wrap pb-[52px]">
             <Head title={title} />
-            <div className="text-[13px] text-mute">
-                <Link href="/">Home</Link> / <Link href="/catalog">Catalog</Link>
-                {category && ` / ${category.name}`}
+            <Crumbs
+                items={[
+                    { label: 'Home', href: '/' },
+                    ...(title === 'All products' ? [] : [{ label: 'All products', href: '/catalog' }]),
+                    { label: title },
+                ]}
+            />
+            <h1 className="mt-4">{title}</h1>
+            <div className="mt-6">
+                <CategoryStrip current={category?.slug ?? null} />
             </div>
-            <div className="mt-2.5 flex flex-wrap items-end justify-between gap-4">
-                <h1 className="font-display text-[44px] leading-none tracking-tight md:text-[56px]">
-                    {title} <span className="font-sans text-[22px] text-mute">{products.total} items</span>
-                </h1>
-                <div className="flex items-center gap-3">
-                    <button type="button" onClick={() => setShowFilters(!showFilters)} className="btn inline-flex h-11 items-center gap-2 rounded-full border border-[#D9D8D3] px-4 text-sm font-semibold md:hidden" aria-expanded={showFilters}>
-                        <SlidersHorizontal className="size-4" aria-hidden /> Filters
-                    </button>
-                    <label className="flex items-center gap-2.5 text-sm font-medium">
-                        Sort by
-                        <select className="h-11 rounded-full border border-[#D9D8D3] bg-canvas px-3.5 text-sm" value={filters.sort} onChange={(e) => apply({ sort: e.target.value })}>
-                            <option value="best">Best selling</option>
-                            <option value="newest">Newest</option>
-                            {canSortByPrice && <option value="price">Price, low to high</option>}
-                            <option value="item">Item number</option>
-                        </select>
-                    </label>
+            <div className="card tinted mt-6 hidden p-[18px_20px]! desk:block">{controls}</div>
+            <Help
+                className="mt-6 desk:hidden"
+                icon={SlidersHorizontal}
+                title={chosen ? `Filter and sort (${chosen} chosen)` : 'Filter and sort'}
+            >
+                {controls}
+            </Help>
+
+            <div className="row spread mt-6">
+                <p className="font-bold" role="status">
+                    {plural(products.total, 'product')}
+                </p>
+                {(chosen > 0 || filters.q) && (
+                    <Button kind="quiet" icon={X} onClick={() => visit(base)}>
+                        {filters.q && !chosen ? 'Clear the search' : 'Clear the filters'}
+                    </Button>
+                )}
+            </div>
+
+            {products.data.length ? (
+                <ul ref={list} className="product-grid mt-4">
+                    {products.data.map((p) => (
+                        <ProductCard key={p.id} product={p} />
+                    ))}
+                </ul>
+            ) : (
+                <section className="card mt-4">
+                    <h2>{filters.q ? `No products for “${filters.q}”` : 'No products fit these filters'}</h2>
+                    <p className="mt-2">
+                        {filters.q
+                            ? 'Try a shorter word, or the item number on the box.'
+                            : 'Take one filter off, or look at everything.'}
+                    </p>
+                    <ButtonLink href="/catalog" kind="secondary" className="mt-4">
+                        See all products
+                    </ButtonLink>
+                </section>
+            )}
+
+            {products.more > 0 && (
+                <div className="stack mt-8 items-center">
+                    <p>
+                        You have seen {products.data.length} of {products.total} products
+                    </p>
+                    <Button
+                        id="show-more"
+                        kind="secondary"
+                        big
+                        full="phone"
+                        onClick={() => open(filters, products.data.length + products.more)}
+                    >
+                        Show {products.more} more products
+                    </Button>
                 </div>
-            </div>
-
-            <div className="mt-5 flex gap-2.5 overflow-x-auto pb-1">
-                {[{ name: 'All products', slug: '', count: allCount }, ...tabs].map((t) => {
-                    const on = (category?.slug ?? '') === t.slug;
-                    return (
-                        <Link
-                            key={t.slug || 'all'}
-                            href={t.slug ? `/catalog/${t.slug}` : '/catalog'}
-                            preserveScroll
-                            className={cn('btn inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-[18px] text-sm font-semibold', on ? 'border-ink bg-ink text-canvas' : 'border-[#D9D8D3]')}
-                        >
-                            {t.name}
-                            <span className="font-normal opacity-70">{t.count}</span>
-                        </Link>
-                    );
-                })}
-            </div>
-
-            <div className="mt-7 flex flex-col gap-8 md:flex-row md:items-start">
-                <aside className={cn('flex-col gap-5 md:flex md:w-[260px] md:shrink-0', showFilters ? 'flex' : 'hidden')} aria-label="Filters">
-                    {facets.brands.length > 0 && (
-                        <div>
-                            <h2 className="mb-2 text-[15px] font-semibold">Brand</h2>
-                            {facets.brands.map((b) => (
-                                <div key={b.id}>{check(filters.brand.includes(b.id), <>{b.name} <span className="text-mute">({b.count})</span></>, () => toggle('brand', b.id))}</div>
-                            ))}
-                        </div>
-                    )}
-                    {facets.soldAs.length > 1 && (
-                        <div className="border-t border-line pt-4">
-                            <h2 className="mb-2 text-[15px] font-semibold">Sold as</h2>
-                            {facets.soldAs.map((id) => (
-                                <span key={id}>{check(filters.sold_as.includes(id), SOLD_AS[id], () => toggle('sold_as', id))}</span>
-                            ))}
-                        </div>
-                    )}
-                    {facets.beadSizes.length > 0 && (
-                        <div className="border-t border-line pt-4">
-                            <h2 className="mb-2.5 text-[15px] font-semibold">Bead size</h2>
-                            <div className="flex flex-wrap gap-2">
-                                {facets.beadSizes.map((s) => {
-                                    const on = filters.bead_size.includes(s);
-                                    return (
-                                        <button key={s} type="button" aria-pressed={on} onClick={() => toggle('bead_size', s)} className={cn('btn h-9 rounded-full border px-3.5 text-[13px]', on ? 'border-ink bg-ink text-canvas' : 'border-[#D9D8D3]')}>
-                                            {s}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                    {facets.colors.length > 0 && (
-                        <div className="border-t border-line pt-4">
-                            <h2 className="mb-2.5 text-[15px] font-semibold">Color</h2>
-                            <div className="flex flex-wrap gap-2">
-                                {facets.colors.map((c) => {
-                                    const on = filters.color.includes(c.name);
-                                    return (
-                                        <button
-                                            key={c.name}
-                                            type="button"
-                                            title={c.name}
-                                            aria-label={c.name}
-                                            aria-pressed={on}
-                                            onClick={() => toggle('color', c.name)}
-                                            className={cn('btn size-7 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]', on && 'ring-2 ring-ink ring-offset-2')}
-                                            style={{ background: c.hex }}
-                                        />
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                    <div className="border-t border-line pt-4">
-                        {check(filters.in_stock, 'In stock only', () => apply({ in_stock: !filters.in_stock }))}
-                        {check(filters.on_sale, <>On sale <span className="text-mute">({facets.onSaleCount})</span></>, () => apply({ on_sale: !filters.on_sale }))}
-                    </div>
-                    {(filters.brand.length > 0 || filters.sold_as.length > 0 || filters.color.length > 0 || filters.bead_size.length > 0 || filters.in_stock || filters.on_sale || filters.q) && (
-                        <button type="button" className="self-start text-sm font-semibold underline" onClick={() => visit(base)}>
-                            Clear all filters
-                        </button>
-                    )}
-                </aside>
-
-                <div className="min-w-0 flex-1">
-                    {products.data.length === 0 ? (
-                        <div className="rounded-[20px] bg-surface p-10 text-center text-[15px] text-mute">No products match these filters.</div>
-                    ) : (
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] sm:gap-[18px]">
-                            {products.data.map((p) => (
-                                <ProductCard key={p.id} product={p} />
-                            ))}
-                        </div>
-                    )}
-                    {products.lastPage > 1 && (
-                        <nav className="mt-8 flex items-center justify-center gap-3 text-sm" aria-label="Pages">
-                            {products.prev && (
-                                <Link href={products.prev} preserveScroll={false} className="btn rounded-full border border-ink px-4 py-2 font-semibold">
-                                    Previous
-                                </Link>
-                            )}
-                            <span className="text-mute">
-                                Page {products.currentPage} of {products.lastPage}
-                            </span>
-                            {products.next && (
-                                <Link href={products.next} className="btn rounded-full border border-ink px-4 py-2 font-semibold">
-                                    Next
-                                </Link>
-                            )}
-                        </nav>
-                    )}
-                </div>
-            </div>
-        </main>
+            )}
+        </div>
     );
 }

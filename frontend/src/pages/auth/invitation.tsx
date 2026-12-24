@@ -1,44 +1,85 @@
+import type { FormEvent } from 'react';
 import { Head } from '@/components/head';
+import { Button, Note, ShowPassword, TextField } from '@/components/lw/kit';
 import { acceptInvitation } from '@/features/auth/authThunks';
+import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { Btn, ErrorText } from '@/components/lw/ui';
+import AuthLayout from '@/layouts/auth-layout';
 
-export default function Invitation({ token, email, name, joining }: { token: string; email: string; name: string | null; joining: string }) {
-    const form = useThunkForm({ name: name ?? '', password: '', password_confirmation: '' });
+type Props = {
+    token: string;
+    email: string;
+    name: string | null;
+    joining: string;
+    /** What the person may do in the store; null for the people who run AMANA. */
+    access: 'member' | 'owner' | null;
+};
+
+export default function Invitation({ token, email, name, joining, access }: Props) {
+    const { passwordRules } = useSession();
+    const form = useThunkForm({ name: name ?? '', password: '' });
+
+    const submit = (e: FormEvent) => {
+        e.preventDefault();
+        void form.submit(acceptInvitation, {
+            // One box with "Show the password" in place of typing it twice.
+            transform: (data) => ({ ...data, password_confirmation: data.password, token }),
+        });
+    };
 
     return (
-        <>
-            <Head title="Accept invitation" />
-            <p className="-mt-3 mb-6 text-[15px] text-mute">
-                Join <b className="text-ink">{joining}</b> as {email}.
-            </p>
-            <form
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    void form.submit(acceptInvitation, { transform: (data) => ({ ...data, token }) });
-                }}
-                className="flex flex-col gap-4"
-            >
-                <label className="label">
-                    Your name
-                    <input className="field h-12" value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} required />
-                    <ErrorText message={form.errors.name} />
-                </label>
-                <label className="label">
-                    Choose a password
-                    <input className="field h-12" type="password" value={form.data.password} onChange={(e) => form.setData('password', e.target.value)} required autoComplete="new-password" />
-                    <ErrorText message={form.errors.password} />
-                </label>
-                <label className="label">
-                    Confirm password
-                    <input className="field h-12" type="password" value={form.data.password_confirmation} onChange={(e) => form.setData('password_confirmation', e.target.value)} required />
-                </label>
-                <Btn type="submit" size="lg" disabled={form.processing}>
-                    Accept and sign in
-                </Btn>
+        <AuthLayout
+            title={`Join ${joining}`}
+            description={
+                access ? 'You are invited to order for this store.' : 'You are invited to work in the back office.'
+            }
+        >
+            <Head title={`Join ${joining}`} />
+            <form onSubmit={submit} className="card stack mt-6 items-stretch gap-6">
+                <p>
+                    You sign in with <b className="break-words">{email}</b>.
+                </p>
+                <TextField
+                    label="Your first and last name"
+                    name="name"
+                    autoComplete="name"
+                    required
+                    value={form.data.name}
+                    error={form.errors.name}
+                    onChange={(e) => form.setData('name', e.target.value)}
+                />
+                <input type="hidden" name="username" autoComplete="username" value={email} readOnly />
+                <ShowPassword>
+                    {(type) => (
+                        <TextField
+                            label="Make a password"
+                            hint="8 letters or numbers, or more"
+                            type={type}
+                            name="password"
+                            autoComplete="new-password"
+                            passwordrules={passwordRules}
+                            required
+                            value={form.data.password}
+                            error={form.errors.password}
+                            onChange={(e) => form.setData('password', e.target.value)}
+                        />
+                    )}
+                </ShowPassword>
+                <Button type="submit" big full disabled={form.processing}>
+                    {access ? 'Join the store' : 'Join the team'}
+                </Button>
             </form>
-        </>
+            {access && (
+                <Note tone="info" className="mt-6">
+                    <b>What you will be able to do</b>
+                    <p>
+                        See prices, fill the cart and place orders.{' '}
+                        {access === 'owner'
+                            ? 'You can also invite and remove people.'
+                            : 'Only the owner of the store can invite or remove people.'}
+                    </p>
+                </Note>
+            )}
+        </AuthLayout>
     );
 }
-
-Invitation.layout = { title: 'You are invited', description: '' };

@@ -83,16 +83,6 @@ class Offer extends Model
         return $this->status() === 'Active';
     }
 
-    public function statusColor(): string
-    {
-        return match ($this->status()) {
-            'Active' => '#CDEFE3',
-            'Scheduled' => '#D3E6F7',
-            'Paused' => '#F6EBB5',
-            default => '#E6E6E2',
-        };
-    }
-
     public function autoBadge(): string
     {
         $trim = fn (float $n) => rtrim(rtrim(number_format($n, 2), '0'), '.');

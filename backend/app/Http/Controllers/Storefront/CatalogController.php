@@ -20,6 +20,9 @@ use Illuminate\Http\Request;
 
 class CatalogController extends Controller
 {
+    /** How many products "Show more" adds. */
+    private const STEP = 24;
+
     private const SOLD_AS = ['single', 'dozen', 'display', 'carton'];
 
     public function index(Request $request, ProductPresenter $presenter, OfferResolver $offers, ?Category $category = null): JsonResponse
@@ -79,7 +82,10 @@ class CatalogController extends Controller
             ->when($filters['on_sale'], fn (Builder $q) => $q->whereIn('products.id', $saleIds ?: [0]));
 
         $this->applySort($query, $filters['sort']);
-        $page = $query->paginate(24)->withQueryString();
+        $total = (clone $query)->count();
+        // "Show more" asks for the products on the screen and the next ones: ?show=48.
+        $show = max(self::STEP, min($request->integer('show'), 1000));
+        $products = $query->take($show)->get();
 
         $tabs = Category::query()->whereNull('parent_id')->where('is_active', true)->orderBy('sort')
             ->withCount(['products' => fn ($q) => $q->active()])->get()
@@ -108,12 +114,9 @@ class CatalogController extends Controller
                 'onSaleCount' => count(array_intersect($saleIds, $scopeIds->all())),
             ],
             'products' => [
-                'data' => collect($page->items())->map(fn (Product $p) => $presenter->card($p, $priced))->values(),
-                'total' => $page->total(),
-                'currentPage' => $page->currentPage(),
-                'lastPage' => $page->lastPage(),
-                'prev' => spa_path($page->previousPageUrl()),
-                'next' => spa_path($page->nextPageUrl()),
+                'data' => $products->map(fn (Product $p) => $presenter->card($p, $priced))->values(),
+                'total' => $total,
+                'more' => min(self::STEP, $total - $products->count()),
             ],
         ]);
     }

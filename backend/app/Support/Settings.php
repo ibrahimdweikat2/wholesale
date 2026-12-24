@@ -54,10 +54,19 @@ final class Settings
             'alerts' => [
                 'new_order' => true,
                 'new_application' => true,
+                'money_sent' => true,
                 'offline_payment_paid' => false,
             ],
             'appearance' => [
-                'palette' => 'category_pastels',
+                'palette' => 'purple_gold',
+            ],
+            'home' => [
+                // The admin has opened Admin → Home page: from then on only the saved posters show.
+                'started' => false,
+                'posters_auto' => true,
+                'pictures_auto' => true,
+                // The admin's own picture for "I want to look first". Null: the one that comes with the platform.
+                'look_picture' => null,
             ],
             'calendar' => [
                 'holidays' => [
@@ -87,6 +96,14 @@ final class Settings
     public static function get(string $key, mixed $default = null): mixed
     {
         return Arr::get(self::all(), $key, $default);
+    }
+
+    /** A text the owner has filled in, or null while it is still a [placeholder]. */
+    public static function filled(string $key): ?string
+    {
+        $value = trim((string) self::get($key));
+
+        return $value === '' || str_starts_with($value, '[') ? null : $value;
     }
 
     /** @return array<string, mixed> */

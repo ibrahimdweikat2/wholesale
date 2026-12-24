@@ -1,87 +1,144 @@
+import { Lock, Plus } from 'lucide-react';
 import { Head } from '@/components/head';
-import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
+import { AdminTitle, Pager, SearchBox, Tabs, WithPhoto } from '@/components/lw/admin';
+import type { Tab } from '@/components/lw/admin';
+import { ButtonLink, DataTable, Note, Status } from '@/components/lw/kit';
 import { useVisit } from '@/hooks/use-visit';
-import { Search } from 'lucide-react';
-import { useState } from 'react';
-import { PillGroup } from '@/components/lw/ui';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
+import { plural } from '@/lib/money';
 
-type Row = { id: number; img: string | null; name: string; sku: string; brand: string; category: string; stock: string; low: boolean; units: string; status: string; color: string };
+type Row = {
+    id: number;
+    img: string | null;
+    name: string;
+    sku: string;
+    category: string;
+    /** "$20.00 a bottle". Null: nobody can buy it yet. */
+    price: string | null;
+    stock: string;
+    low: boolean;
+    /** The colors that are almost gone, when only some are. */
+    lowColors: string[];
+    state: 'active' | 'draft' | 'archived';
+};
+type Props = {
+    rows: Row[];
+    q: string;
+    status: string;
+    tabs: Tab[];
+    withoutPrice: number;
+    pagination: { prev: string | null; next: string | null; total: number };
+};
 
-export default function ProductsIndex({ rows, q, status, pagination }: { rows: Row[]; q: string; status: string; pagination: { prev: string | null; next: string | null; total: number } }) {
-    const [search, setSearch] = useState(q);
+export default function Products({ rows, q, status, tabs, withoutPrice, pagination }: Props) {
     const go = useVisit();
+    const count = (id: string) => tabs.find((t) => t.id === id)?.count ?? 0;
+    const hidden = count('draft');
 
     return (
         <>
             <Head title="Products" />
             <AdminTitle
                 title="Products"
-                sub={`${pagination.total} products. New products show in the catalog and under New in the catalog on the home page.`}
+                sub={
+                    <>
+                        {plural(count('active'), 'product is', 'products are')} in the store.
+                        {hidden > 0 &&
+                            (withoutPrice === hidden
+                                ? ` ${hidden} ${hidden === 1 ? 'is hidden because it has' : 'are hidden because they have'} no price yet.`
+                                : ` ${hidden} ${hidden === 1 ? 'is' : 'are'} hidden.`)}
+                    </>
+                }
                 action={
-                    <Link href="/admin/products/create" className="btn inline-flex h-11 items-center rounded-full bg-[#111] px-[18px] text-sm font-semibold text-white">
+                    <ButtonLink href="/admin/products/create" icon={Plus} full="phone">
                         Add a product
-                    </Link>
+                    </ButtonLink>
                 }
             />
-            <div className="mt-[18px] flex flex-wrap items-center justify-between gap-3">
-                <PillGroup
-                    size="sm"
-                    options={[
-                        { id: 'all', name: 'All' },
-                        { id: 'active', name: 'Active' },
-                        { id: 'draft', name: 'Drafts' },
-                        { id: 'low', name: 'Low stock' },
-                        { id: 'archived', name: 'Archived' },
-                    ]}
-                    value={status}
-                    onChange={(s) => go('/admin/products', { ...(s !== 'all' ? { status: s } : {}), ...(q ? { q } : {}) })}
+            <Tabs
+                label="Which products"
+                tabs={tabs.filter((t) => t.id !== 'archived' || t.count || status === 'archived')}
+                value={status}
+                href={(id) => (id === 'all' ? '/admin/products' : `/admin/products?status=${id}`)}
+            />
+            <div className="row">
+                <SearchBox
+                    key={q}
+                    label="Search products"
+                    placeholder="Name or item number"
+                    value={q}
+                    onSearch={(text) => go('/admin/products', { q: text })}
                 />
-                <form
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        go('/admin/products', { ...(status !== 'all' ? { status } : {}), q: search });
-                    }}
-                    className="flex h-11 w-full max-w-[320px] items-center gap-2.5 rounded-full bg-white px-4 text-sm text-mute"
-                >
-                    <Search className="size-[18px]" aria-hidden />
-                    <input aria-label="Search products" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or item number" className="w-full bg-transparent text-ink outline-none" />
-                </form>
             </div>
-            <Card className="mt-4 overflow-x-auto p-0 md:p-0">
-                <div className="min-w-[760px] py-2">
-                    {rows.length === 0 && <div className="px-5 py-7 text-[15px] text-mute">No products match.</div>}
-                    {rows.map((p) => (
-                        <Link key={p.id} href={`/admin/products/${p.id}/edit`} className="grid grid-cols-[56px_2fr_1fr_1.2fr_2fr_.8fr] items-center gap-3 border-b border-line px-5 py-2.5 text-sm last:border-0 hover:bg-[#FAF9F6]">
-                            {p.img ? <LazyImage src={p.img} alt="" className="size-12 rounded-[10px] object-cover" /> : <span className="size-12 rounded-[10px] bg-surface" />}
-                            <span>
-                                <b className="font-semibold">{p.name}</b>
-                                <span className="block text-xs text-mute">
-                                    {p.brand} · {p.sku}
-                                </span>
-                            </span>
-                            <span>{p.category}</span>
-                            <span className={p.low ? 'font-semibold text-danger' : ''}>
-                                {p.stock}
-                                {p.low && ' · low'}
-                            </span>
-                            <span className="text-xs text-mute">{p.units}</span>
-                            <span>
-                                <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: p.color }}>
-                                    {p.status}
-                                </span>
-                            </span>
-                        </Link>
-                    ))}
-                </div>
-            </Card>
-            {(pagination.prev || pagination.next) && (
-                <div className="mt-4 flex justify-center gap-4 text-sm font-semibold">
-                    {pagination.prev && <Link href={pagination.prev} className="underline">Previous</Link>}
-                    {pagination.next && <Link href={pagination.next} className="underline">Next</Link>}
-                </div>
+            {q && (
+                <p role="status">
+                    <b>{pagination.total}</b> found for “{q}”.{' '}
+                    <Link href="/admin/products" className="font-bold text-link underline">
+                        Show all products
+                    </Link>
+                </p>
             )}
+            {rows.length ? (
+                <DataTable
+                    caption="Products"
+                    minWidth={880}
+                    columns={[
+                        { label: 'Product', width: 38 },
+                        { label: 'Price', width: 17 },
+                        { label: 'In stock', width: 14 },
+                        { label: 'Who sees it', width: 16 },
+                        { label: '', width: 15, right: true },
+                    ]}
+                    rows={rows.map((p) => ({
+                        key: p.id,
+                        cells: [
+                            <WithPhoto key="n" image={p.img} second={`${p.sku} · ${p.category}`}>
+                                {p.name}
+                            </WithPhoto>,
+                            <span key="p" className="tabular-nums">
+                                {p.price ?? 'No price yet'}
+                            </span>,
+                            p.low ? (
+                                <span key="s">
+                                    {p.lowColors.length ? p.stock : <b className="text-danger">{p.stock}</b>}
+                                    <span className="block text-sm text-danger">
+                                        {p.lowColors.length ? `Few left: ${p.lowColors.join(', ')}` : 'Almost sold out'}
+                                    </span>
+                                </span>
+                            ) : (
+                                p.stock
+                            ),
+                            p.state === 'active' ? (
+                                <Status key="w" tone="ok">
+                                    In the store
+                                </Status>
+                            ) : (
+                                <Status key="w" tone="off" icon={Lock}>
+                                    {p.state === 'draft' ? 'Hidden' : 'Taken out'}
+                                </Status>
+                            ),
+                            <ButtonLink
+                                key="b"
+                                kind="secondary"
+                                href={`/admin/products/${p.id}/edit`}
+                                aria-label={`Change ${p.name}`}
+                            >
+                                Change
+                            </ButtonLink>,
+                        ],
+                    }))}
+                />
+            ) : (
+                <Note tone={status === 'low' ? 'ok' : 'info'}>
+                    <b>{status === 'low' ? 'Nothing is almost sold out' : 'No products here'}</b>
+                    <p>
+                        {status === 'low'
+                            ? 'We tell you here when a product goes under the number you chose.'
+                            : 'Choose “All” or search for another name.'}
+                    </p>
+                </Note>
+            )}
+            <Pager prev={pagination.prev} next={pagination.next} what="products" />
         </>
     );
 }

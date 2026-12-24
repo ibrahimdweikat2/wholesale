@@ -175,12 +175,38 @@ class VisitorCountTest extends TestCase
 
     public function test_before_the_first_visitor(): void
     {
+        $nobody = ['buyers' => 0, 'guests' => 0, 'total' => 0];
+        $report = $this->report();
+        $this->assertSame(['7', $nobody, null], [$report['period'], $report['people'], $report['before']]);
         $this->assertSame([
-            'today' => ['buyers' => 0, 'guests' => 0, 'total' => 0],
+            'today' => $nobody,
             'months' => [['label' => 'December 2026', 'month' => '2026-12', 'buyers' => 0, 'guests' => 0, 'total' => 0]],
             'since' => null,
             'timezone' => 'America/Chicago',
-        ], $this->report());
+        ], array_intersect_key($report, array_flip(['today', 'months', 'since', 'timezone'])));
+    }
+
+    public function test_the_last_days_are_compared_with_the_days_before(): void
+    {
+        $people = function (string $day, int $count): void {
+            for ($i = 0; $i < $count; $i++) {
+                SiteVisit::create(['visited_on' => $day, 'visitor' => 'ip:'.$i, 'ip_hash' => str_pad((string) $i, 64, '0'), 'kind' => $i ? 'guest' : 'buyer']);
+            }
+        };
+        // Today is December 19: the last 7 days start on the 13th, the 7 days before on the 6th.
+        $people('2026-12-19', 2);
+        $people('2026-12-13', 4);
+        $people('2026-12-12', 3);
+        $this->assertNull($this->report()['before'], 'Nobody was counted on December 6 yet.');
+
+        $people('2026-12-06', 1);
+        $people('2026-12-05', 5);
+        $report = $this->report();
+        $this->assertSame([['buyers' => 2, 'guests' => 4, 'total' => 6], 4], [$report['people'], $report['before']]);
+
+        $this->getJson('/api/admin/visitors?period=30')->assertJsonPath('people.total', 15)->assertJsonPath('before', null);
+        $this->getJson('/api/admin/visitors?period=year')->assertJsonPath('people.total', 15);
+        $this->getJson('/api/admin/visitors?period[]=x')->assertOk()->assertJsonPath('period', '7');
     }
 
     #[TestWith(['admin@lumiere.test'])]

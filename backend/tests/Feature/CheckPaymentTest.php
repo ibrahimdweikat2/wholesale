@@ -40,8 +40,7 @@ class CheckPaymentTest extends TestCase
         Storage::disk('local')->assertExists($payment->check_photo);
 
         $this->getJson("/api/orders/{$order->number}/placed")->assertOk()
-            ->assertJsonPath('pay', null)
-            ->assertJsonPath('doneLine', fn (string $line) => str_contains($line, 'photo of your check'));
+            ->assertJsonPath('order.method', 'check')->assertJsonPath('order.paid', false);
         Notification::assertSentTo($this->buyer, Notice::class, fn (Notice $n) => str_contains(implode(' ', $n->lines), 'nothing to mail'));
 
         $this->as($this->admin);
@@ -118,7 +117,7 @@ class CheckPaymentTest extends TestCase
         $this->as($order->company->owner);
         $this->getJson("/api/account/orders/{$order->number}")
             ->assertJsonPath('pay.canUploadCheck', true)
-            ->assertJsonPath('pay.text', fn (string $text) => str_contains($text, 'upload a photo'));
+            ->assertJsonPath('pay.checkPhoto', null);
         $this->replace($order)->assertOk();
         $this->assertNotNull($order->payment->fresh()->check_photo);
     }

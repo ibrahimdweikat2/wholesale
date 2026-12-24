@@ -1,96 +1,178 @@
+import { Lock, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { LazyImage } from '@/components/lazy-image';
 import { useAppDispatch } from '@/app/hooks';
+import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
+import { Button, ButtonLink, Deal, Stepper } from '@/components/lw/kit';
 import { adjustCartLine } from '@/features/cart/cartThunks';
-import { useSession } from '@/hooks/use-session';
 import { useOrderLock } from '@/hooks/use-order-lock';
-import { Btn, QtyStepper } from '@/components/lw/ui';
-import { Price } from '@/components/lw/price';
-import { plural } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { useSession } from '@/hooks/use-session';
+import { lotOf, money, plural } from '@/lib/money';
 import type { ProductCardData, UnitInfo } from '@/types';
 
-/** Add-to-order control used on cards: button first, then a stepper that moves by the unit's step. */
-export function CardOrderControl({ product, unit, className }: { product: ProductCardData; unit: UnitInfo; className?: string }) {
-    const { cartQty } = useSession();
-    const lock = useOrderLock();
-    const dispatch = useAppDispatch();
-    const [busy, setBusy] = useState(false);
-    const q = cartQty?.[`${product.id}:${unit.id}`] ?? 0;
-    const step = Math.max(unit.step, unit.min > q ? unit.min : unit.step);
-
-    if (lock) {
-        return (
-            <Link
-                href={lock.href}
-                title={lock.label}
-                className={cn('btn flex min-h-11 items-center justify-center rounded-[22px] border border-ink px-3 py-1.5 text-center text-sm leading-tight font-semibold text-balance', className)}
-            >
-                {lock.short}
-            </Link>
-        );
+/** The price of what is ordered at a time: a dozen of beads, not one pack. Null for people who may not see prices. */
+export function priceOf(unit: UnitInfo): { now: number; was: number | null } | null {
+    if (unit.price === undefined) {
+        return null;
     }
+    const lot = lotOf(unit);
+    // "Buy 5, get 1 free" does not change the price of one dozen.
+    const lower = unit.offer && unit.offer.type !== 'buy_x_get_one' && (unit.effective ?? unit.price) < unit.price;
 
-    if (!product.inStock) {
-        return <span className={cn('flex h-11 items-center justify-center rounded-full bg-surface text-sm font-semibold text-mute', className)}>Out of stock</span>;
-    }
+    return lower ? { now: unit.effective! * lot, was: unit.price * lot } : { now: unit.price * lot, was: null };
+}
 
-    // Adjust the cart line by ±delta (mode "adjust"): only the badge and the card quantities change.
-    const go = (delta: number) => {
-        setBusy(true);
-        void dispatch(adjustCartLine({ product_id: product.id, unit_id: unit.id, mode: 'adjust', delta })).finally(() => setBusy(false));
-    };
+/** "12 packs · $0.80 each", for units that hold more than one. */
+export function insideOf(unit: UnitInfo, pieces: string): string | null {
+    const count = unit.baseQty * lotOf(unit);
+    const price = priceOf(unit);
 
-    if (q === 0) {
-        return (
-            <Btn className={cn('w-full', className)} disabled={busy} onClick={() => go(Math.max(unit.min, unit.step))}>
-                Add {Math.max(unit.min, unit.step) > 1 || unit.word === 'dozen' ? plural(Math.max(unit.min, unit.step), unit.word, unit.wordPlural) : unit.word}
-            </Btn>
-        );
-    }
+    return count > 1 ? `${count} ${pieces}${price ? ` · ${money(Math.round(price.now / count))} each` : ''}` : null;
+}
 
-    return (
-        <QtyStepper
-            className={className}
-            value={q}
-            label={plural(q, unit.word, unit.wordPlural)}
-            disabled={busy}
-            onDec={() => go(q - unit.step < unit.min ? -q : -unit.step)}
-            onInc={() => go(step)}
-        />
+export function PriceText({ unit, className }: { unit: UnitInfo; className?: string }) {
+    const price = priceOf(unit);
+
+    return price ? (
+        <p className={`price tabular-nums ${className ?? ''}`}>
+            {money(price.now)} <small>a {unit.soldBy}</small>
+            {price.was !== null && (
+                <>
+                    {' '}
+                    <s>
+                        <span className="sr-only">Before: </span>
+                        {money(price.was)}
+                    </s>
+                </>
+            )}
+        </p>
+    ) : (
+        <Locked />
     );
 }
 
-/** Catalog / sales product card (docs/07 §5). */
-export function ProductCard({ product, unitId, extra, imageRatio = 'aspect-square' }: { product: ProductCardData; unitId?: number; extra?: React.ReactNode; imageRatio?: string }) {
-    const unit = product.units.find((u) => u.id === (unitId ?? product.defaultUnitId)) ?? product.units[0];
+/** In place of a price, with the reason. */
+export function Locked() {
+    const { auth } = useSession();
 
     return (
-        <div className="lift flex animate-pop flex-col gap-2 rounded-[20px] border border-line bg-canvas p-3">
-            <Link href={`/products/${product.slug}`} className={cn('relative block overflow-hidden rounded-[14px] bg-surface', imageRatio)}>
-                {product.image && <LazyImage className="zoom size-full object-cover" src={product.image} alt={product.name} />}
-                {product.badge && (
-                    <span className="absolute top-2 left-2 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[#111]" style={{ background: product.badge.color }}>
-                        {product.badge.text}
-                    </span>
+        <p className="locked">
+            <Lock size={20} aria-hidden />
+            <span>{auth.user ? 'You see prices after we approve your store' : 'Sign in to see the price'}</span>
+        </p>
+    );
+}
+
+/** The button of a card: add one, then − 6 dozen +. Products with colors open their page. */
+export function CardOrderControl({ product, unit }: { product: ProductCardData; unit: UnitInfo }) {
+    const { cartQty, can } = useSession();
+    const lock = useOrderLock();
+    const dispatch = useAppDispatch();
+    const [busy, setBusy] = useState(false);
+    const lot = lotOf(unit);
+    const inCart = Math.round((cartQty[`${product.id}:${unit.id}`] ?? 0) / lot);
+
+    if (lock) {
+        // Visitors read "Sign in to see the price" above; the page has one button for that.
+        return can.seePrices && !can.staff ? (
+            <ButtonLink href={lock.href} kind="secondary" full>
+                {lock.short}
+            </ButtonLink>
+        ) : null;
+    }
+    if (!product.inStock) {
+        return (
+            <Button full disabled>
+                Out of stock
+            </Button>
+        );
+    }
+    if (product.hasColors) {
+        return (
+            <ButtonLink href={`/products/${product.slug}`} kind="secondary" full>
+                {inCart ? `${plural(inCart, unit.soldBy, many(unit))} in your cart` : 'Choose colors'}
+            </ButtonLink>
+        );
+    }
+
+    // Only the badge and the numbers on the cards change; the page stays where it is.
+    const change = (units: number) => {
+        setBusy(true);
+        void dispatch(
+            adjustCartLine({ product_id: product.id, unit_id: unit.id, mode: 'adjust', delta: units * lot }),
+        ).finally(() => setBusy(false));
+    };
+    const first = Math.max(1, Math.ceil(Math.max(unit.min, unit.step) / lot));
+    const step = Math.max(1, Math.ceil(unit.step / lot));
+
+    return inCart ? (
+        <Stepper
+            wide
+            value={inCart}
+            what={product.name}
+            unit={unit.soldBy}
+            text={plural(inCart, unit.soldBy, many(unit))}
+            disabled={busy}
+            onLess={() => change(inCart - step < first ? -inCart : -step)}
+            onMore={() => change(step)}
+        />
+    ) : (
+        <Button full icon={Plus} disabled={busy} onClick={() => change(first)}>
+            Add {plural(first, unit.soldBy, many(unit))}
+        </Button>
+    );
+}
+
+/** "dozen" stays "dozen": 6 dozen, 3 bottles. */
+export const many = (unit: Pick<UnitInfo, 'soldBy' | 'wordPlural'>): string =>
+    unit.soldBy === 'dozen' ? 'dozen' : unit.wordPlural;
+
+/** A product in the lists of the store. On phones the photo is on the left. */
+export function ProductCard({
+    product,
+    unitId,
+    note,
+    tag,
+    as: Box = 'li',
+}: {
+    product: ProductCardData;
+    /** Show this unit in place of the usual one (the carton on the Sales page). */
+    unitId?: number;
+    note?: ReactNode;
+    tag?: string;
+    /** "div" inside a swiper, which brings its own list items. */
+    as?: 'li' | 'div';
+}) {
+    const { can } = useSession();
+    const unit = product.units.find((u) => u.id === (unitId ?? product.defaultUnitId)) ?? product.units[0];
+    const href = `/products/${product.slug}`;
+    const deal = can.seePrices ? (unit?.offer?.badge ?? null) : product.deal;
+    const inside = unit && can.seePrices ? insideOf(unit, product.pieces) : null;
+
+    return (
+        <Box className="product-card">
+            <Link href={href} className="photo photo-zoom" tabIndex={-1} aria-hidden>
+                {product.image && <LazyImage src={product.image} alt="" />}
+            </Link>
+            <div className="body">
+                <p className="text-sm text-mute">
+                    {product.brand} · {product.itemNumber}
+                </p>
+                <Link href={href} className="name">
+                    {product.name}
+                </Link>
+                {product.hasColors && product.variantsText && (
+                    <p className="text-sm text-mute">{product.variantsText}</p>
                 )}
-                {product.deal && <span className="absolute top-2 right-2 rounded-full bg-blush px-2.5 py-1 text-[11px] font-semibold text-[#111]">{product.deal}</span>}
-            </Link>
-            <span className="text-[11px] font-semibold tracking-[1px] text-mute uppercase">
-                {product.brand} · {product.itemNumber}
-            </span>
-            <Link href={`/products/${product.slug}`} className="text-base leading-snug font-medium hover:underline">
-                {product.name}
-            </Link>
-            <span className="text-[13px] text-mute">{product.packText}</span>
-            {extra}
-            {unit && (
-                <>
-                    <Price cents={unit.effective ?? unit.price} was={unit.was} suffix={`/ ${unit.word}`} className="text-lg font-semibold" />
-                    <CardOrderControl product={product} unit={unit} className="mt-auto" />
-                </>
-            )}
-        </div>
+                {note && <p className="text-sm text-mute">{note}</p>}
+                <div className="buy">
+                    {deal ? <Deal>{deal}</Deal> : tag && <Deal plain>{tag}</Deal>}
+                    {unit && <PriceText unit={unit} />}
+                    {inside && <p className="text-sm text-mute tabular-nums">{inside}</p>}
+                </div>
+                {unit && <CardOrderControl product={product} unit={unit} />}
+            </div>
+        </Box>
     );
 }

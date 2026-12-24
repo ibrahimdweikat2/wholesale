@@ -127,6 +127,18 @@ final class Mailer
         }
     }
 
+    /** The store pressed "I sent the money" on a Zelle order. */
+    public static function moneySent(Order $order): void
+    {
+        if (Settings::get('alerts.money_sent')) {
+            self::toStaff(new Notice(
+                $order->company->display_name.' says it sent the money for '.$order->number,
+                ['Look for '.Money::format($order->total_cents).' in Zelle, with '.$order->number.' in the memo. When it is there, press "The money arrived".'],
+                'Check the payment', frontend_url('/admin/payments'),
+            ));
+        }
+    }
+
     public static function paymentConfirmed(Order $order): void
     {
         self::toCompany($order->company, new Notice(
@@ -142,6 +154,25 @@ final class Mailer
                 'Packing queue', frontend_url('/admin'),
             ));
         }
+    }
+
+    /** An admin looked and did not find the money ("money") or cannot read the check ("photo"). */
+    public static function paymentReminder(Order $order, string $about): void
+    {
+        $total = Money::format($order->total_cents);
+        $lines = match (true) {
+            $about === 'photo' => ['We cannot read the photo of your check for '.$order->number.'.', 'Please take a new photo in good light, with all four corners of the check in it, and add it to your order.'],
+            $order->payment_method === PaymentMethod::Zelle => ['We looked, but your payment of '.$total.' for '.$order->number.' is not here yet.', 'Please send it with Zelle to '.Settings::get('payments.zelle_handle').' and put '.$order->number.' in the memo. If you sent it already, reply to this email.'],
+            default => ['We are waiting for your check of '.$total.' for '.$order->number.'.', 'Please add a photo of the front of the check to your order. You do not mail it.'],
+        };
+        if ($order->hold_expires_at?->isFuture()) {
+            $lines[] = 'We are holding your products until '.$order->hold_expires_at->setTimezone(BusinessCalendar::timezone())->format('l, F j').'.';
+        }
+
+        self::toCompany($order->company, new Notice(
+            $about === 'photo' ? 'Please send a new photo of your check for '.$order->number : 'We are waiting for your payment for '.$order->number,
+            $lines, 'Open your order', frontend_url('/account/orders/'.$order->number),
+        ));
     }
 
     public static function orderShipped(Order $order): void
@@ -169,6 +200,16 @@ final class Mailer
             ));
         }
         self::toStaff(new Notice('Stock hold ends soon: '.$order->number, [$order->company->display_name.' has not paid '.$order->number.' yet.'], 'Open payments', frontend_url('/admin/payments')));
+    }
+
+    /** An admin asks an approved store for a new certificate. */
+    public static function certificateAsked(Company $company): void
+    {
+        self::toCompany($company, new Notice(
+            'Please send us a new resale certificate',
+            ['The resale certificate we have for '.$company->display_name.' is no longer valid.', 'Add a new one to keep buying without sales tax. A photo or a PDF is fine.'],
+            'Add a certificate', frontend_url('/account/documents'),
+        ));
     }
 
     public static function certificateExpiring(Company $company, string $date): void

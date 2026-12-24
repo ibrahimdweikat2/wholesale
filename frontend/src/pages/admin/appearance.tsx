@@ -1,86 +1,78 @@
-import { useAppDispatch } from '@/app/hooks';
-import { LazyImage } from '@/components/lazy-image';
-import { Head } from '@/components/head';
-import { saveAppearance } from '@/features/admin/adminThunks';
+import { Eye } from 'lucide-react';
 import { useState } from 'react';
-import { Logo } from '@/components/lw/logo';
-import { Btn } from '@/components/lw/ui';
-import { AdminTitle } from '@/layouts/admin-layout';
-import { cn } from '@/lib/utils';
+import { useAppDispatch } from '@/app/hooks';
+import { Head } from '@/components/head';
+import { AdminTitle } from '@/components/lw/admin';
+import { Button, Choice, Note } from '@/components/lw/kit';
+import { saveAppearance } from '@/features/admin/adminThunks';
+import { tryColors } from '@/features/session/tryColors';
+import { useVisit } from '@/hooks/use-visit';
 
-type Palette = { key: string; name: string; from: string; cv: string; sf: string; ink: string; mu: string; ac: string; onac: string; ln: string; dk: string; ondk: string; cats: string[] };
+type Palette = { key: string; name: string; colors: string[]; vars: Record<string, string> };
 
-/** Added screen (docs/02 §4): pick one of the color directions (config/themes.php); preview like the Palettes artboard. */
-export default function Appearance({ current, palettes, heroImage }: { current: string; palettes: Palette[]; heroImage: string }) {
+export default function Colors({ current, palettes }: { current: string; palettes: Palette[] }) {
+    const dispatch = useAppDispatch();
+    const go = useVisit();
     const [picked, setPicked] = useState(current);
     const [busy, setBusy] = useState(false);
-    const dispatch = useAppDispatch();
+    const same = picked === current;
 
     return (
         <>
-            <Head title="Appearance" />
+            <Head title="Colors" />
             <AdminTitle
-                title="Appearance"
-                sub="Color directions for the storefront. Same layout, same copy; only the palette changes. The back office keeps its neutral colors."
-                action={
-                    <Btn size="lg" disabled={picked === current || busy} onClick={() => { setBusy(true); void dispatch(saveAppearance({ palette: picked })).finally(() => setBusy(false)); }}>
-                        {picked === current ? 'In use' : 'Use this theme'}
-                    </Btn>
-                }
+                title="Colors of the store"
+                sub="Choose one set. Try it first: nobody sees it until you press the button."
             />
-            <div className="mt-6 grid gap-8 lg:grid-cols-2">
-                {palettes.map((p) => (
-                    <button key={p.key} type="button" onClick={() => setPicked(p.key)} aria-pressed={picked === p.key} className="flex flex-col gap-3.5 text-left">
-                        <div className="flex items-baseline justify-between gap-3">
-                            <span className="text-[22px] font-semibold">
-                                {p.name}
-                                {p.key === current && <span className="ml-2 rounded-full bg-mint px-2.5 py-0.5 align-middle text-xs font-semibold">Live</span>}
-                            </span>
-                            <span className="text-sm text-mute">{p.from}</span>
-                        </div>
-                        <div className={cn('overflow-hidden rounded-[20px] border transition-shadow', picked === p.key ? 'border-[#111] shadow-[0_0_0_3px_#111]' : 'border-[#E3E1DC]')} style={{ background: p.cv, color: p.ink }}>
-                            <div className="px-3.5 py-1.5 text-center text-[11px]" style={{ background: p.dk, color: p.ondk }}>
-                                Wholesale only · Free shipping over $500
-                            </div>
-                            <div className="flex items-center gap-3 border-b px-[18px] py-3" style={{ borderColor: p.ln }}>
-                                <Logo className="h-9" />
-                                <span className="flex h-7 flex-1 items-center rounded-full px-3 text-[11px]" style={{ background: p.sf, color: p.mu }}>Search by product, brand or SKU</span>
-                                <span className="inline-flex h-7 items-center rounded-full px-3 text-[11px] font-semibold" style={{ background: p.ac, color: p.onac }}>Apply</span>
-                            </div>
-                            <div className="flex items-center gap-[18px] px-[18px] pt-[22px] pb-5">
-                                <div className="min-w-0 flex-[1.1]">
-                                    <div className="font-display text-[30px] leading-none tracking-tight">
-                                        Wholesale beauty for your store, <em>by the dozen or the carton.</em>
-                                    </div>
-                                    <div className="mt-4 flex gap-2">
-                                        <span className="inline-flex h-8 items-center rounded-full px-3.5 text-xs font-semibold" style={{ background: p.ac, color: p.onac }}>Apply for an account</span>
-                                        <span className="inline-flex h-8 items-center rounded-full px-3.5 text-xs" style={{ background: p.sf }}>Sign in</span>
-                                    </div>
-                                </div>
-                                <LazyImage src={heroImage} alt="" className="h-[150px] min-w-0 flex-[0.9] rounded-2xl object-cover" />
-                            </div>
-                            <div className="grid grid-cols-3 gap-2.5 px-[18px] pb-[18px]">
-                                {['Lip gloss', 'Lip oil', 'Hair beads'].map((t, i) => (
-                                    <div key={t} className="h-[62px] rounded-xl px-3 py-2.5 text-[13px] font-semibold" style={{ background: p.cats[i] }}>
-                                        {t}
-                                    </div>
+            <fieldset>
+                <legend className="sr-only">Color set</legend>
+                <div className="palette-grid">
+                    {palettes.map((p) => (
+                        <Choice
+                            key={p.key}
+                            name="palette"
+                            title={p.name}
+                            hint={p.key === current ? 'In the store now' : undefined}
+                            checked={picked === p.key}
+                            onChange={() => setPicked(p.key)}
+                        >
+                            <span className="palette-swatch mt-2" aria-hidden>
+                                {p.colors.map((c, i) => (
+                                    <i key={i} style={{ background: c }} />
                                 ))}
-                            </div>
-                            <div className="flex items-center justify-between px-[18px] py-3.5" style={{ background: p.dk, color: p.ondk }}>
-                                <Logo onDark className="h-10" />
-                                <span className="text-[11px] opacity-80">Shop · Account · Help</span>
-                            </div>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            {[p.cv, p.sf, p.ink, p.ac, p.dk].map((c, i) => (
-                                <span key={i} className="inline-flex items-center gap-1.5 font-mono text-xs text-[#3D3D3A]">
-                                    <span className="size-[18px] rounded-[5px] border border-[#DCDAD5]" style={{ background: c }} />
-                                    {c}
-                                </span>
-                            ))}
-                        </div>
-                    </button>
-                ))}
+                            </span>
+                        </Choice>
+                    ))}
+                </div>
+            </fieldset>
+            <Note>
+                <b>Only the colors change</b>
+                <p>Your products, prices and words stay the same.</p>
+            </Note>
+            <div className="row gap-3">
+                <Button
+                    kind="secondary"
+                    icon={Eye}
+                    full="phone"
+                    disabled={same}
+                    onClick={() => {
+                        const { key, name, vars } = palettes.find((p) => p.key === picked)!;
+                        tryColors({ key, name, vars });
+                        go('/');
+                    }}
+                >
+                    Try it on the store
+                </Button>
+                <Button
+                    full="phone"
+                    disabled={same || busy}
+                    onClick={() => {
+                        setBusy(true);
+                        void dispatch(saveAppearance({ palette: picked })).finally(() => setBusy(false));
+                    }}
+                >
+                    {same ? 'These are in the store now' : 'Use these colors'}
+                </Button>
             </div>
         </>
     );

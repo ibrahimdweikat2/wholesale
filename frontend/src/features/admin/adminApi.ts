@@ -24,6 +24,9 @@ export const adminApi = {
     extendHold: (number: string) => send<Done>('post', `/api/admin/orders/${number}/extend-hold`),
     advancePayment: ({ id, ...body }: Body & { id: number; expected_status: string }) =>
         send<Done>('post', `/api/admin/payments/${id}/advance`, body),
+    /** An email to the store: the money is not there yet, or the photo of its check cannot be read. */
+    remindPayment: ({ id, about }: { id: number; about: 'money' | 'photo' }) =>
+        send<Done>('post', `/api/admin/payments/${id}/remind`, { about }),
 
     // Applications and customers
     decideApplication: ({
@@ -36,6 +39,7 @@ export const adminApi = {
     holdCustomer: ({ id, ...body }: Body & { id: number }) =>
         send<Done>('post', `/api/admin/customers/${id}/hold`, body),
     reactivateCustomer: (id: number) => send<Done>('post', `/api/admin/customers/${id}/reactivate`),
+    askCertificate: (id: number) => send<Done>('post', `/api/admin/customers/${id}/ask-certificate`),
 
     /** A certificate an approved store sent later (renewal). */
     reviewCertificate: ({ id, decision, ...body }: Body & { id: number; decision: 'accept' | 'reject' }) =>
@@ -56,6 +60,8 @@ export const adminApi = {
         send<Done>(id ? 'put' : 'post', id ? `/api/admin/categories/${id}` : '/api/admin/categories', body, {
             quiet: true,
         }),
+    moveCategory: ({ id, by }: { id: number; by: -1 | 1 }) =>
+        send<Done>('post', `/api/admin/categories/${id}/move`, { by }),
     deleteCategory: (id: number) => send<Done>('delete', `/api/admin/categories/${id}`),
     saveBrand: ({ id, ...body }: Body & { id?: number | null }) =>
         send<Done>(id ? 'put' : 'post', id ? `/api/admin/brands/${id}` : '/api/admin/brands', body, { quiet: true }),
@@ -64,6 +70,17 @@ export const adminApi = {
         send<Done>(id ? 'put' : 'post', id ? `/api/admin/offers/${id}` : '/api/admin/offers', body, { quiet: true }),
     toggleOffer: (id: number) => send<Done>('post', `/api/admin/offers/${id}/toggle`),
     publishTopBar: (body: Body) => send<Done>('post', '/api/admin/top-bar', body, { quiet: true }),
+    // Home page
+    /** Order, on and off, pictures and movement together: nothing shows in the store before this. */
+    saveHomePage: (body: Body) => send<Done>('put', '/api/admin/home-page', body, { quiet: true }),
+    uploadHomePicture: (body: { picture: File; size: 'computer' | 'phone' | 'look' }) =>
+        send<Done<{ path: string; url: string }>>('post', '/api/admin/home-page/pictures', body, { quiet: true }),
+    getPoster: (arg: ScreenArg) =>
+        get<Screen>(`/api/admin/home-page/poster${arg.params.poster ? `/${arg.params.poster}` : ''}`),
+    savePoster: ({ id, ...body }: Body & { id?: number | null }) =>
+        send<Done>(id ? 'put' : 'post', `/api/admin/home-page/posters${id ? `/${id}` : ''}`, body, { quiet: true }),
+    deletePoster: (id: number) => send<Done>('delete', `/api/admin/home-page/posters/${id}`),
+
     requestBackup: () => send<Done>('post', '/api/admin/backups'),
     /** A link to the file that works for 2 minutes. Needs the password of the super admin. */
     backupLink: ({ id, part, password }: { id: string; part: string; password: string }) =>

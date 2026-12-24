@@ -1,344 +1,593 @@
+import { Save, UserPlus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
+import { AdminTitle, TwoLines } from '@/components/lw/admin';
+import { focusFirstError, FormProblem } from '@/components/lw/admin-forms';
+import { Confirm } from '@/components/lw/confirm';
+import { Button, DataTable, ErrorText, Note, SelectField, SwitchRow, TextField } from '@/components/lw/kit';
 import { cancelStaffInvitation, inviteStaff, saveSettings, updateStaff } from '@/features/admin/adminThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { useState } from 'react';
-import { Btn, ErrorText, Initial, Switch, tint } from '@/components/lw/ui';
-import { AdminTitle, Card } from '@/layouts/admin-layout';
-import { parseMoney, plural } from '@/lib/money';
+import { parseMoney } from '@/lib/money';
 
+type Role = 'super_admin' | 'admin' | 'packing';
+type Member = { id: number; name: string; email: string; role: Role; you: boolean; canManage: boolean };
+type Invite = { id: number; email: string; role: Role; canCancel: boolean };
 type Settings = {
-    store: Record<string, string>;
-    order_rules: { minimum_cents: number; free_shipping_cents: number; ground_cents: number; express_cents: number; hold_business_days: number; pickup_enabled: boolean; handling_text: string };
-    payments: Record<string, string | boolean>;
+    store: {
+        legal_name: string;
+        site_name: string;
+        support_email: string;
+        support_phone: string | null;
+        warehouse_location: string;
+        warehouse_state: string;
+        timezone: string;
+        approval_sla: string;
+    };
+    order_rules: {
+        minimum_cents: number;
+        free_shipping_cents: number;
+        ground_cents: number;
+        express_cents: number;
+        hold_business_days: number;
+        pickup_enabled: boolean;
+        handling_text: string;
+    };
+    payments: {
+        card_enabled: boolean;
+        payout_account: string | null;
+        zelle_enabled: boolean;
+        zelle_handle: string | null;
+        zelle_name: string | null;
+        check_enabled: boolean;
+        check_payable_to: string | null;
+    };
     tax: { require_certificate_to_approve: boolean; charge_tax_without_certificate: boolean };
-    alerts: { new_order: boolean; new_application: boolean; offline_payment_paid: boolean };
+    alerts: { new_order: boolean; new_application: boolean; money_sent: boolean; offline_payment_paid: boolean };
 };
-
 type Props = {
     settings: Settings;
     stripeConnected: boolean;
     stripeTestMode: boolean;
     stripeWebhook: boolean;
-    team: { id: number; initial: string; name: string; email: string; role: string; you: boolean; canManage: boolean }[];
-    invites: { id: number; email: string; role: string; canCancel: boolean }[];
+    team: Member[];
+    invites: Invite[];
     canGrantSuperAdmin: boolean;
-    /** State → sales tax in percent ("6.25"); null = no rate yet. */
+    /** State → sales tax in percent ("6.25"). Null: no rate yet. */
     taxRates: Record<string, string | null>;
     timezones: string[];
 };
 
-const dollars = (c: number) => (c / 100).toFixed(2);
+const dollars = (cents: number) => (cents / 100).toFixed(2);
 
-/** AdminSettings artboard. */
-export default function SettingsPage({ settings, stripeConnected, stripeTestMode, stripeWebhook, team, invites, canGrantSuperAdmin, taxRates, timezones }: Props) {
-    const dispatch = useAppDispatch();
+const OPENS: Record<Role, string> = {
+    super_admin: 'Everything, also colors, visitors, server and backups',
+    admin: 'Orders, payments, stores, products, offers and settings',
+    packing: 'Orders to pack only',
+};
+const TIMES: Record<string, string> = {
+    'America/New_York': 'Eastern (New York)',
+    'America/Chicago': 'Central (Chicago)',
+    'America/Denver': 'Mountain (Denver)',
+    'America/Phoenix': 'Arizona (Phoenix)',
+    'America/Los_Angeles': 'Pacific (Los Angeles)',
+};
+
+export default function SettingsPage({
+    settings,
+    stripeConnected,
+    stripeTestMode,
+    stripeWebhook,
+    team,
+    invites,
+    canGrantSuperAdmin,
+    taxRates,
+    timezones,
+}: Props) {
+    const box = useRef<HTMLFormElement>(null);
+    const { order_rules: rules } = settings;
     const form = useThunkForm({
         store: settings.store,
         order_rules: {
-            ...settings.order_rules,
-            minimum: dollars(settings.order_rules.minimum_cents),
-            free: dollars(settings.order_rules.free_shipping_cents),
-            ground: dollars(settings.order_rules.ground_cents),
-            express: dollars(settings.order_rules.express_cents),
+            minimum: dollars(rules.minimum_cents),
+            free: dollars(rules.free_shipping_cents),
+            ground: dollars(rules.ground_cents),
+            express: dollars(rules.express_cents),
+            hold_business_days: String(rules.hold_business_days),
+            pickup_enabled: rules.pickup_enabled,
+            handling_text: rules.handling_text,
         },
         payments: settings.payments,
         tax: settings.tax,
-        tax_rates: Object.fromEntries(Object.entries(taxRates).map(([state, rate]) => [state, rate ?? ''])) as Record<string, string>,
+        tax_rates: Object.fromEntries(Object.entries(taxRates).map(([state, rate]) => [state, rate ?? ''])) as Record<
+            string,
+            string
+        >,
         alerts: settings.alerts,
     });
     const d = form.data;
-    const err = form.errors as Record<string, string>;
-    const setGroup = (g: keyof typeof d, k: string, v: unknown) => form.setData((prev) => ({ ...prev, [g]: { ...(prev[g] as object), [k]: v } }) as typeof d);
+    const err = form.errors as Record<string, string | undefined>;
+    type Data = typeof d;
+    const set = <G extends keyof Data>(group: G, patch: Partial<Data[G]>) =>
+        form.setData((prev) => ({ ...prev, [group]: { ...prev[group], ...patch } }));
 
-    const save = () => {
+    const save = () =>
         void form.submit(saveSettings, {
             keep: true,
+            onError: () => focusFirstError(box),
             transform: (data) => {
-                const { minimum, free, ground, express, ...rules } = data.order_rules;
+                const { minimum, free, ground, express, ...rest } = data.order_rules;
+
                 return {
                     ...data,
-                    order_rules: { ...rules, minimum_cents: parseMoney(minimum), free_shipping_cents: parseMoney(free), ground_cents: parseMoney(ground), express_cents: parseMoney(express), hold_business_days: Number(rules.hold_business_days) },
+                    order_rules: {
+                        ...rest,
+                        minimum_cents: parseMoney(minimum),
+                        free_shipping_cents: parseMoney(free),
+                        ground_cents: parseMoney(ground),
+                        express_cents: parseMoney(express),
+                        hold_business_days: Number(rest.hold_business_days),
+                    },
                 };
             },
         });
-    };
 
-    const text = (g: 'store' | 'payments', k: string, label: string, hint?: string) => (
-        <label className="label">
-            <span>
-                {label} {hint && <span className="hint">{hint}</span>}
-            </span>
-            <input className="field" value={String(d[g][k] ?? '')} onChange={(e) => setGroup(g, k, e.target.value)} />
-            <ErrorText message={err[`${g}.${k}`]} />
-        </label>
+    const words = <G extends 'store' | 'payments'>(
+        group: G,
+        key: keyof Data[G] & string,
+        label: string,
+        hint?: string,
+        more = {},
+    ) => (
+        <TextField
+            label={label}
+            hint={hint}
+            value={String(d[group][key] ?? '')}
+            error={err[`${group}.${key}`]}
+            onChange={(e) => set(group, { [key]: e.target.value } as Partial<Data[G]>)}
+            {...more}
+        />
     );
-
-    const rule = (k: 'minimum' | 'free' | 'ground' | 'express', label: string, hint?: string) => (
-        <label className="label">
-            <span>
-                {label} {hint && <span className="hint">{hint}</span>}
-            </span>
-            <span className="relative">
-                <span className="absolute top-1/2 left-3 -translate-y-1/2 text-sm text-mute">$</span>
-                <input className="field pl-6" inputMode="decimal" value={d.order_rules[k]} onChange={(e) => setGroup('order_rules', k, e.target.value)} />
-            </span>
-            <ErrorText message={err[`order_rules.${k === 'free' ? 'free_shipping' : k}_cents`]} />
-        </label>
+    const amount = (key: 'minimum' | 'free' | 'ground' | 'express', label: string, hint?: string) => (
+        <TextField
+            label={label}
+            hint={hint}
+            inputMode="decimal"
+            autoComplete="off"
+            value={d.order_rules[key]}
+            error={err[`order_rules.${key === 'free' ? 'free_shipping' : key}_cents`]}
+            onChange={(e) => set('order_rules', { [key]: e.target.value.replace('$', '') })}
+        />
     );
-
-    const missingRates = Object.values(d.tax_rates).filter((rate) => rate === '').length;
+    const missing = Object.values(d.tax_rates).filter((rate) => rate === '').length;
 
     return (
         <>
             <Head title="Settings" />
             <AdminTitle
                 title="Settings"
-                action={
-                    <div className="flex items-center gap-3">
-                        <span className="text-[13px] text-mute">{form.isDirty ? 'Unsaved changes stay on this page' : form.recentlySuccessful ? 'Saved just now' : ''}</span>
-                        <Btn size="lg" onClick={save} disabled={form.processing}>
-                            Save changes
-                        </Btn>
-                    </div>
-                }
+                sub="The rules of your store. Each box says what stores see when you change it."
             />
-            {Object.keys(err).length > 0 && (
-                <div className="mt-4 rounded-2xl bg-blush px-4 py-3 text-sm text-[#111]" role="alert">
-                    Nothing was saved yet. Please fix the fields marked in red.
-                </div>
-            )}
-            <nav aria-label="Settings sections" className="mt-4 flex flex-wrap gap-2 text-sm font-semibold">
-                {[['store', 'Store'], ['orders', 'Order rules'], ['payments', 'Payments'], ['tax', 'Tax'], ['notify', 'Emails'], ['team', 'Team']].map(([id, n]) => (
-                    <a key={id} href={`#${id}`} className="rounded-full bg-white px-4 py-2.5">
-                        {n}
-                    </a>
-                ))}
-            </nav>
+            <FormProblem show={Object.keys(err).length > 0}>
+                Nothing was saved yet. Look at the boxes with a red text.
+            </FormProblem>
 
-            <div className="mt-4 flex max-w-[980px] flex-col gap-4">
-                <Card>
-                    <h2 id="store" className="scroll-mt-6 text-lg font-semibold">Store</h2>
-                    <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">
-                        {text('store', 'legal_name', 'Legal business name')}
-                        {text('store', 'site_name', 'Name on the site')}
-                        {text('store', 'support_email', 'Support email')}
-                        {text('store', 'support_phone', 'Support phone')}
-                        {text('store', 'warehouse_location', 'Warehouse', 'district only')}
-                        {text('store', 'warehouse_state', 'Warehouse state', 'for pickup tax')}
-                        <label className="label">
-                            Time zone
-                            <select className="field" value={d.store.timezone} onChange={(e) => setGroup('store', 'timezone', e.target.value)}>
-                                {timezones.map((t) => (
-                                    <option key={t}>{t}</option>
-                                ))}
-                            </select>
-                        </label>
-                        {text('store', 'approval_sla', 'Approval time promise')}
-                    </div>
-                </Card>
+            <form
+                ref={box}
+                className="stack gap-6"
+                noValidate
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    save();
+                }}
+            >
+                <div className="flow-2 settings">
+                    <Part title="Orders" all>
+                        <div className="form-grid mt-4">
+                            {amount('minimum', 'Smallest order, in dollars', 'Under this, the checkout stays closed')}
+                            {amount('free', 'Free shipping from, in dollars', 'Orders this big pay no shipping')}
+                            <TextField
+                                label="Hold unpaid products for how many business days?"
+                                hint="Then they go back on sale"
+                                type="number"
+                                min={1}
+                                max={30}
+                                value={d.order_rules.hold_business_days}
+                                error={err['order_rules.hold_business_days']}
+                                onChange={(e) => set('order_rules', { hold_business_days: e.target.value })}
+                            />
+                            {words(
+                                'store',
+                                'approval_sla',
+                                'Answer new stores within',
+                                'We promise this on the home page',
+                            )}
+                        </div>
+                    </Part>
 
-                <Card>
-                    <h2 id="orders" className="scroll-mt-6 text-lg font-semibold">Order rules</h2>
-                    <p className="mt-1 text-[13px] text-mute">Used on the cart, checkout and the home top bar.</p>
-                    <div className="mt-3.5 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">
-                        {rule('minimum', 'Minimum order')}
-                        {rule('free', 'Free shipping over')}
-                        {rule('ground', 'Ground rate', '3–5 business days')}
-                        {rule('express', 'Express rate', '1–2 business days')}
-                        <label className="label">
-                            Hold stock for unpaid Zelle and check orders (business days)
-                            <input className="field" type="number" min={1} max={30} value={d.order_rules.hold_business_days} onChange={(e) => setGroup('order_rules', 'hold_business_days', e.target.value)} />
-                            <ErrorText message={err['order_rules.hold_business_days']} />
-                        </label>
-                        <label className="label">
-                            Handling time text
-                            <input className="field" value={d.order_rules.handling_text} onChange={(e) => setGroup('order_rules', 'handling_text', e.target.value)} />
-                            <ErrorText message={err['order_rules.handling_text']} />
-                        </label>
-                    </div>
-                    <Switch className="mt-2" checked={!!d.order_rules.pickup_enabled} onChange={(v) => setGroup('order_rules', 'pickup_enabled', v)} label="Pickup at the warehouse" hint="Free, ready the next business day" />
-                </Card>
+                    <Part title="Delivery">
+                        <div className="form-grid mt-4">
+                            {amount('ground', 'Ground shipping, in dollars', '3 to 5 business days')}
+                            {amount('express', 'Express shipping, in dollars', '1 to 2 business days, not for perfume')}
+                            <TextField
+                                box="span-all"
+                                label="How fast do you send an order?"
+                                hint="Stores read it at the checkout"
+                                maxLength={60}
+                                value={d.order_rules.handling_text}
+                                error={err['order_rules.handling_text']}
+                                onChange={(e) => set('order_rules', { handling_text: e.target.value })}
+                            />
+                        </div>
+                        <div className="mt-4 border-t border-line">
+                            <SwitchRow
+                                label="Pick up at the warehouse"
+                                hint="Free, ready the next business day"
+                                checked={d.order_rules.pickup_enabled}
+                                onChange={(on) => set('order_rules', { pickup_enabled: on })}
+                            />
+                        </div>
+                        <div className="form-grid">
+                            {words(
+                                'store',
+                                'warehouse_location',
+                                'Where is the warehouse?',
+                                'City or district, no street',
+                            )}
+                            {words('store', 'warehouse_state', 'State', 'Two letters, like NY', { maxLength: 2 })}
+                        </div>
+                    </Part>
 
-                <Card>
-                    <h2 id="payments" className="scroll-mt-6 text-lg font-semibold">Payments</h2>
-                    <div className="mt-2 border-t border-line">
-                        <Switch
-                            checked={!!d.payments.card_enabled}
-                            onChange={(v) => setGroup('payments', 'card_enabled', v)}
-                            label="Card through Stripe"
+                    <Part title="Ways to pay">
+                        <SwitchRow
+                            label="Card"
                             hint={
-                                !stripeConnected
-                                    ? 'Add STRIPE_KEY and STRIPE_SECRET to .env to turn on card payments'
-                                    : [
-                                          stripeTestMode ? 'Test mode: no real money moves' : `Connected · payouts to ${d.payments.payout_account}`,
-                                          !stripeWebhook && 'STRIPE_WEBHOOK_SECRET is missing: add it before you take real payments',
-                                      ]
-                                          .filter(Boolean)
-                                          .join(' · ')
+                                stripeConnected
+                                    ? 'Through Stripe. You get the money in your bank account'
+                                    : 'Not connected yet. Your developer has to add the Stripe keys first'
                             }
+                            checked={d.payments.card_enabled}
+                            onChange={(on) => set('payments', { card_enabled: on })}
                         />
-                    </div>
-                    <div className="border-t border-line">
-                        <Switch checked={!!d.payments.zelle_enabled} onChange={(v) => setGroup('payments', 'zelle_enabled', v)} label="Zelle" />
-                    </div>
-                    {d.payments.zelle_enabled && (
-                        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5 pb-3">
-                            {text('payments', 'zelle_handle', 'Zelle email or phone')}
-                            {text('payments', 'zelle_name', 'Name buyers will see')}
+                        {stripeConnected && (stripeTestMode || !stripeWebhook) && (
+                            <Note tone="wait">
+                                <b>{stripeTestMode ? 'Stripe is in test mode' : 'One Stripe key is missing'}</b>
+                                <p>
+                                    {stripeTestMode
+                                        ? 'No real money moves. Your developer turns the real mode on.'
+                                        : 'Ask your developer to add STRIPE_WEBHOOK_SECRET before you take real payments.'}
+                                </p>
+                            </Note>
+                        )}
+                        <div className="border-t border-line">
+                            <SwitchRow
+                                label="Zelle"
+                                hint="Stores send the money themselves, and you check your bank"
+                                checked={d.payments.zelle_enabled}
+                                onChange={(on) => set('payments', { zelle_enabled: on })}
+                            />
                         </div>
-                    )}
-                    <div className="border-t border-line">
-                        <Switch checked={!!d.payments.check_enabled} onChange={(v) => setGroup('payments', 'check_enabled', v)} label="Business check" />
-                    </div>
-                    {d.payments.check_enabled && (
-                        <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5 pb-3">
-                            {text('payments', 'check_payable_to', 'Make checks payable to')}
-                        </div>
-                    )}
-                    <div className="flex min-h-[52px] items-center justify-between gap-4 border-t border-line opacity-60">
-                        <span className="text-sm font-semibold">
-                            Net 30 terms
-                            <span className="block text-xs font-normal text-mute">Pay 30 days after the invoice, for trusted accounts</span>
-                        </span>
-                        <span className="rounded-full bg-butter px-3 py-1.5 text-xs font-semibold">Phase 2</span>
-                    </div>
-                </Card>
-
-                <Card>
-                    <h2 id="tax" className="scroll-mt-6 text-lg font-semibold">Tax</h2>
-                    <Switch checked={d.tax.require_certificate_to_approve} onChange={(v) => setGroup('tax', 'require_certificate_to_approve', v)} label="Require a resale certificate to approve an account" />
-                    <div className="border-t border-line">
-                        <Switch checked={d.tax.charge_tax_without_certificate} onChange={(v) => setGroup('tax', 'charge_tax_without_certificate', v)} label="Charge sales tax when a certificate is missing or expired" hint="Uses the rates below" />
-                    </div>
-                    {d.tax.charge_tax_without_certificate && (
-                        <div className="border-t border-line pt-3.5">
-                            <h3 className="text-sm font-semibold">Sales tax by state (%)</h3>
-                            <p className="mt-1 text-[13px] text-mute">
-                                Write 0 where you do not charge tax. {missingRates > 0 ? `${plural(missingRates, 'state has', 'states have')} no rate: stores there without a current certificate cannot check out.` : 'Every state has a rate.'}
-                            </p>
-                            <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
-                                {Object.entries(d.tax_rates).map(([state, rate]) => (
-                                    <label key={state} className="flex items-center gap-2 text-[13px] font-semibold">
-                                        <span className="w-6">{state}</span>
-                                        <input
-                                            className="field h-9 min-w-0 px-2"
-                                            inputMode="decimal"
-                                            placeholder="—"
-                                            value={rate}
-                                            aria-invalid={!!err[`tax_rates.${state}`]}
-                                            style={err[`tax_rates.${state}`] ? { borderColor: '#C81E2B' } : undefined}
-                                            onChange={(e) => setGroup('tax_rates', state, e.target.value)}
-                                        />
-                                    </label>
-                                ))}
-                            </div>
-                            <ErrorText message={Object.entries(err).find(([field]) => field.startsWith('tax_rates'))?.[1]} />
-                        </div>
-                    )}
-                </Card>
-
-                <Card>
-                    <h2 id="notify" className="scroll-mt-6 text-lg font-semibold">Emails to the team</h2>
-                    <Switch checked={d.alerts.new_order} onChange={(v) => setGroup('alerts', 'new_order', v)} label="New order" />
-                    <div className="border-t border-line">
-                        <Switch checked={d.alerts.new_application} onChange={(v) => setGroup('alerts', 'new_application', v)} label="New account application" />
-                    </div>
-                    <div className="border-t border-line">
-                        <Switch checked={d.alerts.offline_payment_paid} onChange={(v) => setGroup('alerts', 'offline_payment_paid', v)} label="Zelle or check payment marked as paid" />
-                    </div>
-                </Card>
-
-                <Card>
-                    <h2 id="team" className="scroll-mt-6 text-lg font-semibold">Team</h2>
-                    <div className="mt-2.5">
-                        {team.map((m) => (
-                            <TeamRow key={m.id} member={m} canGrantSuperAdmin={canGrantSuperAdmin} />
-                        ))}
-                        {invites.map((i) => (
-                            <div key={i.id} className="flex items-center justify-between gap-3 border-t border-line py-3 text-sm text-mute">
-                                Invitation sent to {i.email} · {i.role}
-                                {i.canCancel && (
-                                    <button type="button" className="underline" onClick={() => void dispatch(cancelStaffInvitation(i.id))}>
-                                        Cancel
-                                    </button>
+                        {d.payments.zelle_enabled && (
+                            <div className="form-grid pb-4">
+                                {words(
+                                    'payments',
+                                    'zelle_handle',
+                                    'Your Zelle email or phone',
+                                    'Stores send the money here',
                                 )}
+                                {words('payments', 'zelle_name', 'Name they see in Zelle', 'So they know it is you')}
                             </div>
-                        ))}
-                    </div>
-                    <InviteForm canGrantSuperAdmin={canGrantSuperAdmin} />
-                </Card>
-            </div>
+                        )}
+                        <div className="border-t border-line">
+                            <SwitchRow
+                                label="Check"
+                                hint="Stores add a photo of the check"
+                                checked={d.payments.check_enabled}
+                                onChange={(on) => set('payments', { check_enabled: on })}
+                            />
+                        </div>
+                        {d.payments.check_enabled &&
+                            words(
+                                'payments',
+                                'check_payable_to',
+                                'Who do they write the check to?',
+                                'The name on your bank account',
+                            )}
+                    </Part>
+
+                    <Part title="Sales tax">
+                        <SwitchRow
+                            label="Add sales tax for stores with no resale certificate"
+                            hint="Ask your accountant before you change this"
+                            checked={d.tax.charge_tax_without_certificate}
+                            onChange={(on) => set('tax', { charge_tax_without_certificate: on })}
+                        />
+                        {d.tax.charge_tax_without_certificate && (
+                            <div className="pb-4">
+                                <h3>Sales tax of each state, in percent</h3>
+                                <p className="mt-1 text-mute">
+                                    Write 0 where you add no tax.{' '}
+                                    {missing > 0
+                                        ? `${missing} ${missing === 1 ? 'state has' : 'states have'} no number yet: a store there with no certificate can’t check out.`
+                                        : 'Every state has a number.'}
+                                </p>
+                                <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2">
+                                    {Object.entries(d.tax_rates).map(([state, rate]) => (
+                                        <label key={state} className="flex items-center gap-2">
+                                            <b className="w-8">{state}</b>
+                                            <input
+                                                className={`input min-w-0 px-2.5! ${err[`tax_rates.${state}`] ? 'has-error' : ''}`}
+                                                inputMode="decimal"
+                                                aria-invalid={err[`tax_rates.${state}`] ? true : undefined}
+                                                value={rate}
+                                                onChange={(e) => set('tax_rates', { [state]: e.target.value })}
+                                            />
+                                        </label>
+                                    ))}
+                                </div>
+                                <div className="mt-2" role="alert">
+                                    <ErrorText>
+                                        {Object.entries(err).find(([field]) => field.startsWith('tax_rates'))?.[1]}
+                                    </ErrorText>
+                                </div>
+                            </div>
+                        )}
+                        <SwitchRow
+                            label="Ask every new store for a resale certificate"
+                            hint="When it is on, you can’t approve a store without one"
+                            checked={d.tax.require_certificate_to_approve}
+                            onChange={(on) => set('tax', { require_certificate_to_approve: on })}
+                        />
+                    </Part>
+
+                    <Part title="How stores reach you">
+                        <div className="form-grid mt-4">
+                            {words('store', 'support_phone', 'Phone', 'Shows at the bottom of every page', {
+                                type: 'tel',
+                            })}
+                            {words('store', 'support_email', 'Email', 'Questions of stores come here', {
+                                type: 'email',
+                            })}
+                        </div>
+                    </Part>
+
+                    <Part title="Your company">
+                        <div className="form-grid mt-4">
+                            {words('store', 'site_name', 'Name of the store', 'In emails and on papers')}
+                            {words('store', 'legal_name', 'Legal name of the company', 'On the packing lists')}
+                            <SelectField
+                                box="span-all"
+                                label="Your time zone"
+                                hint="Offers and days start at midnight here"
+                                value={d.store.timezone}
+                                error={err['store.timezone']}
+                                onChange={(e) => set('store', { timezone: e.target.value })}
+                            >
+                                {[...new Set([...timezones, d.store.timezone])].map((t) => (
+                                    <option key={t} value={t}>
+                                        {TIMES[t] ?? t}
+                                    </option>
+                                ))}
+                            </SelectField>
+                        </div>
+                    </Part>
+
+                    <Part title="Emails to your team" all>
+                        <div className="checks-2">
+                            <SwitchRow
+                                label="A new order"
+                                checked={d.alerts.new_order}
+                                onChange={(on) => set('alerts', { new_order: on })}
+                            />
+                            <SwitchRow
+                                label="A new store asks for an account"
+                                checked={d.alerts.new_application}
+                                onChange={(on) => set('alerts', { new_application: on })}
+                            />
+                            <SwitchRow
+                                label="A store says it sent the money"
+                                checked={d.alerts.money_sent}
+                                onChange={(on) => set('alerts', { money_sent: on })}
+                            />
+                            <SwitchRow
+                                label="A Zelle or check payment is confirmed, ready to pack"
+                                checked={d.alerts.offline_payment_paid}
+                                onChange={(on) => set('alerts', { offline_payment_paid: on })}
+                            />
+                        </div>
+                    </Part>
+                </div>
+                <div className="row gap-4">
+                    <Button type="submit" big full="phone" icon={Save} disabled={form.processing}>
+                        Save the settings
+                    </Button>
+                    <span role="status">
+                        {form.recentlySuccessful ? 'Saved' : form.isDirty ? 'Your changes are not saved yet' : ''}
+                    </span>
+                </div>
+            </form>
+
+            <Staff team={team} invites={invites} canGrantSuperAdmin={canGrantSuperAdmin} />
         </>
     );
 }
 
-function TeamRow({ member, canGrantSuperAdmin }: { member: Props['team'][number]; canGrantSuperAdmin: boolean }) {
+const Part = ({ title, all, children }: { title: string; all?: boolean; children: ReactNode }) => (
+    <section className={all ? 'card all' : 'card'}>
+        <h2>{title}</h2>
+        {children}
+    </section>
+);
+
+const RoleOptions = ({ all }: { all: boolean }) => (
+    <>
+        <option value="admin">Daily work: orders, stores, products and settings</option>
+        <option value="packing">Orders to pack only</option>
+        {all && <option value="super_admin">Everything</option>}
+    </>
+);
+
+function Staff({ team, invites, canGrantSuperAdmin }: Pick<Props, 'team' | 'invites' | 'canGrantSuperAdmin'>) {
     const dispatch = useAppDispatch();
-    const value = member.role === 'Super admin' ? 'super_admin' : member.role.includes('packing') ? 'packing' : 'admin';
+    const [inviting, setInviting] = useState(false);
+    const [changing, setChanging] = useState<number | null>(null);
 
     return (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line py-3">
-            <Initial letter={member.initial} color={tint(member.id)} />
-            <span className="min-w-0 flex-1">
-                <b className="block text-[15px] font-semibold">
-                    {member.name}
-                    {member.you && ' (you)'}
-                </b>
-                <span className="text-[13px] text-mute">{member.email}</span>
-            </span>
-            {member.canManage ? (
-                <select
-                    aria-label={`Role for ${member.name}`}
-                    className="h-9 rounded-full border border-[#D9D8D3] bg-white px-3 text-xs font-semibold"
-                    value={value}
-                    onChange={(e) => void dispatch(updateStaff({ id: member.id, role: e.target.value }))}
-                >
-                    {canGrantSuperAdmin && <option value="super_admin">Super admin</option>}
-                    <option value="admin">Admin</option>
-                    <option value="packing">Admin · packing only</option>
-                    <option value="remove">Remove from team</option>
-                </select>
-            ) : (
-                <span className="rounded-full bg-surface px-3 py-1.5 text-xs font-semibold">{member.role}</span>
-            )}
-        </div>
+        <section className="card">
+            <div className="row spread">
+                <h2>People who work here</h2>
+                {!inviting && (
+                    <Button kind="secondary" icon={UserPlus} full="phone" onClick={() => setInviting(true)}>
+                        Invite a person
+                    </Button>
+                )}
+            </div>
+            {inviting && <InviteForm canGrantSuperAdmin={canGrantSuperAdmin} onClose={() => setInviting(false)} />}
+            <div className="mt-4">
+                <DataTable
+                    caption="People who work here"
+                    minWidth={760}
+                    columns={[
+                        { label: 'Name', width: 32 },
+                        { label: 'What they can open', width: 44 },
+                        { label: '', width: 24, right: true },
+                    ]}
+                    rows={[
+                        ...team.map((m) => ({
+                            key: m.id,
+                            cells: [
+                                <TwoLines key="n" second={m.email}>
+                                    {m.name}
+                                    {m.you && ' (you)'}
+                                </TwoLines>,
+                                changing === m.id ? (
+                                    <select
+                                        key="r"
+                                        className="input"
+                                        aria-label={`What ${m.name} can open`}
+                                        autoFocus
+                                        value={m.role}
+                                        onChange={(e) =>
+                                            void dispatch(updateStaff({ id: m.id, role: e.target.value })).finally(() =>
+                                                setChanging(null),
+                                            )
+                                        }
+                                    >
+                                        <RoleOptions all={canGrantSuperAdmin} />
+                                    </select>
+                                ) : (
+                                    OPENS[m.role]
+                                ),
+                                m.canManage ? (
+                                    changing === m.id ? (
+                                        <span key="b" className="row justify-end gap-2">
+                                            <Button
+                                                kind="secondary"
+                                                className="small"
+                                                onClick={() => setChanging(null)}
+                                            >
+                                                Leave it
+                                            </Button>
+                                            <Confirm
+                                                kind="danger"
+                                                className="small"
+                                                question={`${m.name} can’t open the back office any more. Old work stays.`}
+                                                yes="Remove"
+                                                onYes={() => void dispatch(updateStaff({ id: m.id, role: 'remove' }))}
+                                            >
+                                                Remove
+                                            </Confirm>
+                                        </span>
+                                    ) : (
+                                        <Button
+                                            key="b"
+                                            kind="secondary"
+                                            aria-label={`Change ${m.name}`}
+                                            onClick={() => setChanging(m.id)}
+                                        >
+                                            Change
+                                        </Button>
+                                    )
+                                ) : null,
+                            ],
+                        })),
+                        ...invites.map((i) => ({
+                            key: `invite-${i.id}`,
+                            cells: [
+                                <TwoLines key="n" second="Invited, did not answer yet">
+                                    {i.email}
+                                </TwoLines>,
+                                OPENS[i.role],
+                                i.canCancel ? (
+                                    <Confirm
+                                        key="b"
+                                        kind="secondary"
+                                        question="The link in the email stops working."
+                                        yes="Take it back"
+                                        onYes={() => void dispatch(cancelStaffInvitation(i.id))}
+                                    >
+                                        Take it back
+                                    </Confirm>
+                                ) : null,
+                            ],
+                        })),
+                    ]}
+                />
+            </div>
+        </section>
     );
 }
 
-function InviteForm({ canGrantSuperAdmin }: { canGrantSuperAdmin: boolean }) {
-    const [open, setOpen] = useState(false);
+function InviteForm({ canGrantSuperAdmin, onClose }: { canGrantSuperAdmin: boolean; onClose: () => void }) {
+    const box = useRef<HTMLFormElement>(null);
     const form = useThunkForm({ name: '', email: '', role: 'admin' });
-
-    if (!open) {
-        return (
-            <Btn variant="outline" size="sm" className="mt-3" onClick={() => setOpen(true)}>
-                Invite someone
-            </Btn>
-        );
-    }
 
     return (
         <form
+            ref={box}
+            className="ask mt-4"
+            noValidate
             onSubmit={(e) => {
                 e.preventDefault();
-                void form.submit(inviteStaff, { onSuccess: () => { form.reset(); setOpen(false); } });
+                void form.submit(inviteStaff, { onSuccess: onClose, onError: () => focusFirstError(box) });
             }}
-            className="mt-3 grid gap-3 rounded-2xl bg-surface p-4 sm:grid-cols-3"
         >
-            <label className="label">Name<input className="field" value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} /><ErrorText message={form.errors.name} /></label>
-            <label className="label">Email<input className="field" type="email" value={form.data.email} onChange={(e) => form.setData('email', e.target.value)} /><ErrorText message={form.errors.email} /></label>
-            <label className="label">
-                Role
-                <select className="field" value={form.data.role} onChange={(e) => form.setData('role', e.target.value)}>
-                    <option value="admin">Admin</option>
-                    <option value="packing">Admin · packing only</option>
-                    {canGrantSuperAdmin && <option value="super_admin">Super admin</option>}
-                </select>
-            </label>
-            <div className="flex gap-2 sm:col-span-3">
-                <Btn type="submit" size="sm" disabled={form.processing}>Send invitation</Btn>
-                <Btn size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn>
+            <div className="form-grid">
+                <TextField
+                    label="Name"
+                    autoFocus
+                    autoComplete="off"
+                    value={form.data.name}
+                    error={form.errors.name}
+                    onChange={(e) => form.setData('name', e.target.value)}
+                />
+                <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="off"
+                    value={form.data.email}
+                    error={form.errors.email}
+                    onChange={(e) => form.setData('email', e.target.value)}
+                />
+                <SelectField
+                    box="span-all"
+                    label="What can this person open?"
+                    value={form.data.role}
+                    error={form.errors.role}
+                    onChange={(e) => form.setData('role', e.target.value)}
+                >
+                    <RoleOptions all={canGrantSuperAdmin} />
+                </SelectField>
+            </div>
+            <p className="text-mute">We send an email with a link. The person chooses a password there.</p>
+            <div className="row gap-2">
+                <Button type="submit" className="small" disabled={form.processing}>
+                    Send the invitation
+                </Button>
+                <Button kind="secondary" className="small" onClick={onClose}>
+                    Go back
+                </Button>
             </div>
         </form>
     );

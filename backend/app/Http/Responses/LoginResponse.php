@@ -8,7 +8,7 @@ use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * After sign-in the React app opens: the back office for staff, the catalog for
+ * After sign-in the React app opens: the back office for staff, the home page for
  * approved buyers, the account status page for everyone else.
  */
 class LoginResponse implements LoginResponseContract
@@ -22,7 +22,7 @@ class LoginResponse implements LoginResponseContract
             $path = $user->isPackingOnly() ? '/admin/orders' : '/admin';
         } else {
             $approved = in_array($user->company?->status, [CompanyStatus::Approved, CompanyStatus::OnHold], true);
-            $path = $approved ? '/catalog' : '/account';
+            $path = $approved ? '/' : '/account';
         }
 
         return response()->json(['ok' => true, 'redirect' => $path]);

@@ -1,10 +1,7 @@
+import type { FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { Head } from '@/components/head';
-import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
+import { Button, ShowPassword, TextField } from '@/components/lw/kit';
 import { confirmPassword } from '@/features/auth/authThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import { navigateTo, ownPath } from '@/lib/navigation';
@@ -15,7 +12,7 @@ export default function ConfirmPassword() {
     const back = ownPath(params.get('return'));
     const form = useThunkForm({ password: '' });
 
-    const submit = (e: React.FormEvent) => {
+    const submit = (e: FormEvent) => {
         e.preventDefault();
         void form.submit(confirmPassword, {
             onSuccess: () => navigateTo(back ?? '/settings/profile', { replace: true }),
@@ -25,38 +22,31 @@ export default function ConfirmPassword() {
 
     return (
         <>
-            <Head title="Confirm password" />
-
-            <form onSubmit={submit}>
-                <div className="space-y-6">
-                    <div className="grid gap-2">
-                        <Label htmlFor="password">Password</Label>
-                        <PasswordInput
-                            id="password"
+            <Head title="Is it still you?" />
+            <form onSubmit={submit} className="card stack mt-6 items-stretch gap-6">
+                <ShowPassword>
+                    {(type) => (
+                        <TextField
+                            label="Password"
+                            type={type}
                             name="password"
-                            placeholder="Password"
                             autoComplete="current-password"
-                            autoFocus
+                            required
                             value={form.data.password}
+                            error={form.errors.password}
                             onChange={(e) => form.setData('password', e.target.value)}
                         />
-
-                        <InputError message={form.errors.password} />
-                    </div>
-
-                    <div className="flex items-center">
-                        <Button className="w-full" disabled={form.processing} data-test="confirm-password-button">
-                            {form.processing && <Spinner />}
-                            Confirm password
-                        </Button>
-                    </div>
-                </div>
+                    )}
+                </ShowPassword>
+                <Button type="submit" big full disabled={form.processing}>
+                    Continue
+                </Button>
             </form>
         </>
     );
 }
 
 ConfirmPassword.layout = {
-    title: 'Confirm password',
-    description: 'This is a secure area of the application. Please confirm your password before continuing.',
+    title: 'Is it still you?',
+    description: 'You are about to change something important. Type your password once more.',
 };

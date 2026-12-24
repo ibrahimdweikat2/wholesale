@@ -162,37 +162,81 @@ final class CartService
      */
     public function quickOrder(User $user, string $text): array
     {
-        $results = [];
-        $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\r|\n/', $text) ?: []), fn (string $l) => $l !== ''));
-        foreach ($lines as $i => $raw) {
-            // Only a header such as "SKU, quantity" is skipped; "SKU-100, 2" is an item.
-            if ($i === 0 && preg_match('/^sku(?:[\s,;][a-z\s,;]*)?$/i', $raw)) {
-                continue;
+        return array_map(fn (string $raw) => $this->quickOrderLine($user, $raw), $this->quickOrderLines($text));
+    }
+
+    /**
+     * The same lines without adding them: what each one is, or why it cannot be ordered.
+     *
+     * @return list<array{line: string, ok: bool, message: string, product: Product|null, unit: SellingUnit|null, quantity: int, items: array<int, int>, similar: list<Product>}>
+     */
+    public function readQuickOrder(string $text): array
+    {
+        return array_map(function (string $raw) {
+            $read = $this->readQuickOrderLine($raw);
+            if ($read['ok'] && $read['product'] && $read['unit']) {
+                try {
+                    $this->assertSellable($read['product'], $read['unit']);
+                    $read['items'] = $this->evenSplit($read['product'], $read['unit'], $read['quantity']);
+                    $this->assertQuantities($read['product'], $read['unit'], $read['items']);
+                } catch (BusinessRuleViolation $e) {
+                    return ['ok' => false, 'message' => $e->getMessage()] + $read;
+                }
             }
-            $results[] = $this->quickOrderLine($user, $raw);
+
+            return $read;
+        }, $this->quickOrderLines($text));
+    }
+
+    /** @return list<string> */
+    private function quickOrderLines(string $text): array
+    {
+        $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\r|\n/', $text) ?: []), fn (string $l) => $l !== ''));
+        // Only a header such as "SKU, quantity" is skipped; "SKU-100, 2" is an item.
+        if ($lines !== [] && preg_match('/^(?:sku|item(?: number)?)(?:[\s,;][a-z\s,;]*)?$/i', $lines[0])) {
+            array_shift($lines);
         }
 
-        return $results;
+        return $lines;
     }
 
     /** @return array{line: string, ok: bool, message: string} */
     private function quickOrderLine(User $user, string $raw): array
     {
+        $read = $this->readQuickOrderLine($raw);
+        if (! $read['ok'] || ! $read['product'] || ! $read['unit']) {
+            return ['line' => $raw, 'ok' => false, 'message' => $read['message']];
+        }
+        try {
+            $this->addLine($user, $read['product'], $read['unit'], $this->evenSplit($read['product'], $read['unit'], $read['quantity']));
+        } catch (BusinessRuleViolation $e) {
+            return ['line' => $raw, 'ok' => false, 'message' => $e->getMessage()];
+        }
+
+        return ['line' => $raw, 'ok' => true, 'message' => $read['message']];
+    }
+
+    /** @return array{line: string, ok: bool, message: string, product: Product|null, unit: SellingUnit|null, quantity: int, items: array<int, int>, similar: list<Product>} */
+    private function readQuickOrderLine(string $raw): array
+    {
+        /** @param list<Product> $similar */
+        $no = fn (string $message, array $similar = []): array => ['line' => $raw, 'ok' => false, 'message' => $message, 'product' => null, 'unit' => null, 'quantity' => 0, 'items' => [], 'similar' => array_values($similar)];
+
         // Item numbers are free text ("AB/12.5"): everything up to the separator, or without one up to the last number.
         if (! preg_match('/^(.+?)\s*[,;\t]\s*(\d{1,6})\s*[,;]?\s*([A-Za-z]*)$/', $raw, $m)
             && ! preg_match('/^(.+)\s+(\d{1,6})\s*([A-Za-z]*)$/', $raw, $m)) {
-            return ['line' => $raw, 'ok' => false, 'message' => 'Write it as "SKU, quantity unit", for example "MX488, 2 dozen".'];
+            return $no('Write it as "item number, quantity", for example "MX488, 2 dozen".');
         }
 
-        $product = Product::active()->with(['variants', 'sellingUnits'])->whereRaw('lower(item_number) = ?', [mb_strtolower(trim($m[1]))])->first();
+        $product = Product::active()->with(['variants', 'sellingUnits', 'category', 'media'])->whereRaw('lower(item_number) = ?', [mb_strtolower(trim($m[1]))])->first();
         if (! $product) {
-            return ['line' => $raw, 'ok' => false, 'message' => 'No active product with item number '.$m[1].'.'];
+            return $no('We could not find “'.$m[1].'”.', $this->similarItems($m[1]));
         }
 
         $type = $this->unitFromWord($m[3]);
         $unit = $product->unit($type);
         if (! $unit) {
-            return ['line' => $raw, 'ok' => false, 'message' => $product->name.' is not sold by the '.$type->value.'.'.($product->unit(SellingUnitType::Single)?->isDozen() ? ' Order it by the dozen.' : '')];
+            return $no($product->name.' is not sold by the '.$type->value.'.'.($product->unit(SellingUnitType::Single)?->isDozen() ? ' Order it by the dozen.' : ''));
         }
 
         // "4 dozen" of beads is 48 packs; "24 pieces" of a gloss sold by the dozen is 2 dozen.
@@ -201,19 +245,37 @@ final class CartService
             // A product counted in dozens: "2 dozen" is 2 of its base unit, not 24.
             in_array($word, ['dozen', 'dz'], true) && $product->base_unit !== BaseUnit::Dozen => SellingUnit::DOZEN,
             $unit->isWholeDozen() && in_array($word, ['piece', 'pc', 'pack', 'bottle'], true) => 1,
+            // A number alone counts what buyers order it by: "238, 4" is 4 dozen, as "MX488, 4" is.
+            $word === '' => $unit->lot() * $unit->base_qty,
             default => $unit->base_qty,
         };
         if ($type === SellingUnitType::Single && $pieces % $unit->base_qty !== 0) {
-            return ['line' => $raw, 'ok' => false, 'message' => $product->name.' is sold by the dozen: 12, 24, 36 pieces and so on.'];
+            return $no($product->name.' is sold by the dozen: 12, 24, 36 pieces and so on.');
         }
         $qty = $type === SellingUnitType::Single ? intdiv($pieces, $unit->base_qty) : (int) $m[2];
-        try {
-            $this->addLine($user, $product, $unit, $this->evenSplit($product, $unit, $qty));
-        } catch (BusinessRuleViolation $e) {
-            return ['line' => $raw, 'ok' => false, 'message' => $e->getMessage()];
-        }
 
-        return ['line' => $raw, 'ok' => true, 'message' => 'Added '.$qty.' '.$unit->words($qty, $product).' of '.$product->name.'.'];
+        return ['line' => $raw, 'ok' => true, 'message' => 'Added '.$qty.' '.$unit->words($qty, $product).' of '.$product->name.'.', 'product' => $product, 'unit' => $unit, 'quantity' => $qty, 'items' => [], 'similar' => []];
+    }
+
+    /**
+     * "Did you mean": item numbers one or two letters away, or that hold what was typed.
+     *
+     * @return list<Product>
+     */
+    private function similarItems(string $typed): array
+    {
+        $typed = mb_strtolower(mb_substr(trim($typed), 0, 60));
+        $near = Product::active()->get(['id', 'name', 'item_number'])
+            ->map(function (Product $p) use ($typed) {
+                $item = mb_strtolower($p->item_number);
+                $holds = strlen($typed) >= 2 && (str_contains($item, $typed) || str_contains($typed, $item) || str_contains(mb_strtolower($p->name), $typed));
+
+                return ['product' => $p, 'far' => $holds ? 0 : levenshtein($typed, $item)];
+            })
+            ->filter(fn (array $x) => $x['far'] <= min(2, intdiv(strlen($typed), 2)))
+            ->sortBy('far')->take(3);
+
+        return array_values($near->pluck('product')->all());
     }
 
     /**

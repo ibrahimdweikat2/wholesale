@@ -201,12 +201,10 @@ final class OrderWorkflow
 
     private function confirmZelle(Payment $payment, Order $order, User $actor, ?string $reference): void
     {
-        if (blank($reference)) {
-            throw new BusinessRuleViolation('Enter the Zelle confirmation before marking it paid.');
-        }
+        $reference = blank($reference) ? null : $reference;
         $payment->update(['status' => PaymentStatus::Paid, 'reference' => $reference, 'confirmed_at' => now(), 'confirmed_by' => $actor->id]);
         Audit::log('payment.marked_paid', $payment, ['order' => $order->number, 'reference' => $reference]);
-        $this->markPaid($order, $actor, 'Zelle '.$reference);
+        $this->markPaid($order, $actor, $reference ? 'Zelle '.$reference : 'Zelle payment checked by '.$actor->name);
     }
 
     /** The bank needs a few days: keep the stock until the check can have cleared, whatever was left of the hold. */

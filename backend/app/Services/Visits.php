@@ -101,6 +101,19 @@ final class Visits
         return $months;
     }
 
+    /**
+     * The daily visitors of some days in the time zone of the store, both days included.
+     *
+     * @return array{buyers: int, guests: int, total: int}
+     */
+    public function between(string $from, string $to): array
+    {
+        $kinds = SiteVisit::query()->whereBetween('visited_on', [$from, $to])->toBase()
+            ->selectRaw('kind, count(*) as visits')->groupBy('kind')->pluck('visits', 'kind');
+
+        return $this->counts((int) ($kinds[VisitorKind::Buyer->value] ?? 0), (int) ($kinds[VisitorKind::Guest->value] ?? 0));
+    }
+
     /** @return array{buyers: int, guests: int, total: int} */
     private function counts(int $buyers, int $guests): array
     {

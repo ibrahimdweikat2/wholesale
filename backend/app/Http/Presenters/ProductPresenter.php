@@ -10,7 +10,7 @@ use App\Models\Offer;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
-use App\Support\Money;
+use App\Support\BusinessCalendar;
 use App\Support\Settings;
 
 /**
@@ -44,7 +44,10 @@ final class ProductPresenter
             'badge' => $this->badge($product),
             'deal' => $deal?->badgeText($default),
             'packText' => $this->packText($product),
+            // What is counted inside a dozen, box or carton: pieces, packs, bottles.
+            'pieces' => $product->base_unit->plural(2),
             'variantsText' => $product->variant_label ?: ($product->hasColors() ? $variants->count().' colors' : null),
+            'hasColors' => $product->hasColors(),
             'inStock' => $product->availableStock() > 0,
             'groundOnly' => $product->ground_only,
             'defaultUnitId' => $default?->id,
@@ -90,19 +93,12 @@ final class ProductPresenter
     {
         $variants = $product->activeVariants();
         $count = max(1, $variants->count());
-        $rules = Settings::group('order_rules');
         $default = $this->defaultUnit($product);
         $offer = $default ? $this->offers->advertised($product, $default) : null;
-
-        $chips = ['Ships in '.$rules['handling_text'], 'Minimum order '.Money::format((int) $rules['minimum_cents']), 'Free shipping over '.Money::format((int) $rules['free_shipping_cents'])];
-        if ($product->ground_only) {
-            $chips = ['Ground shipping only', 'Minimum order '.Money::format((int) $rules['minimum_cents'])];
-        }
 
         return $this->card($product, $priced) + [
             'description' => $product->description,
             'gallery' => $product->media->map(fn ($m) => ['src' => $m->url(), 'alt' => $m->alt ?: $product->name])->values()->all(),
-            'hasColors' => $product->hasColors(),
             'baseUnit' => $product->base_unit->value,
             'variants' => $variants->map(fn (ProductVariant $v) => [
                 'id' => $v->id,
@@ -112,8 +108,7 @@ final class ProductPresenter
                 'available' => $priced ? $v->available() : null,
                 'stock' => $v->available() < $product->stockLot() ? 'Out of stock' : ($v->isLow($product->low_stock_threshold, $count) ? 'Low stock' : 'In stock'),
             ])->values()->all(),
-            'chips' => $chips,
-            'offerLink' => $offer ? $offer->badgeText($default).($offer->ends_at ? ' until '.$offer->endsOn() : '') : null,
+            'offerLink' => $offer ? $offer->badgeText($default).($offer->ends_at ? ' until '.BusinessCalendar::local($offer->ends_at)->format('F j') : '') : null,
             'specs' => $this->facts($product->specs ?? []),
             'packaging' => $this->facts($product->packaging ?? []),
             'shipping' => $this->shippingFacts($product),
@@ -131,7 +126,7 @@ final class ProductPresenter
             : $units->first();
     }
 
-    /** @return array{text: string, color: string}|null */
+    /** @return array{text: string}|null */
     private function badge(Product $product): ?array
     {
         self::$bestSellerIds ??= BestSellerRanking::query()
@@ -139,10 +134,10 @@ final class ProductPresenter
             ->pluck('product_id')->mapWithKeys(fn ($id) => [(int) $id => true])->all();
 
         if ($product->isNew()) {
-            return ['text' => 'New', 'color' => '#FCDCC5'];
+            return ['text' => 'New'];
         }
         if (isset(self::$bestSellerIds[$product->id])) {
-            return ['text' => 'Best seller', 'color' => '#F6EBB5'];
+            return ['text' => 'Best seller'];
         }
 
         return null;
@@ -186,7 +181,8 @@ final class ProductPresenter
     {
         $out = [];
         foreach ($map as $k => $v) {
-            if ($v === null || $v === '') {
+            // Text like "[UPC]" is a gap in the sample data, not something to tell a buyer.
+            if ($v === null || $v === '' || str_contains((string) $v, '[')) {
                 continue;
             }
             $out[] = ['k' => ucfirst(str_replace('_', ' ', (string) $k)), 'v' => (string) $v];
@@ -198,22 +194,41 @@ final class ProductPresenter
     /** @return list<array{k: string, v: string}> */
     private function shippingFacts(Product $product): array
     {
-        $rules = Settings::group('order_rules');
-
         return [
-            ['k' => 'Ships from', 'v' => (string) Settings::get('store.warehouse_location')],
-            ['k' => 'Handling', 'v' => (string) $rules['handling_text']],
-            ['k' => $product->ground_only ? 'Ships by' : 'Free shipping', 'v' => $product->ground_only ? 'Ground only. Perfume is a flammable liquid' : 'On orders over '.Money::format((int) $rules['free_shipping_cents'])],
-            ['k' => 'Returns', 'v' => $product->ground_only ? 'Sealed boxes only' : 'Damaged items replaced within 14 days'],
+            ['k' => 'Leaves our warehouse in', 'v' => (string) Settings::get('order_rules.handling_text')],
+            ['k' => 'Damaged or missing items', 'v' => $product->ground_only ? 'Tell us within 14 days. Perfume goes back only in its sealed box' : 'Tell us within 14 days and we replace them'],
         ];
+    }
+
+    /** The unit an offer is shown on, or null when none of the product's units can use it. */
+    private function offerUnit(Product $product, Offer $offer): ?SellingUnit
+    {
+        return $offer->type->value === 'carton_price'
+            ? $product->unit(SellingUnitType::Carton)
+            : ($offer->unit_scope->value === 'any' ? $this->defaultUnit($product) : $product->unit(SellingUnitType::from($offer->unit_scope->value)));
+    }
+
+    /**
+     * What buyers pay with an offer for the amount they order at a time (a dozen, a bottle, a carton).
+     * Only for people who may see prices.
+     *
+     * @return array{now: int, was: int, word: string}|null
+     */
+    public function offerPrice(Product $product, Offer $offer): ?array
+    {
+        $unit = $this->offerUnit($product, $offer);
+        if ($unit === null) {
+            return null;
+        }
+        $applied = OfferMath::apply($offer, $unit->price_cents, OfferMath::unlockQty($offer, $unit->lot()), $unit->type, $unit->lot());
+
+        return ['now' => $applied->effectiveUnitCents * $unit->lot(), 'was' => $unit->price_cents * $unit->lot(), 'word' => $unit->soldBy($product)];
     }
 
     /** @return array<string, mixed> Card for the Sales page, one per live offer × product. */
     public function saleCard(Product $product, Offer $offer, bool $priced): array
     {
-        $unit = $offer->type->value === 'carton_price'
-            ? $product->unit(SellingUnitType::Carton)
-            : ($offer->unit_scope->value === 'any' ? $this->defaultUnit($product) : $product->unit(SellingUnitType::from($offer->unit_scope->value)));
+        $unit = $this->offerUnit($product, $offer);
 
         if ($unit === null) {
             return [];

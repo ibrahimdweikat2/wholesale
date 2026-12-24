@@ -1,14 +1,16 @@
+import { Upload } from 'lucide-react';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
+import { useContact } from '@/components/lw/contact';
+import { useStoreFacts } from '@/components/lw/explain';
+import { CertificateFile } from '@/components/lw/file-button';
+import { Button, ButtonLink, Note, Tracker } from '@/components/lw/kit';
 import { uploadDocument } from '@/features/account/accountThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
-import { useRef } from 'react';
-import { Btn, ErrorText } from '@/components/lw/ui';
-import { cn } from '@/lib/utils';
 
 type Props = {
     status: 'pending' | 'info_requested' | 'declined';
-    statusLabel: string;
+    /** "Thursday, December 24" */
     submittedAt: string | null;
     note: string | null;
     certificate: { name: string; status: string } | null;
@@ -16,94 +18,136 @@ type Props = {
     canReapply: boolean;
 };
 
-/** Application status (Apply artboard, "Application received" state). */
+/** Where the application is, and what the store can do meanwhile. */
 export default function Pending({ status, submittedAt, note, certificate, emailVerified, canReapply }: Props) {
-    const file = useRef<HTMLInputElement>(null);
     const upload = useThunkForm<{ certificate: File | null }>({ certificate: null });
-
-    const steps = [
-        { name: 'Submitted', state: 'Done', color: '#CDEFE3' },
-        {
-            name: status === 'info_requested' ? 'We need a document' : status === 'declined' ? 'Not approved' : 'Verifying your store',
-            state: status === 'declined' ? 'Declined' : status === 'info_requested' ? 'Action needed' : 'In progress',
-            color: status === 'declined' ? '#E6E6E2' : status === 'info_requested' ? '#FCDCC5' : '#F6EBB5',
-        },
-        { name: 'Account approved', state: 'Next', color: '' },
-    ];
+    const { words } = useContact();
+    const { sla } = useStoreFacts();
+    const declined = status === 'declined';
+    const asks = status === 'info_requested';
 
     return (
         <>
-            <Head title="Your application" />
-            <h1 className="font-display text-[44px] leading-none tracking-tight md:text-[52px]">
-                {status === 'declined' ? 'About your application' : 'Application received'}
-            </h1>
-            <p className="mt-3 max-w-[560px] text-[17px] text-mute">
-                {status === 'declined'
-                    ? `We could not approve your wholesale account this time.${canReapply ? ' You can correct your details and apply again.' : ''}`
-                    : 'We are checking your store. You will get an email once it is approved, and prices and ordering open on your account.'}
-                {submittedAt && ` Sent ${submittedAt}.`}
-            </p>
+            <Head title="My application" />
+            <div>
+                <h1>
+                    {declined
+                        ? 'We could not open your account'
+                        : asks
+                          ? 'We need one more thing'
+                          : 'We are checking your store'}
+                </h1>
+                <p className="lead mt-2">
+                    {declined
+                        ? canReapply
+                            ? 'You can correct your details and send the form again. You keep your email and password.'
+                            : 'The owner of your store can correct the details and send the form again.'
+                        : asks
+                          ? 'Please send us your resale certificate, so we can finish checking your store.'
+                          : `Thank you. ${submittedAt ? `We got your application on ${submittedAt}. ` : ''}You get our answer by email within ${sla}.`}
+                </p>
+            </div>
 
             {!emailVerified && (
-                <div className="mt-5 rounded-2xl bg-butter px-4 py-3 text-sm text-[#111]">
-                    Please confirm your email address. <Link href="/email/verify" className="font-semibold underline">Resend the link</Link>
-                </div>
+                <Note tone="wait">
+                    <b>Please confirm your email address.</b>
+                    <p>
+                        Open the email we sent you and press the button in it.{' '}
+                        <Link href="/verify-email" className="font-bold text-link underline">
+                            The email did not come
+                        </Link>
+                    </p>
+                </Note>
             )}
-
-            <div className="mt-7 flex max-w-[480px] flex-col gap-2.5">
-                {steps.map((s) => (
-                    <div key={s.name} className={cn('flex items-center gap-3.5 rounded-2xl px-4 py-3.5 text-[15px]', s.color ? 'text-[#111]' : 'border border-dashed border-[#D9D8D3] text-mute')} style={s.color ? { background: s.color } : undefined}>
-                        <b className="font-semibold">{s.name}</b>
-                        <span className="ml-auto">{s.state}</span>
-                    </div>
-                ))}
-            </div>
-
             {note && (
-                <div className="mt-6 max-w-[560px] rounded-2xl bg-surface p-4 text-[15px]">
-                    <b>Note from our team:</b> {note}
+                <Note tone={declined ? 'bad' : 'info'}>
+                    <b>{declined ? 'Why' : 'A note from our team'}</b>
+                    <p>{note}</p>
+                </Note>
+            )}
+
+            {asks && (
+                <section className="card important">
+                    <h2>Send your resale certificate</h2>
+                    <form
+                        className="stack mt-4 items-start"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            void upload.submit(uploadDocument);
+                        }}
+                    >
+                        <div className="w-full max-w-[560px]">
+                            <CertificateFile
+                                file={upload.data.certificate}
+                                error={upload.errors.certificate}
+                                onPick={(file) => upload.setData('certificate', file)}
+                            />
+                        </div>
+                        <Button type="submit" full="phone" disabled={!upload.data.certificate || upload.processing}>
+                            {upload.processing ? 'Sending…' : 'Send the certificate'}
+                        </Button>
+                    </form>
+                </section>
+            )}
+
+            {!declined && (
+                <section className="card">
+                    <Tracker
+                        at={1}
+                        steps={[
+                            { label: 'You sent the form', note: submittedAt ?? 'Done' },
+                            { label: 'We check your store', note: asks ? 'Waiting for your paper' : 'Now' },
+                            { label: 'You see prices', note: 'Then you can order' },
+                        ]}
+                    />
+                </section>
+            )}
+
+            {canReapply && (
+                <div>
+                    <ButtonLink href="/apply" big full="phone">
+                        Correct my details and apply again
+                    </ButtonLink>
                 </div>
             )}
 
-            {status === 'info_requested' && (
-                <form
-                    className="mt-6 flex max-w-[560px] flex-col gap-3 rounded-[22px] border border-line p-5"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        void upload.submit(uploadDocument);
-                    }}
-                >
-                    <h2 className="text-lg font-semibold">Upload your resale certificate</h2>
-                    <button type="button" onClick={() => file.current?.click()} className="btn flex h-24 flex-col items-center justify-center rounded-[14px] border-[1.5px] border-dashed border-[#D9D8D3] text-sm">
-                        <b>{upload.data.certificate?.name ?? 'Choose a PDF or photo'}</b>
-                        <span className="text-mute">Up to 10 MB</span>
-                    </button>
-                    <input ref={file} type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.heic" aria-label="Certificate file" onChange={(e) => upload.setData('certificate', e.target.files?.[0] ?? null)} />
-                    <ErrorText message={upload.errors.certificate} />
-                    <div>
-                        <Btn type="submit" disabled={!upload.data.certificate || upload.processing}>
-                            Send document
-                        </Btn>
+            <section>
+                <h2>{declined ? 'What else you can do' : 'While you wait'}</h2>
+                <div className="grid-3 mt-4">
+                    <div className="card stack gap-3">
+                        <h3>Look at the products</h3>
+                        <p>You can see everything except prices.</p>
+                        <ButtonLink href="/catalog" kind="secondary" full className="mt-auto">
+                            Look at the products
+                        </ButtonLink>
                     </div>
-                </form>
-            )}
-
-            {certificate && status !== 'info_requested' && (
-                <p className="mt-6 text-sm text-mute">
-                    Certificate on file: {certificate.name} · {certificate.status}
-                </p>
-            )}
-
-            <div className="mt-8 flex flex-wrap gap-3">
-                {canReapply && (
-                    <Link href="/apply" className="btn inline-flex h-[50px] items-center rounded-full bg-ink px-6 text-[15px] font-semibold text-canvas">
-                        Apply again
-                    </Link>
-                )}
-                <Link href="/catalog" className={cn('btn inline-flex h-[50px] items-center rounded-full px-6 text-[15px]', canReapply ? 'border border-ink font-medium' : 'bg-ink font-semibold text-canvas')}>
-                    Browse the catalog
-                </Link>
-            </div>
+                    {!declined && !asks && (
+                        <div className="card stack gap-3">
+                            <h3>{certificate ? 'Your resale certificate' : 'Add your resale certificate'}</h3>
+                            <p>
+                                {certificate
+                                    ? `We have your file “${certificate.name}”. ${certificate.status}.`
+                                    : 'With it you do not pay sales tax. It is optional.'}
+                            </p>
+                            <ButtonLink
+                                href="/account/documents"
+                                kind="secondary"
+                                full
+                                icon={Upload}
+                                className="mt-auto"
+                            >
+                                {certificate ? 'See my documents' : 'Add the certificate'}
+                            </ButtonLink>
+                        </div>
+                    )}
+                    {words && (
+                        <div className="card tinted stack gap-3">
+                            <h3>{declined ? 'Talk to a person' : 'Something wrong in your form?'}</h3>
+                            <p>You can {words}. We help you.</p>
+                        </div>
+                    )}
+                </div>
+            </section>
         </>
     );
 }

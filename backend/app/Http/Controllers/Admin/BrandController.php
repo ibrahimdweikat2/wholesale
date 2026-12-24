@@ -16,17 +16,14 @@ class BrandController extends Controller
     public function index(): JsonResponse
     {
         return $this->page([
-            'brands' => Brand::withCount(['products' => fn ($q) => $q->active()])->with(['products.category'])->orderBy('sort')->orderBy('name')->get()
+            'brands' => Brand::withCount(['products' => fn ($q) => $q->active()])->withExists('products as used')->orderBy('name')->get()
                 ->map(fn (Brand $b) => [
                     'id' => $b->id,
                     'name' => $b->name,
-                    'initial' => mb_strtoupper(mb_substr($b->name, 0, 1)),
                     'logo' => $b->logoUrl(),
-                    'website' => $b->website,
-                    'origin' => $b->origin_country,
-                    'about' => $b->about,
-                    'inStrip' => $b->show_in_strip,
-                    'meta' => $b->products_count.' '.($b->products_count === 1 ? 'product' : 'products').($b->products->first() ? ' · '.mb_strtolower($b->products->first()->category->name) : ''),
+                    'count' => $b->products_count,
+                    // Also hidden products keep a brand from being deleted.
+                    'used' => (bool) $b->getAttribute('used'),
                 ]),
         ]);
     }
@@ -36,7 +33,7 @@ class BrandController extends Controller
         $brand = new Brand;
         $this->save($request, $brand);
         Audit::log('brand.created', $brand);
-        $this->toast($brand->name.' was added. Pick it as the brand when you add its products.');
+        $this->toast($brand->name.' is added. Choose it when you add or change a product.');
 
         return $this->done();
     }
@@ -67,20 +64,10 @@ class BrandController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:80'],
-            'website' => ['nullable', 'string', 'max:160'],
-            'origin_country' => ['nullable', 'string', 'max:60'],
-            'about' => ['nullable', 'string', 'max:2000'],
-            'show_in_strip' => ['boolean'],
             'logo' => ['nullable', 'image', 'max:4096'],
         ]);
 
-        $brand->fill([
-            'name' => $data['name'],
-            'website' => $data['website'] ?? null,
-            'origin_country' => $data['origin_country'] ?? null,
-            'about' => $data['about'] ?? null,
-            'show_in_strip' => (bool) ($data['show_in_strip'] ?? false),
-        ]);
+        $brand->name = $data['name'];
         if (! $brand->exists) {
             $brand->slug = Str::slug($data['name']).(Brand::where('slug', Str::slug($data['name']))->exists() ? '-'.Str::random(4) : '');
         }

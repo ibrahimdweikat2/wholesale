@@ -219,6 +219,7 @@ class DesignCatalogSeeder extends Seeder
     {
         $src = database_path('seeders/images');
         $disk = Storage::disk('public');
+        // Only the files of this folder; the pictures in home/ are for HomePicturesSeeder.
         foreach (File::files($src) as $file) {
             $disk->put('products/design/'.$file->getFilename(), File::get($file->getPathname()));
         }

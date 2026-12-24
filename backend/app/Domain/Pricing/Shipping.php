@@ -32,8 +32,7 @@ final class Shipping
     /** @return list<array{id: string, name: string, sub: string, cents: int, price: string}> */
     public static function options(int $subtotalCents, bool $groundOnly): array
     {
-        $rules = Settings::group('order_rules');
-        $store = Settings::group('store');
+        $warehouse = Settings::filled('store.warehouse_location');
         $out = [];
         foreach (ShippingMethod::cases() as $method) {
             if (! self::isAvailable($method, $groundOnly)) {
@@ -42,11 +41,15 @@ final class Shipping
             $cents = self::cost($method, $subtotalCents);
             $out[] = [
                 'id' => $method->value,
-                'name' => $method->label(),
+                'name' => match ($method) {
+                    ShippingMethod::Ground => 'Ground shipping',
+                    ShippingMethod::Express => 'Express shipping',
+                    ShippingMethod::Pickup => 'Pick it up yourself',
+                },
                 'sub' => match ($method) {
-                    ShippingMethod::Ground => '3–5 business days · free over '.Money::format((int) $rules['free_shipping_cents']),
-                    ShippingMethod::Express => '1–2 business days',
-                    ShippingMethod::Pickup => $store['warehouse_location'].' · ready next business day',
+                    ShippingMethod::Ground => '3 to 5 business days',
+                    ShippingMethod::Express => '1 to 2 business days',
+                    ShippingMethod::Pickup => ($warehouse ? 'Our warehouse, '.$warehouse : 'At our warehouse').'. Ready the next business day',
                 },
                 'cents' => $cents,
                 'price' => $cents === 0 ? 'Free' : Money::format($cents),

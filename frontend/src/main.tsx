@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { RouterProvider } from 'react-router/dom';
 import { store } from '@/app/store';
+import { PAGE_SAID } from '@/components/head';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { keepSessionFresh } from '@/features/session/keepSessionFresh';
@@ -39,6 +40,7 @@ createRoot(document.getElementById('app')!).render(
             <TooltipProvider delayDuration={0}>
                 <RouterProvider router={router} />
                 <Toaster />
+                <div id={PAGE_SAID} className="sr-only" aria-live="polite" />
             </TooltipProvider>
         </Provider>
     </StrictMode>,

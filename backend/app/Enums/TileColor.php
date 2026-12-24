@@ -22,10 +22,4 @@ enum TileColor: string
             self::Sage => '#E3E8D0',
         };
     }
-
-    /** @return list<array{value: string, label: string, hex: string}> */
-    public static function options(): array
-    {
-        return array_map(fn (self $c) => ['value' => $c->value, 'label' => ucfirst($c->value), 'hex' => $c->hex()], self::cases());
-    }
 }

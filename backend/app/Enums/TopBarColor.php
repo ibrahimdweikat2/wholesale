@@ -30,10 +30,4 @@ enum TopBarColor: string
     {
         return $this === self::Ink ? Theme::palette()['ondk'] : '#111111';
     }
-
-    /** @return list<array{value: string, label: string, bg: string, tx: string}> */
-    public static function options(): array
-    {
-        return array_map(fn (self $c) => ['value' => $c->value, 'label' => ucfirst($c->value), 'bg' => $c->background(), 'tx' => $c->text()], self::cases());
-    }
 }

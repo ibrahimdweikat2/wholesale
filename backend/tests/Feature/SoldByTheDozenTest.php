@@ -69,8 +69,7 @@ class SoldByTheDozenTest extends TestCase
         $click()->assertJsonPath("cartQty.{$p->id}:{$unit->id}", 2);
 
         $cart = $this->getJson('/api/cart')->assertOk();
-        $this->assertSame(['Dozen', '12 pieces per dozen', 2, 1, '$24.00 each', '$48.00'], array_map(fn ($k) => $cart->json('lines.0.'.$k), ['unit', 'detail', 'q', 'step', 'each', 'total']));
-        $this->assertSame(24, $cart->json('summary.pieceCount'), 'stock still counts pieces');
+        $this->assertSame(['dozen', 2, 2, 1, '$24.00 a dozen', '$48.00'], array_map(fn ($k) => $cart->json('lines.0.'.$k), ['word', 'count', 'q', 'step', 'each', 'total']));
     }
 
     public function test_each_color_must_be_in_dozens(): void
@@ -254,9 +253,9 @@ class SoldByTheDozenTest extends TestCase
         $dead->targets()->create(['target_id' => $this->beads('MX488')->id]);
 
         $page = $this->actingAs($this->buyer)->getJson('/api/sales')->assertOk();
-        $headline = implode(' | ', $page->json('headline'));
-        $this->assertStringContainsString('Buy 5 dozen, get 1 free · Muxi Lumina dozen deal', $headline);
-        $this->assertStringNotContainsString('Gloss carton deal', $headline);
+        $offers = collect($page->json('offers'));
+        $this->assertStringStartsWith('Muxi Lumina, until ', $offers->firstWhere('title', 'Buy 5 dozen, get 1 free')['detail']);
+        $this->assertCount(4, $offers); // not the carton deal of a product without cartons
 
         $card = collect($page->json('items'))->firstWhere('itemNumber', 'MX488');
         $this->assertSame(['Buy 5 dozen, get 1 free', '6 dozen for the price of 5', 2000], [$card['saleBadge'], $card['salePack'], $card['salePrice']['now']]);

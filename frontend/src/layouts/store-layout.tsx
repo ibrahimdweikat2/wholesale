@@ -1,32 +1,30 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { BottomNav } from '@/components/lw/bottom-nav';
-import { StoreFooter, StoreHeader, TopBar } from '@/components/lw/store-header';
-import { useSession } from '@/hooks/use-session';
+import { OrderBar } from '@/components/lw/order-bar';
+import { TryColorsBar } from '@/components/lw/try-colors-bar';
+import { PlainHeader, SkipLink, StoreFooter, StoreHeader, TopBar } from '@/components/lw/store-header';
 
-/** Buyer storefront shell. Applies the palette chosen in Admin → Appearance (docs/07 §2.2). */
+/** Screens with a list of products: the order bar shows what the cart is worth. */
+const LISTS = /^\/($|catalog|brands|sales)/;
+
+/** Header, footer and phone menu of the store. Checkout has only the logo and the way to a person. */
 export default function StoreLayout({ children }: { children?: ReactNode }) {
-    const { theme } = useSession();
-    const url = useLocation().pathname;
-    const checkout = url.startsWith('/checkout');
-
-    useEffect(() => {
-        // Keep <html> in sync so areas outside this tree (toasts, scroll bounce) use the palette too.
-        Object.entries(theme?.vars ?? {}).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
-    }, [theme?.key, theme?.vars]);
+    const path = useLocation().pathname;
+    const plain = path.startsWith('/checkout');
 
     return (
-        // On phones the page ends with room for the BottomNav, so it never covers the footer (0 elsewhere, index.css).
-        <div
-            className="flex min-h-screen flex-col bg-canvas pb-[var(--lw-bottom-nav,0px)] text-ink transition-colors duration-300"
-            style={(theme?.vars ?? {}) as CSSProperties}
-        >
-            {!checkout && <TopBar />}
-            <StoreHeader minimal={checkout} />
-            <div className="flex-1">{children ?? <Outlet />}</div>
-            {!checkout && <StoreFooter />}
-            {!checkout && <BottomNav />}
+        <div className="flex min-h-screen flex-col">
+            <SkipLink />
+            <TryColorsBar />
+            {!plain && <TopBar />}
+            {plain ? <PlainHeader /> : <StoreHeader />}
+            <main id="main" tabIndex={-1} className="flex-1 outline-none">
+                {children ?? <Outlet />}
+            </main>
+            {!plain && LISTS.test(path) && <OrderBar />}
+            {!plain && <StoreFooter />}
+            {!plain && <BottomNav />}
         </div>
     );
 }

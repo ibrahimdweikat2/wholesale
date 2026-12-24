@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Models\OrderLine;
 use App\Models\Payment;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
@@ -37,6 +38,59 @@ final class Sales
             $this->compare('Last month · '.$lastMonth->format('F Y'), [$lastMonth, $month], [$monthBefore, $lastMonth], $monthBefore->format('F')),
             $this->compare('This year · '.$year->year, [$year, $year->addYear()], [$lastYear, $year], (string) $lastYear->year),
         ];
+    }
+
+    /**
+     * The last seven days, today included, and how they compare with the seven days before.
+     *
+     * @return array{amount: string, change: float, days: list<array{day: string, date: string, cents: int, amount: string}>}
+     */
+    public function week(): array
+    {
+        $today = BusinessCalendar::local(now())->startOfDay();
+        $first = $today->subDays(6);
+        $before = $this->cents($first->subDays(7), $first);
+
+        $days = [];
+        for ($day = $first; $day->lte($today); $day = $day->addDay()) {
+            $cents = $this->cents($day, $day->addDay());
+            $days[] = ['day' => $day->format('D'), 'date' => $day->format('M j'), 'cents' => $cents, 'amount' => Money::format($cents)];
+        }
+        $total = array_sum(array_column($days, 'cents'));
+
+        return [
+            'amount' => Money::format($total),
+            'change' => $before > 0 ? round(($total - $before) / $before * 100, 1) : 0.0,
+            'days' => $days,
+        ];
+    }
+
+    /**
+     * What brought in the most in the last seven days.
+     *
+     * @return list<array{name: string, image: string|null, amount: string}>
+     */
+    public function best(int $limit = 4): array
+    {
+        $today = BusinessCalendar::local(now())->startOfDay();
+        $orders = $this->paid($today->subDays(6), $today->addDay())->pluck('order_id');
+
+        // The same product by the bottle and by the carton are two different sales.
+        $groups = OrderLine::query()->with('items')->whereIn('order_id', $orders)->whereNotNull('product_id')->get()
+            ->groupBy(fn (OrderLine $l) => $l->product_id.'|'.$l->word())
+            ->sortByDesc(fn ($lines) => $lines->sum('line_total_cents'))->take($limit);
+
+        $best = [];
+        foreach ($groups as $lines) {
+            $line = $lines->firstOrFail();
+            $best[] = [
+                'name' => $line->product_name,
+                'image' => $line->imageUrl(),
+                'amount' => OrderLine::count((int) $lines->sum(fn (OrderLine $l) => intdiv($l->quantity, $l->lot())), $line->word()),
+            ];
+        }
+
+        return $best;
     }
 
     /**

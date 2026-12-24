@@ -10,10 +10,9 @@ This folder holds the plans for building the platform from the approved design.
 
 ## Source design
 
-- **Design canvas:** [Lumière Wholesale — Home in 8 color directions](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG)
-  - 33 interactive artboards on 5 pages: *Home*, *Buyer flow*, *Buyer flow — mobile*, *Admin*, *Super admin*.
-  - You can link to any artboard as `https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-<Name>`,
-    for example [`#artboard-Checkout`](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG#artboard-Checkout).
+- **Design canvas:** [AMANA new platform design](https://claude.ai/artifact/H3G32JLBsDdvcaJjiizv5v), 92 screens of the store and the back office for computer and phone,
+  approved on 24 December 2026 ([ADR-034](10-decisions-and-open-questions.md)). [02](02-screen-inventory.md) maps every screen to its route.
+- **First canvas:** [Lumière Wholesale — Home in 8 color directions](https://claude.ai/artifact/J4fEaB6cSnWC44ZhKmVCFG), 33 artboards. Kept as history.
 - The design is the source of truth for layout, copy and behaviour. Values in square brackets, such as `[$250]` or `[qty]`, are
   **placeholders** that still need real values (see [10-decisions-and-open-questions.md](10-decisions-and-open-questions.md)).
 
@@ -24,7 +23,7 @@ This folder holds the plans for building the platform from the approved design.
 | 1 | Tech stack | **Laravel 13** JSON API (PHP ≥ 8.3, Sanctum SPA cookies, Fortify) in `backend/` + **React 19** + **TypeScript** + **Redux Toolkit** + **React Router** + **Tailwind** in `frontend/` (ADR-016; replaces the Inertia monolith of ADR-001) |
 | 2 | Market | **United States, exactly as designed.** USD, English UI, Stripe card + Zelle + business check, EIN + state resale certificate, sales tax only when a certificate is missing or expired |
 | 3 | Docs language | English |
-| 4 | Theming | **All 8 color directions ship as switchable themes** (design tokens), plus *Royal purple and gold* made for the logo. The super admin picks one. Default: *Category pastels* |
+| 4 | Theming | **All 8 color directions ship as switchable themes** (design tokens), plus *Royal purple and gold* made for the logo. The super admin picks one. Default: *Royal purple and gold* (ADR-034) |
 
 The reasoning for each is in [10-decisions-and-open-questions.md](10-decisions-and-open-questions.md).
 
@@ -40,8 +39,9 @@ The platform has been built in this repository (see the [project README](../READ
 | M3 Cart and pricing | Done (offers engine, Sales page, cart, sales by the dozen, quick order) |
 | M4 Checkout and payments | Done (Zelle, check, Stripe card via Cashier when keys are set, stock holds) |
 | M5 Fulfilment and admin | Done (orders pipeline, packing slip PDF, payments, customers, settings, team) |
-| M6 Home content | Done (top bar, appearance with 9 themes, best sellers job, reorder, buyer account pages) |
-| M7 Hardening and launch | Partly: 178 automated tests pass; security review done; visual pass on every page and mobile, accessibility audit, production setup and legal pages remain |
+| M6 Home content | Done (top message, posters and category pictures of the home page, 9 color sets, best sellers job, reorder, buyer account pages) |
+| New design | Done (every screen of the store and the back office, December 2026, ADR-034) |
+| M7 Hardening and launch | Partly: more than 220 automated tests pass; security review done; production setup, a test with a real Stripe account and legal pages remain |
 
 Decisions taken during the build are ADR-011 to ADR-015 in [10](10-decisions-and-open-questions.md).
 

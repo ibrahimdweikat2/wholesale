@@ -7,7 +7,6 @@ use App\Enums\DozenMode;
 use App\Enums\ProductStatus;
 use App\Enums\SellingUnitType;
 use App\Http\Controllers\Controller;
-use App\Http\Presenters\ProductPresenter;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
@@ -39,48 +38,68 @@ class ProductController extends Controller
 
         $products = Product::with(['brand', 'category', 'media', 'variants', 'sellingUnits'])
             ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', '%'.$q.'%')->orWhere('item_number', 'like', '%'.$q.'%')))
-            ->when(in_array($status, ['active', 'draft', 'archived'], true), fn ($query) => $query->where('status', $status))
+            // "All" is what the owner works with: a product that was taken out has its own tab.
+            ->when(in_array($status, ['active', 'draft', 'archived'], true), fn ($query) => $query->where('status', $status), fn ($query) => $query->where('status', '!=', ProductStatus::Archived))
             ->when($status === 'low', fn ($query) => $query->active()->lowStock())
             ->latest('updated_at')->paginate(30)->withQueryString();
 
         $rows = collect($products->items())->map(function (Product $p) {
             $variants = $p->activeVariants();
-            $low = $variants->contains(fn (ProductVariant $v) => $v->isLow($p->low_stock_threshold, max(1, $variants->count())));
+            $low = $variants->filter(fn (ProductVariant $v) => $v->isLow($p->low_stock_threshold, max(1, $variants->count())));
 
             return [
                 'id' => $p->id,
                 'img' => $p->coverUrl(),
                 'name' => $p->name,
                 'sku' => $p->item_number,
-                'brand' => $p->brand->name,
                 'category' => $p->category->name,
+                'price' => $this->priceText($p),
                 'stock' => $p->stockText(...$variants->map(fn (ProductVariant $v) => $v->available())->all()),
-                'low' => $low,
-                'units' => $p->enabledUnits()->map(fn (SellingUnit $u) => $u->label.' '.Money::format($u->price_cents))->implode(' · '),
-                'status' => $p->status->label(),
-                'color' => $p->status->color(),
+                'low' => $low->isNotEmpty(),
+                'lowColors' => $low->count() < $variants->count() ? $low->pluck('name')->values() : [],
+                'state' => $p->status->value,
             ];
         });
+        $counts = Product::toBase()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+        $in = (int) ($counts['active'] ?? 0);
+        $hidden = (int) ($counts['draft'] ?? 0);
 
         return $this->page([
             'rows' => $rows,
             'q' => $q,
             'status' => $status,
+            'tabs' => [
+                ['id' => 'all', 'name' => 'All', 'count' => $in + $hidden],
+                ['id' => 'active', 'name' => 'In the store', 'count' => $in],
+                ['id' => 'draft', 'name' => 'Hidden', 'count' => $hidden],
+                ['id' => 'low', 'name' => 'Almost sold out', 'count' => Product::active()->lowStock()->count()],
+                ['id' => 'archived', 'name' => 'Taken out', 'count' => (int) ($counts['archived'] ?? 0)],
+            ],
+            // Hidden products that nobody can put in the store before they have a price.
+            'withoutPrice' => Product::where('status', ProductStatus::Draft)->whereDoesntHave('sellingUnits', fn ($u) => $u->where('is_enabled', true)->where('price_cents', '>', 0))->count(),
             'pagination' => ['prev' => spa_path($products->previousPageUrl()), 'next' => spa_path($products->nextPageUrl()), 'total' => $products->total()],
         ]);
     }
 
-    public function create(ProductPresenter $presenter): JsonResponse
+    /** "$20.00 a bottle": the first way it is sold, for what one order step holds. */
+    private function priceText(Product $product): ?string
     {
-        return $this->form(null, $presenter);
+        $unit = $product->enabledUnits()->first(fn (SellingUnit $u) => $u->price_cents > 0);
+
+        return $unit ? Money::format($unit->price_cents * $unit->lot()).' a '.$unit->soldBy($product) : null;
     }
 
-    public function edit(Product $product, ProductPresenter $presenter): JsonResponse
+    public function create(): JsonResponse
     {
-        return $this->form($product->load(['media', 'variants', 'sellingUnits', 'brand', 'category']), $presenter);
+        return $this->form(null);
     }
 
-    private function form(?Product $product, ProductPresenter $presenter): JsonResponse
+    public function edit(Product $product): JsonResponse
+    {
+        return $this->form($product->load(['media', 'variants', 'sellingUnits', 'brand', 'category']));
+    }
+
+    private function form(?Product $product): JsonResponse
     {
         $units = [];
         foreach (SellingUnitType::cases() as $type) {
@@ -120,17 +139,11 @@ class ProductController extends Controller
                 'packaging' => collect($product->packaging ?? [])->map(fn ($v, $k) => ['k' => $k, 'v' => (string) $v])->values(),
                 'media' => $product->media->map(fn (ProductMedia $m) => ['id' => $m->id, 'url' => $m->url()])->values(),
                 'variants' => $product->variants->map(fn (ProductVariant $v) => ['id' => $v->id, 'name' => $v->name, 'hex' => $v->hex, 'stock' => $v->stock_on_hand, 'reserved' => $v->stock_reserved, 'active' => $v->is_active])->values(),
-                'preview' => $presenter->card($product, true),
             ] : null,
             'units' => $units,
             'brands' => Brand::orderBy('name')->get(['id', 'name']),
             'categories' => Category::orderBy('name')->get()->map(fn (Category $c) => ['id' => $c->id, 'name' => $c->name, 'dozenMode' => $c->dozen_mode->value]),
             'baseUnits' => array_map(fn (BaseUnit $u) => $u->value, BaseUnit::cases()),
-            'recent' => Product::with(['media', 'category', 'variants'])->latest('id')->take(5)->get()->map(fn (Product $p) => [
-                'id' => $p->id, 'img' => $p->coverUrl(), 'name' => $p->name, 'sku' => $p->item_number,
-                'stock' => $p->stockText(...$p->variants->pluck('stock_on_hand')->all()),
-                'status' => $p->status->label(), 'color' => $p->status->color(),
-            ]),
         ]);
     }
 
@@ -139,8 +152,8 @@ class ProductController extends Controller
         $product = $this->save($request, new Product, $stock);
         Audit::log('product.created', $product, ['status' => $product->status->value]);
         $this->toast($product->status === ProductStatus::Active
-            ? 'Published. It is in the catalog now'.($product->isNew() ? ' and under New in the catalog on the home page.' : '.')
-            : 'Saved as a draft. Buyers do not see it yet.');
+            ? $product->name.' is in the store now.'
+            : $product->name.' is saved, but hidden. Stores do not see it yet.');
 
         return $this->goTo('/admin/products/'.$product->id.'/edit');
     }
@@ -150,7 +163,7 @@ class ProductController extends Controller
         $moved = [];
         $this->save($request, $product, $stock, $moved);
         Audit::log('product.updated', $product, ['status' => $product->status->value]);
-        $this->toast('Product saved.'.($moved === [] ? '' : ' Orders changed the stock while you were editing, so your change was added to it: '.implode(', ', $moved).'.'));
+        $this->toast('Saved. '.($product->status === ProductStatus::Active ? 'Stores see it now.' : 'Stores do not see it.').($moved === [] ? '' : ' Orders changed the stock while you were editing, so your change was added to it: '.implode(', ', $moved).'.'));
 
         return $this->done();
     }
@@ -159,7 +172,7 @@ class ProductController extends Controller
     {
         $product->update(['status' => ProductStatus::Archived]);
         Audit::log('product.archived', $product);
-        $this->toast($product->name.' was archived.');
+        $this->toast($product->name.' is out of the store. You find it under "Taken out".');
 
         return $this->goTo('/admin/products');
     }
@@ -346,7 +359,7 @@ class ProductController extends Controller
             if ($price !== '' && ! Money::isAmount($price)) {
                 $errors["units.$i.price"] = 'Write the price as 24.50.';
             } elseif ($publish && Money::parse($price) <= 0) {
-                $errors["units.$i.price"] = 'Set a price above $0, or turn this unit off.';
+                $errors["units.$i.price"] = 'Write a price above $0, or turn this way to sell off.';
             } elseif (Money::parse($price) > self::MAX_PRICE_CENTS) {
                 $errors["units.$i.price"] = 'This price is too high.';
             }

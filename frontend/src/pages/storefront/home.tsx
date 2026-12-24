@@ -1,276 +1,434 @@
+import { CircleCheck, ListPlus, RotateCcw } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useAppDispatch } from '@/app/hooks';
+import allProducts from '@/assets/all-products.webp';
+import stepStore from '@/assets/how-to-start/step-1.webp';
+import stepCheck from '@/assets/how-to-start/step-2.webp';
+import stepPay from '@/assets/how-to-start/step-3.webp';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
+import type { BrandTile } from '@/components/lw/brands';
+import { BrandTiles } from '@/components/lw/brands';
+import { CategoryTiles } from '@/components/lw/categories';
+import { useContact } from '@/components/lw/contact';
+import { EinHelp, MinimumHelp, useStoreFacts } from '@/components/lw/explain';
+import { Button, ButtonLink, Help, Note } from '@/components/lw/kit';
+import { OrderStatus } from '@/components/lw/order-status';
+import { CategoryPictures, Posters } from '@/components/lw/posters';
+import { ProductCard } from '@/components/lw/product-card';
+import { ArrowSwiper } from '@/components/lw/swiper';
+import { reorder } from '@/features/cart/cartThunks';
 import { useSession } from '@/hooks/use-session';
-import { useState } from 'react';
-import { Price } from '@/components/lw/price';
-import { CardOrderControl } from '@/components/lw/product-card';
-import { ReorderAndQuickOrder } from '@/components/lw/quick-order';
-import { SectionTitle } from '@/components/lw/ui';
-import { money } from '@/lib/money';
+import { plural } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import type { ProductCardData } from '@/types';
+import type { CategoryPictureData, PosterData, ProductCardData } from '@/types';
 
-type Props = {
-    categories: { name: string; slug: string; cover: string | null; color: string; summary: string }[];
-    bestSellers: ProductCardData[];
-    newProducts: ProductCardData[];
-    recentOrders: { number: string; summary: string }[];
-    brands: string[];
-    heroImage: string;
+type RecentOrder = {
+    number: string;
+    date: string;
+    count: number;
+    status: string;
+    statusLabel: string;
+    thumbs: { src: string; name: string }[];
 };
 
-export default function Home({ categories, bestSellers, newProducts, recentOrders, brands, heroImage }: Props) {
-    const { auth, can, store } = useSession();
-    const top = bestSellers[0];
+type Props = {
+    posters: { auto: boolean; items: PosterData[] };
+    pictures: { auto: boolean; items: CategoryPictureData[] };
+    bestSellers: ProductCardData[];
+    newProducts: ProductCardData[];
+    brands: BrandTile[];
+    /** The admin's own picture of all products; null for the ready one. */
+    lookPicture: string | null;
+    waiting: { number: string; total: string; method: string; sent: boolean; holdUntil: string | null } | null;
+    recentOrders: RecentOrder[];
+};
+
+/** The first page. Visitors see the offers, the categories and how to start; stores that buy see their orders first. */
+export default function Home(props: Props) {
+    const { can } = useSession();
 
     return (
         <>
-            <Head title="Wholesale beauty for your store" />
+            <Head title="Wholesale beauty products" />
+            {can.seePrices ? <StoreHome {...props} /> : <VisitorHome {...props} />}
+        </>
+    );
+}
 
-            {/* Hero */}
-            <section id="top" className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-14 px-4 pt-14 pb-20 md:px-8 md:pt-[72px]">
-                <div className="min-w-0 flex-[1_1_480px]">
-                    <p className="mb-[18px] animate-rise text-[13px] font-semibold tracking-[1.5px] text-mute uppercase">For approved retailers only</p>
-                    <h1 className="animate-rise font-display text-[52px] leading-[0.98] tracking-[-2px] [animation-delay:80ms] md:text-[76px]">
-                        Wholesale beauty for your store, <em>by the dozen or the carton.</em>
-                    </h1>
-                    <p className="mt-6 max-w-[520px] animate-rise text-[19px] leading-normal text-mute [animation-delay:180ms]">
-                        From {brands.slice(0, 5).join(', ')} and more. Lip gloss, lip oil and hair beads come by the dozen, perfume by the bottle or the carton.
-                    </p>
-                    <div className="mt-8 flex animate-rise flex-wrap gap-3 [animation-delay:260ms]">
-                        {!auth.user ? (
-                            <>
-                                <Link href="/apply" className="btn inline-flex h-[52px] items-center rounded-full bg-acc px-[26px] text-base font-semibold text-on-acc">
-                                    Apply for a wholesale account
-                                </Link>
-                                <Link href="/login" className="btn inline-flex h-[52px] items-center rounded-full bg-surface px-[26px] text-base font-medium">
-                                    Sign in to see prices
-                                </Link>
-                            </>
-                        ) : (
-                            <>
-                                <Link href="/catalog" className="btn inline-flex h-[52px] items-center rounded-full bg-acc px-[26px] text-base font-semibold text-on-acc">
-                                    Browse the catalog
-                                </Link>
-                                <Link href={can.staff ? '/admin' : '/account'} className="btn inline-flex h-[52px] items-center rounded-full bg-surface px-[26px] text-base font-medium">
-                                    {can.staff ? 'Open the back office' : 'Your account'}
-                                </Link>
-                            </>
-                        )}
-                    </div>
-                    <div className="mt-9 flex animate-rise flex-wrap gap-7 text-sm text-mute [animation-delay:340ms]">
-                        <span>
-                            <b className="font-semibold text-ink">{store.approvalSla}</b> account approval
-                        </span>
-                        <span>
-                            <b className="font-semibold text-ink">{money(store.minimum)}</b> minimum order
-                        </span>
-                        <span>
-                            Pay by <b className="font-semibold text-ink">card, Zelle or check</b>
-                        </span>
-                    </div>
-                </div>
-                <div className="flex min-w-0 flex-[1_1_460px] justify-center">
-                    <div className="w-full max-w-[540px] animate-cover [animation-delay:150ms]">
-                        <div className="relative animate-float overflow-hidden rounded-[28px] shadow-[0_36px_60px_-32px_color-mix(in_srgb,var(--lw-accent)_55%,transparent)]">
-                            {/* The catalogue cover carries text, so it is never cropped. */}
-                            <LazyImage priority src={heroImage} alt="AMANA Trading & Wholesale catalogue cover: beauty, accessories, fashion" className="block aspect-[1103/1426] w-full bg-surface object-cover" />
-                            <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-y-0 left-0 w-[38%] animate-sheen bg-[linear-gradient(90deg,transparent,rgb(255_236_184/.16)_25%,rgb(255_246_220/.5)_50%,rgb(255_236_184/.16)_75%,transparent)] [animation-delay:1.3s]"
-                            />
-                        </div>
-                    </div>
-                </div>
-            </section>
+function Titled({ title, href, link, children }: { title: string; href: string; link: string; children: ReactNode }) {
+    return (
+        <>
+            <div className="row spread">
+                <h2>{title}</h2>
+                <Link href={href} className="font-bold text-link underline">
+                    {link}
+                </Link>
+            </div>
+            {children}
+        </>
+    );
+}
 
-            {/* Three ways to order */}
-            <section className="bg-surface">
-                <div className="mx-auto max-w-[1280px] px-4 py-[88px] md:px-8">
-                    <SectionTitle title="Three ways to order" sub="Every product page shows how that product is sold." />
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-5">
-                        {[
-                            { title: 'By the bottle', text: 'Single perfume bottles, for testing a new scent or topping up a shelf.', foot: 'Every perfume', dots: ['var(--lw-accent)'] },
-                            { title: 'By the dozen', text: 'Lip gloss and lip oil: one price for the 12 pieces. Hair beads: 12 packs of each color, in as many colors as you like.', foot: 'All lip gloss, lip oil and hair beads', dots: Array(12).fill('var(--lw-accent)') },
-                            { title: 'By the carton', text: 'Full cartons of one perfume, at the lowest price per bottle.', foot: 'Perfume: cartons of 24 bottles', dots: Array(18).fill('var(--lw-ink)') },
-                        ].map((w) => (
-                            <div key={w.title} className="lift flex flex-col gap-3.5 rounded-[22px] bg-canvas p-7">
-                                <div className="grid h-[52px] grid-cols-[repeat(6,14px)] content-end gap-[5px]">
-                                    {w.dots.map((c, i) => (
-                                        <span key={i} className="size-3.5 rounded" style={{ background: c }} />
-                                    ))}
-                                </div>
-                                <h3 className="text-2xl font-semibold">{w.title}</h3>
-                                <p className="text-[15px] leading-relaxed text-mute">{w.text}</p>
-                                <span className="text-sm font-semibold">{w.foot}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </section>
+/** Up to four products stand side by side; more of them become a swiper that people move. */
+function ProductRow({
+    label,
+    things,
+    products,
+    tag,
+}: {
+    label: string;
+    /** For the buttons of the swiper: "best sellers". */
+    things: string;
+    products: ProductCardData[];
+    tag?: string;
+}) {
+    if (products.length > 4) {
+        return (
+            <ArrowSwiper label={label} things={things} className="product-row mt-6">
+                {products.map((p) => (
+                    <ProductCard key={p.id} product={p} tag={tag} as="div" />
+                ))}
+            </ArrowSwiper>
+        );
+    }
 
-            {/* Categories */}
-            <section id="categories" className="mx-auto max-w-[1280px] px-4 py-[88px] md:px-8">
-                <SectionTitle title="Shop the catalog" action={<Link href="/catalog" className="text-[15px] font-medium underline">See the full catalog</Link>} />
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
-                    {categories.map((c) => (
-                        <Link key={c.slug} href={`/catalog/${c.slug}`} className="lift relative block h-[300px] overflow-hidden rounded-[22px]" style={{ background: c.color }}>
-                            {c.cover && <LazyImage className="zoom absolute inset-0 size-full object-cover" src={c.cover} alt="" />}
-                            <span className="absolute right-3.5 bottom-3.5 left-3.5 flex items-center justify-between gap-2 rounded-2xl bg-canvas px-4 py-3">
-                                <span className="text-[17px] font-semibold">{c.name}</span>
-                                <span className="truncate text-[13px] text-mute">{c.summary}</span>
-                            </span>
-                        </Link>
-                    ))}
-                </div>
-            </section>
+    return (
+        <ul className="product-grid mt-6">
+            {products.map((p) => (
+                <ProductCard key={p.id} product={p} tag={tag} />
+            ))}
+        </ul>
+    );
+}
 
-            {/* Best sellers */}
-            {top && (
-                <section id="best" className="scroll-mt-6 bg-surface">
-                    <div className="mx-auto max-w-[1280px] px-4 py-[88px] md:px-8">
-                        <SectionTitle
-                            title="Best sellers this month"
-                            sub="The products stores reorder most. The ranking refreshes every month."
-                            action={<Link href="/catalog?sort=best" className="text-[15px] font-medium underline">See all best sellers</Link>}
-                        />
-                        <div className="flex flex-wrap items-stretch gap-5">
-                            <div className="lift flex min-w-0 flex-[1_1_440px] flex-col gap-3.5 rounded-[28px] bg-canvas p-[18px]">
-                                <Link href={`/products/${top.slug}`} className="relative block aspect-[4/3] overflow-hidden rounded-[20px] bg-surface">
-                                    {top.image && <LazyImage className="zoom size-full object-cover" src={top.image} alt={top.name} />}
-                                    <span className="absolute top-3.5 left-3.5 inline-flex items-center gap-2 rounded-full bg-ink py-1.5 pr-3.5 pl-2.5 text-[13px] font-semibold text-canvas">
-                                        <span className="font-display text-[22px] leading-none font-normal">#1</span>Most reordered
-                                    </span>
-                                </Link>
-                                <div className="flex flex-wrap items-end justify-between gap-4">
-                                    <div className="min-w-0">
-                                        <div className="text-xs font-semibold tracking-[1px] text-mute uppercase">{top.brand}</div>
-                                        <div className="mt-1 font-display text-[34px] leading-tight">{top.name}</div>
-                                        <div className="mt-1.5 text-sm text-mute">
-                                            Item {top.itemNumber} · {top.variantsText ?? top.packText}
-                                        </div>
-                                    </div>
-                                    <div className="w-[200px]">{top.units[0] && <CardOrderControl product={top} unit={top.units.find((u) => u.id === top.defaultUnitId) ?? top.units[0]} />}</div>
-                                </div>
-                            </div>
-                            <div className="flex min-w-0 flex-[1_1_500px] flex-col gap-3">
-                                {bestSellers.slice(1).map((b, i) => (
-                                    <div key={b.id} className="lift flex flex-wrap items-center gap-4 rounded-[20px] bg-canvas py-3 pr-4 pl-3">
-                                        {b.image && <LazyImage src={b.image} alt="" className="size-[92px] shrink-0 rounded-[14px] object-cover" />}
-                                        <span className="w-[52px] shrink-0 font-display text-[40px] leading-none">#{i + 2}</span>
-                                        <Link href={`/products/${b.slug}`} className="min-w-0 flex-1">
-                                            <div className="text-xs font-semibold tracking-[1px] text-mute uppercase">{b.brand}</div>
-                                            <div className="mt-0.5 text-[17px] font-medium hover:underline">{b.name}</div>
-                                            <div className="mt-0.5 text-[13px] text-mute">
-                                                Item {b.itemNumber} · {b.packText}
-                                            </div>
-                                        </Link>
-                                        <div className="w-full sm:w-[180px]">{b.units[0] && <CardOrderControl product={b} unit={b.units.find((u) => u.id === b.defaultUnitId) ?? b.units[0]} />}</div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </section>
+/** `close`: another white section is right above it. */
+function BestSellers({ products, close = false }: { products: ProductCardData[]; close?: boolean }) {
+    return products.length > 0 ? (
+        <section className={cn('page-wrap section', close && 'pt-0!')}>
+            <Titled title="Best sellers this month" href="/catalog" link="See all best sellers">
+                <ProductRow label="Best sellers this month" things="best sellers" products={products} />
+            </Titled>
+        </section>
+    ) : null;
+}
+
+function NewProducts({ products, close }: { products: ProductCardData[]; close: boolean }) {
+    return products.length > 0 ? (
+        <section className={cn('page-wrap section', close && 'pt-0!')}>
+            <Titled title="New products" href="/catalog?sort=newest" link="See all new products">
+                <ProductRow label="New products" things="new products" products={products} tag="New" />
+            </Titled>
+        </section>
+    ) : null;
+}
+
+function Brands({ brands, close }: { brands: BrandTile[]; close: boolean }) {
+    return brands.length > 0 ? (
+        <section className={cn('page-wrap section', close && 'pt-0!')}>
+            <Titled title="Shop by brand" href="/brands" link="See all brands">
+                <div className="mt-6">
+                    <BrandTiles brands={brands} />
+                </div>
+            </Titled>
+        </section>
+    ) : null;
+}
+
+/** The start of the page, the same before and after signing in: the offers, and the categories under them. Without an offer the categories come first. */
+function TopPictures({ posters, pictures, className }: Pick<Props, 'posters' | 'pictures'> & { className: string }) {
+    return (
+        <>
+            {posters.items.length > 0 && (
+                <div className={className}>
+                    <Posters posters={posters.items} auto={posters.auto} />
+                </div>
             )}
-
-            {/* New in the catalog */}
-            <section className="mx-auto max-w-[1280px] px-4 py-[88px] md:px-8">
-                <SectionTitle
-                    title="New in the catalog"
-                    sub={can.seePrices ? 'Wholesale prices for your account.' : 'Prices unlock after you sign in to an approved account.'}
-                />
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-5">
-                    {newProducts.map((p) => (
-                        <NewProductCard key={p.id} product={p} />
-                    ))}
+            {pictures.items.length > 0 && (
+                <div className={className}>
+                    <CategoryPictures pictures={pictures.items} auto={pictures.auto} later={posters.items.length > 0} />
                 </div>
-            </section>
-
-            <ReorderAndQuickOrder recentOrders={recentOrders} />
-
-            {/* Brand strip */}
-            <section id="brands" className="marquee-wrap overflow-hidden border-y border-line py-[30px]" aria-label="Brands">
-                <div className="flex w-max animate-marquee gap-16 font-display text-[40px]">
-                    {[...brands, ...brands].map((b, i) => (
-                        <span key={i} aria-hidden={i >= brands.length}>
-                            {b}
-                        </span>
-                    ))}
-                </div>
-            </section>
-
-            {/* Apply band */}
-            {!auth.user && (
-                <section id="apply" className="mx-auto max-w-[1280px] scroll-mt-6 px-4 py-24 md:px-8">
-                    <div className="flex flex-wrap items-center justify-between gap-10 rounded-[32px] bg-acc p-8 text-on-acc md:p-14">
-                        <div className="flex-[1_1_420px]">
-                            <h2 className="font-display text-[48px] leading-none tracking-tight md:text-[60px]">Open a wholesale account</h2>
-                            <p className="mt-4 max-w-[460px] text-lg leading-normal">Tell us about your store. Once approved, prices and ordering open on your account.</p>
-                        </div>
-                        <div className="flex flex-[0_1_380px] flex-col gap-3 text-base">
-                            {['Apply with your business details', `We verify your store in ${store.approvalSla}`, 'Order at wholesale prices'].map((s, i) => (
-                                <div key={s} className="flex items-center gap-3.5">
-                                    <span className="inline-flex size-[34px] items-center justify-center rounded-full border-[1.5px] border-on-acc font-semibold">{i + 1}</span>
-                                    {s}
-                                </div>
-                            ))}
-                            <Link href="/apply" className="btn mt-2.5 inline-flex h-[52px] items-center justify-center rounded-full bg-on-acc text-base font-semibold text-acc">
-                                Start your application
-                            </Link>
-                        </div>
-                    </div>
-                </section>
             )}
         </>
     );
 }
 
-/** "New in the catalog" card; products with two selling units get a toggle. */
-function NewProductCard({ product }: { product: ProductCardData }) {
-    const [unitId, setUnitId] = useState(product.defaultUnitId ?? product.units[0]?.id);
-    const unit = product.units.find((u) => u.id === unitId) ?? product.units[0];
-    const options = product.units.slice(0, 2);
+function VisitorHome({ posters, pictures, bestSellers, newProducts, brands, lookPicture }: Props) {
+    const { auth, productCount } = useSession();
+    const { pay, sla } = useStoreFacts();
+    const { words } = useContact();
+    // Registered, but not approved yet: the way to buy is their application, not a second one.
+    const start = auth.user
+        ? { href: '/account', label: 'See my application' }
+        : { href: '/apply', label: 'Open an account' };
 
     return (
-        <div className="lift flex flex-col gap-3 rounded-[22px] border border-line bg-canvas p-4">
-            <Link href={`/products/${product.slug}`} className="relative block aspect-square overflow-hidden rounded-2xl bg-surface">
-                {product.image && <LazyImage className="zoom size-full object-cover" src={product.image} alt={product.name} />}
-                <span className="absolute top-2.5 left-2.5 rounded-full bg-canvas px-2.5 py-1 text-xs font-medium">{product.deal ?? product.badge?.text ?? product.packText}</span>
-            </Link>
-            <div className="text-xs font-semibold tracking-[1px] text-mute uppercase">{product.brand}</div>
-            <Link href={`/products/${product.slug}`} className="-mt-1.5 text-lg leading-snug font-medium hover:underline">
-                {product.name}
-            </Link>
-            <div className="-mt-1.5 text-xs text-mute">
-                Item {product.itemNumber} · {product.variantsText ?? product.packText}
-            </div>
-            {options.length > 1 && (
-                <div className="grid grid-cols-2 rounded-full bg-surface p-1" role="radiogroup" aria-label="Sold as">
-                    {options.map((u) => (
-                        <button
-                            key={u.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={u.id === unitId}
-                            onClick={() => setUnitId(u.id)}
-                            className={cn('btn h-9 rounded-full text-[13px] font-medium', u.id === unitId ? 'bg-ink text-canvas' : 'text-ink')}
-                        >
-                            {u.label}
-                        </button>
-                    ))}
-                </div>
-            )}
-            {unit && (
-                <>
-                    <div className="flex items-baseline justify-between gap-2">
-                        <Price cents={unit.effective ?? unit.price} was={unit.was} className="text-[22px] font-semibold" />
-                        <span className="text-right text-[13px] text-mute">per {unit.word}</span>
+        <>
+            {/* The pictures say it for people who see them. */}
+            <h1 className="sr-only">Wholesale beauty products for your store or salon</h1>
+            <TopPictures posters={posters} pictures={pictures} className="page-wrap posters-row" />
+
+            <section className="page-wrap section doors-row">
+                <p className="eyebrow">AMANA Trading &amp; Wholesale</p>
+                <h2>Everything you need to fill your shelves</h2>
+                <p className="lead mt-2">Where would you like to start?</p>
+                <ul className="doors mt-6">
+                    <li className="door">
+                        <div className="door-visual photo-zoom">
+                            <LazyImage src={lookPicture ?? allProducts} alt="" />
+                        </div>
+                        <h3>I want to look first</h3>
+                        <p>See all {productCount} products with photos. You can look without an account.</p>
+                        <ButtonLink href="/catalog" kind="secondary">
+                            Look at the products
+                        </ButtonLink>
+                    </li>
+                    <li className="door">
+                        <div className="door-visual numbers" aria-hidden>
+                            {bestSellers.slice(0, 2).map((p, i) => (
+                                <p key={p.id}>
+                                    <span>
+                                        Item <b>{p.itemNumber}</b>
+                                    </span>
+                                    <span>{i ? '4 dozen' : '6 dozen'}</span>
+                                    <CircleCheck size={22} />
+                                </p>
+                            ))}
+                        </div>
+                        <h3>I know what I need</h3>
+                        <p>
+                            Type the item numbers and how many. Everything goes into your cart together. This is for
+                            stores with an approved account.
+                        </p>
+                        <ButtonLink href="/quick-order" kind="secondary">
+                            Go to quick order
+                        </ButtonLink>
+                    </li>
+                    <li className="door main">
+                        <h3>{auth.user ? 'We are checking your store' : 'I want to buy for my store'}</h3>
+                        <p>
+                            {auth.user
+                                ? 'We email you when your store is approved. Then you see every price and you can order.'
+                                : 'Open a wholesale account. When we approve your store, you see every price and you can order.'}
+                        </p>
+                        <ul className="door-visual promises">
+                            {['Free to open', 'A short form, about 3 minutes', `Answer in ${sla}`].map((text) => (
+                                <li key={text}>
+                                    <CircleCheck size={24} aria-hidden />
+                                    <span>{text}</span>
+                                </li>
+                            ))}
+                        </ul>
+                        <ButtonLink href={start.href} kind="secondary">
+                            {start.label}
+                        </ButtonLink>
+                    </li>
+                </ul>
+            </section>
+
+            <section className="page-wrap section">
+                <Titled title="What are you looking for?" href="/catalog" link={`See all ${productCount} products`}>
+                    <div className="mt-6">
+                        <CategoryTiles />
                     </div>
-                    <CardOrderControl product={product} unit={unit} className="mt-auto" />
-                </>
+                </Titled>
+                <BrandsLink />
+            </section>
+
+            <BestSellers products={bestSellers} close />
+            <NewProducts products={newProducts} close={bestSellers.length > 0} />
+
+            {!auth.user && (
+                <section className="section tinted">
+                    <div className="page-wrap">
+                        <h2>How to start buying</h2>
+                        <ol className="grid-3 mt-6">
+                            {[
+                                {
+                                    title: 'Tell us about your store',
+                                    text: 'Fill in one short form. It takes about 3 minutes. You need your EIN (tax number).',
+                                    picture: stepStore,
+                                    alt: 'The form, with a store name, a tax number and the kind of store.',
+                                },
+                                {
+                                    title: 'We check it',
+                                    text: `We email you within ${sla}. Then you can see every price.`,
+                                    picture: stepCheck,
+                                    alt: 'Your account while you wait: you sent the form, we check your store, then you see prices.',
+                                },
+                                {
+                                    title: 'Order and pay',
+                                    text: `${pay ? `Pay by ${pay}. ` : ''}We ship when your payment is confirmed.`,
+                                    picture: stepPay,
+                                    alt: 'Your cart, and under it the question: how do you want to pay?',
+                                },
+                            ].map((s, i) => (
+                                <li key={s.title} className="card start-step">
+                                    <div className="phone-picture">
+                                        <span>
+                                            <LazyImage src={s.picture} alt={s.alt} />
+                                        </span>
+                                    </div>
+                                    <div className="row top nowrap">
+                                        <span className="number-badge" aria-hidden>
+                                            {i + 1}
+                                        </span>
+                                        <div>
+                                            <h3>{s.title}</h3>
+                                            <p className="mt-2">{s.text}</p>
+                                        </div>
+                                    </div>
+                                </li>
+                            ))}
+                        </ol>
+                        <ButtonLink href="/apply" full="phone" className="mt-6">
+                            Open an account
+                        </ButtonLink>
+                    </div>
+                </section>
             )}
-        </div>
+
+            <Brands brands={brands} close={!!auth.user} />
+
+            <section className="page-wrap section">
+                <div className="split text-left">
+                    <div className="stack">
+                        <h2>Questions stores ask us</h2>
+                        {words && <p className="lead">Your question is not here? You can {words}.</p>}
+                        <div>
+                            <ButtonLink href="/help" kind="secondary" full="phone">
+                                See all the help
+                            </ButtonLink>
+                        </div>
+                    </div>
+                    <div className="stack gap-3">
+                        <Help title="Why can’t I see the prices?" open>
+                            <p>
+                                AMANA sells to stores and salons only. We show prices after we check that you own or run
+                                one. Checking is free.
+                            </p>
+                        </Help>
+                        <EinHelp />
+                        <MinimumHelp />
+                        <DeliveryHelp />
+                    </div>
+                </div>
+            </section>
+        </>
     );
 }
+
+function DeliveryHelp() {
+    const { store } = useSession();
+
+    return (
+        <Help title="How long does delivery take?">
+            <p>
+                Ground shipping takes 3 to 5 business days after your payment is confirmed.
+                {store.pickup && ' You can also pick up your order at our warehouse for free.'}
+            </p>
+        </Help>
+    );
+}
+
+/** Brands are in the header; on phones this link leads to them. */
+const BrandsLink = () => (
+    <p className="mt-4 desk:hidden">
+        <Link href="/brands" className="more-link font-bold text-link underline">
+            See all brands
+        </Link>
+    </p>
+);
+
+function StoreHome({ posters, pictures, bestSellers, newProducts, brands, waiting, recentOrders }: Props) {
+    const { auth, can } = useSession();
+    const dispatch = useAppDispatch();
+    const first = auth.user?.name.split(' ')[0];
+
+    return (
+        <>
+            <div className="page-wrap section pt-[30px]!">
+                <h1>Hello, {first}</h1>
+                {waiting && !waiting.sent && (
+                    <Note tone="wait" className="mt-6">
+                        <b>
+                            Order {waiting.number} is waiting for your {payName(waiting.method)}payment of{' '}
+                            {waiting.total}.
+                        </b>
+                        {waiting.holdUntil && <p>We are holding your products until {waiting.holdUntil}.</p>}
+                        <p className="mt-2">
+                            <Link href={`/account/orders/${waiting.number}`} className="font-bold text-link underline">
+                                See how to pay
+                            </Link>
+                        </p>
+                    </Note>
+                )}
+                <TopPictures posters={posters} pictures={pictures} className="mt-6" />
+
+                {can.order && (
+                    <div className="mt-8">
+                        <Titled
+                            title={recentOrders.length ? 'Order again' : 'Your first order'}
+                            href="/account/orders"
+                            link="See all my orders"
+                        >
+                            <ul className="grid-3 mt-4">
+                                {recentOrders.map((o) => (
+                                    <li key={o.number} className="card">
+                                        <div className="row spread">
+                                            <h3>{o.number}</h3>
+                                            <OrderStatus status={o.status} label={o.statusLabel} />
+                                        </div>
+                                        <p className="mt-2 text-sm text-mute">
+                                            {o.date} · {plural(o.count, 'product')}
+                                        </p>
+                                        <div className="mt-4 flex gap-2">
+                                            {o.thumbs.map((t) => (
+                                                <LazyImage key={t.src} src={t.src} alt={t.name} className="thumb" />
+                                            ))}
+                                        </div>
+                                        <Button
+                                            kind="secondary"
+                                            full
+                                            icon={RotateCcw}
+                                            className="mt-4"
+                                            onClick={() => void dispatch(reorder(o.number))}
+                                        >
+                                            Add these to my cart
+                                        </Button>
+                                    </li>
+                                ))}
+                                <li className="card tinted stack gap-3">
+                                    <h3>Know your item numbers?</h3>
+                                    <p>
+                                        Type the numbers and quantities in one list. It is the fastest way to restock.
+                                    </p>
+                                    <ButtonLink href="/quick-order" full icon={ListPlus} className="mt-auto">
+                                        Open quick order
+                                    </ButtonLink>
+                                </li>
+                            </ul>
+                        </Titled>
+                    </div>
+                )}
+            </div>
+
+            <section className="section tinted">
+                <div className="page-wrap">
+                    <h2>Categories</h2>
+                    <div className="mt-6">
+                        <CategoryTiles />
+                    </div>
+                    <BrandsLink />
+                </div>
+            </section>
+
+            <BestSellers products={bestSellers} />
+            <NewProducts products={newProducts} close={bestSellers.length > 0} />
+            <Brands brands={brands} close />
+        </>
+    );
+}
+
+const payName = (method: string): string => (method === 'zelle' ? 'Zelle ' : method === 'check' ? 'check ' : '');

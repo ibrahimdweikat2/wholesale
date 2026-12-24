@@ -1,377 +1,483 @@
+import { ShoppingCart, Truck } from 'lucide-react';
+import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
-import { LazyImage } from '@/components/lazy-image';
 import { Head } from '@/components/head';
-import { Link } from '@/components/link';
+import { LazyImage } from '@/components/lazy-image';
+import { Button, ButtonLink, Choice, Crumbs, Deal, Help, Note, Pack, Status, Stepper } from '@/components/lw/kit';
+import { insideOf, Locked, many, priceOf, PriceText, ProductCard } from '@/components/lw/product-card';
 import { saveProductLine } from '@/features/cart/cartThunks';
-import { useSession } from '@/hooks/use-session';
 import { useOrderLock } from '@/hooks/use-order-lock';
-import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { Price } from '@/components/lw/price';
-import { ProductCard } from '@/components/lw/product-card';
-import { Btn } from '@/components/lw/ui';
-import { lineTotal, money, plural } from '@/lib/money';
+import { useSession } from '@/hooks/use-session';
+import { lineTotal, lotOf, money, plural } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import type { ProductCardData } from '@/types';
+import type { ProductCardData, UnitInfo } from '@/types';
 
 /** available: null for visitors who do not see prices; they only get the words in `stock`. */
 type Variant = { id: number; name: string; hex: string | null; available: number | null; stock: string };
+type Fact = { k: string; v: string };
 type Detail = ProductCardData & {
     description: string | null;
     gallery: { src: string; alt: string }[];
-    hasColors: boolean;
     baseUnit: string;
     variants: Variant[];
-    chips: string[];
     offerLink: string | null;
-    specs: { k: string; v: string }[];
-    packaging: { k: string; v: string }[];
-    shipping: { k: string; v: string }[];
-    scentNotes: { title: string; notes: string; color: string }[];
-    isPerfume: boolean;
+    specs: Fact[];
+    packaging: Fact[];
+    shipping: Fact[];
+    scentNotes: { title: string; notes: string }[];
 };
 
 type Props = {
     product: Detail;
     related: ProductCardData[];
+    /** Quantities in the cart: unit id → variant id → quantity. */
     inCart: Record<string, Record<string, number>>;
     breadcrumb: { category: string; categorySlug: string };
 };
 
-/** Product artboards (beads with the color grid; perfume with a single quantity). */
 export default function ProductPage({ product, related, inCart, breadcrumb }: Props) {
-    const { can, auth } = useSession();
-    const dispatch = useAppDispatch();
-    const [img, setImg] = useState(0);
-    const [unitId, setUnitId] = useState<number>(product.defaultUnitId ?? product.units[0]?.id);
-    const [tab, setTab] = useState<'details' | 'packaging' | 'shipping'>('details');
-    const unit = product.units.find((u) => u.id === unitId) ?? product.units[0];
-    const existing = inCart[String(unit?.id)] ?? {};
-    const [qty, setQty] = useState<Record<number, number>>(() => {
-        const start: Record<number, number> = {};
-        Object.entries(existing).forEach(([k, v]) => (start[Number(k)] = v));
-        if (!product.hasColors && Object.keys(start).length === 0 && product.defaultVariantId && unit) {
-            start[product.defaultVariantId] = Math.max(unit.min, unit.step);
-        }
-        return start;
-    });
-    const [busy, setBusy] = useState(false);
-
-    const total = Object.values(qty).reduce((a, b) => a + b, 0);
-    const picked = Object.values(qty).filter((v) => v > 0).length;
-    const price = useMemo(() => (unit ? lineTotal(unit, total) : null), [unit, total]);
-    const inCartAlready = Object.keys(existing).length > 0;
-    const n = product.gallery.length;
-
-    const changeUnit = (id: number) => {
-        setUnitId(id);
-        const next = product.units.find((u) => u.id === id);
-        const prior = inCart[String(id)] ?? {};
-        const start: Record<number, number> = {};
-        Object.entries(prior).forEach(([k, v]) => (start[Number(k)] = v));
-        if (!product.hasColors && Object.keys(start).length === 0 && product.defaultVariantId && next) {
-            start[product.defaultVariantId] = Math.max(next.min, next.step);
-        }
-        setQty(start);
-    };
-
-    // The most a buyer can order of a color: whole steps only (18 packs in stock is one dozen).
-    const maxOf = (variant: Variant) => {
-        if (!unit) return 0;
-        if (variant.available === null) return variant.stock === 'Out of stock' ? 0 : Infinity;
-
-        return Math.floor(variant.available / unit.baseQty / unit.step) * unit.step;
-    };
-
-    const step = (variant: Variant, dir: 1 | -1) => {
-        if (!unit) return;
-        const next = Math.min(maxOf(variant), Math.max(0, (qty[variant.id] ?? 0) + dir * unit.step));
-        setQty({ ...qty, [variant.id]: next });
-    };
-
-    // Products without colors have one stepper, for their one variant.
-    const only = product.variants.find((v) => v.id === product.defaultVariantId);
-
-    const save = () => {
-        if (!unit) return;
-        setBusy(true);
-        void dispatch(saveProductLine({ product_id: product.id, unit_id: unit.id, items: qty, mode: 'set' })).finally(() => setBusy(false));
-    };
-
-    const stepOk = !unit || Object.values(qty).every((q) => q % unit.step === 0);
-    const facts = tab === 'details' ? product.specs : tab === 'packaging' ? product.packaging : product.shipping;
+    const facts: Fact[] = [
+        ...product.scentNotes.map((s) => ({ k: s.title, v: s.notes })),
+        ...product.specs,
+        ...product.packaging,
+        { k: 'Brand', v: product.brand },
+        { k: 'Item number', v: product.itemNumber },
+        ...product.shipping,
+    ];
 
     return (
-        <main className="mx-auto max-w-[1280px] px-4 pt-7 pb-20 md:px-8">
+        <div className="page-wrap pb-[52px]">
             <Head title={product.name} />
-            <div className="text-[13px] text-mute">
-                <Link href="/">Home</Link> / <Link href="/catalog">Catalog</Link> / <Link href={`/catalog/${breadcrumb.categorySlug}`}>{breadcrumb.category}</Link> / {product.itemNumber}
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-start gap-12">
-                {/* Gallery */}
-                <div className="flex min-w-0 flex-[1_1_480px] flex-col-reverse gap-3.5 sm:flex-row">
-                    <div className="flex shrink-0 gap-2.5 overflow-x-auto sm:w-[76px] sm:flex-col">
-                        {product.gallery.map((g, i) => (
-                            <button
-                                key={g.src + i}
-                                type="button"
-                                aria-label={g.alt}
-                                aria-pressed={i === img}
-                                onClick={() => setImg(i)}
-                                className={cn('btn size-[76px] shrink-0 overflow-hidden rounded-[14px] border-2 bg-surface p-0', i === img ? 'border-ink' : 'border-transparent')}
-                            >
-                                <LazyImage src={g.src} alt="" className="size-full object-cover" />
-                            </button>
+            <Crumbs
+                items={[
+                    { label: 'Home', href: '/' },
+                    { label: breadcrumb.category, href: `/catalog/${breadcrumb.categorySlug}` },
+                    { label: product.name },
+                ]}
+            />
+            <div className="product-page mt-6">
+                <Photos photos={product.gallery} name={product.name} />
+                <BuyBox key={product.id} product={product} inCart={inCart} />
+                <div className="stack pdp-details">
+                    <h2>About this product</h2>
+                    {product.description && <p>{product.description}</p>}
+                    <dl className="facts-list">
+                        {facts.map((f) => (
+                            <div key={f.k} className="contents">
+                                <dt>{f.k}</dt>
+                                <dd>{f.v}</dd>
+                            </div>
                         ))}
-                    </div>
-                    <div className={cn('relative aspect-square min-w-0 flex-1 overflow-hidden rounded-3xl', product.isPerfume ? 'bg-[#0E0E0E]' : 'bg-surface')}>
-                        {n > 0 && <LazyImage priority key={img} src={product.gallery[img].src} alt={product.gallery[img].alt} className={cn('size-full animate-fade', product.isPerfume ? 'object-contain' : 'object-cover')} />}
-                        {product.badge && (
-                            <span className="absolute top-4 left-4 rounded-full px-3 py-1.5 text-xs font-semibold text-[#111]" style={{ background: product.badge.color }}>
-                                {product.badge.text}
-                            </span>
-                        )}
-                        {n >= 3 && (
-                            <div className="absolute right-3.5 bottom-3.5 flex items-center gap-2">
-                                <span className="rounded-full bg-white/90 px-3 py-1.5 text-[13px] font-semibold text-[#111]">
-                                    {img + 1} / {n}
-                                </span>
-                                <button type="button" aria-label="Previous photo" onClick={() => setImg((img + n - 1) % n)} className="btn flex size-11 items-center justify-center rounded-full bg-white text-[#111]">
-                                    <ChevronLeft className="size-[18px]" />
-                                </button>
-                                <button type="button" aria-label="Next photo" onClick={() => setImg((img + 1) % n)} className="btn flex size-11 items-center justify-center rounded-full bg-white text-[#111]">
-                                    <ChevronRight className="size-[18px]" />
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Buy box */}
-                <div className="flex min-w-0 flex-[1_1_440px] flex-col gap-[18px]">
-                    <div>
-                        <div className="text-xs font-semibold tracking-[1.2px] text-mute uppercase">
-                            {product.brand} · Item {product.itemNumber}
-                        </div>
-                        <h1 className="mt-2 font-display text-[40px] leading-[1.05] tracking-tight md:text-[52px]">{product.name}</h1>
-                        {product.isPerfume && product.variantsText && (
-                            <div className="mt-3.5 flex flex-wrap gap-2">
-                                {product.variantsText.split(' · ').map((t) => (
-                                    <span key={t} className="rounded-full bg-surface px-3 py-1.5 text-[13px] font-semibold">
-                                        {t}
-                                    </span>
-                                ))}
-                                <span className="rounded-full bg-mint px-3 py-1.5 text-[13px] font-semibold text-[#111]">{product.inStock ? 'In stock' : 'Out of stock'}</span>
-                            </div>
-                        )}
-                        {product.description && <p className="mt-3 text-base leading-relaxed text-mute">{product.description}</p>}
-                        {product.offerLink && (
-                            <Link href="/sales" className="mt-3 inline-flex items-center gap-2 rounded-full bg-blush px-3.5 py-2 text-sm font-semibold text-[#111]">
-                                {product.offerLink} <span aria-hidden>›</span>
-                            </Link>
-                        )}
-                    </div>
-
-                    <div role="radiogroup" aria-label="Sold as" className="flex flex-wrap gap-2.5">
-                        {product.units.map((u) => {
-                            const on = u.id === unitId;
-                            return (
-                                <button
-                                    key={u.id}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={on}
-                                    onClick={() => changeUnit(u.id)}
-                                    className={cn('btn flex-[1_1_150px] rounded-2xl border-[1.5px] px-4 py-3.5 text-left', on ? 'border-ink bg-surface' : 'border-[#D9D8D3] bg-canvas')}
-                                >
-                                    <span className="block text-[15px] font-semibold">By the {u.soldBy}</span>
-                                    <span className="mt-0.5 block text-[13px] text-mute">
-                                        {u.soldBy === 'dozen' ? u.sub : `${u.label} · ${u.sub}`}
-                                    </span>
-                                    <span className="mt-2 block text-xl font-semibold">
-                                        <Price cents={u.effective ?? u.price} was={u.was} suffix={`/ ${u.word}`} />
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    {product.hasColors ? (
-                        <div className="overflow-hidden rounded-[20px] border border-line">
-                            <div className="flex items-center justify-between bg-surface px-[18px] py-3.5">
-                                <span className="text-[15px] font-semibold">Order by color</span>
-                                <span className="text-[13px] text-mute">{unit?.soldBy === 'dozen' ? 'Each color by the dozen' : unit?.onePerVariant ? 'One color per carton' : 'Mix any colors'}</span>
-                            </div>
-                            <div className="grid max-h-[430px] grid-cols-1 overflow-auto sm:grid-cols-2">
-                                {product.variants.map((v) => (
-                                    <div key={v.id} className="flex items-center gap-2.5 border-t border-line py-2 pr-3 pl-[18px] hover:bg-surface">
-                                        <span className="size-[22px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,.12)]" style={{ background: v.hex ?? '#ddd' }} />
-                                        <span className="min-w-0 flex-1 text-sm">
-                                            {v.name}
-                                            <span className={cn('block text-[11px]', v.stock === 'In stock' ? 'text-mute' : 'text-danger')}>{v.stock}</span>
-                                        </span>
-                                        <div className="flex h-9 items-center rounded-full border border-[#D9D8D3]">
-                                            <button type="button" className="btn flex h-[34px] w-8 items-center justify-center" onClick={() => step(v, -1)} aria-label={`Fewer ${v.name}`}>
-                                                <Minus className="size-3.5" />
-                                            </button>
-                                            <span className="min-w-6 text-center text-sm font-semibold">{qty[v.id] ?? 0}</span>
-                                            <button type="button" className="btn flex h-[34px] w-8 items-center justify-center" onClick={() => step(v, 1)} aria-label={`More ${v.name}`} disabled={(qty[v.id] ?? 0) >= maxOf(v)}>
-                                                <Plus className="size-3.5" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                            <BuyFooter
-                                {...{ unit, total, picked, price, busy, stepOk, inCartAlready, save, can, auth }}
-                                label={`${plural(total, unit?.word ?? 'unit', unit?.wordPlural)} · ${plural(picked, 'color')}`}
-                                empty={total === 0}
-                                pick="color"
-                            />
-                        </div>
-                    ) : (
-                        <div className="overflow-hidden rounded-[20px] border border-line">
-                            <div className="flex flex-wrap items-center justify-between gap-3.5 px-[18px] py-4">
-                                <div className="flex h-12 items-center rounded-full border border-[#D9D8D3]">
-                                    <button type="button" className="btn flex size-[46px] items-center justify-center" aria-label="One less" onClick={() => only && step(only, -1)}>
-                                        <Minus className="size-4" />
-                                    </button>
-                                    <span className="min-w-24 text-center text-[15px] font-semibold">{plural(total, unit?.word ?? 'unit', unit?.wordPlural)}</span>
-                                    <button type="button" className="btn flex size-[46px] items-center justify-center" aria-label="One more" disabled={!only || total >= maxOf(only)} onClick={() => only && step(only, 1)}>
-                                        <Plus className="size-4" />
-                                    </button>
-                                </div>
-                            </div>
-                            <BuyFooter {...{ unit, total, picked, price, busy, stepOk, inCartAlready, save, can, auth }} label={unit ? (unit.soldBy === 'dozen' ? `By the dozen · ${unit.sub}` : `${unit.label} · ${unit.sub}`) : ''} empty={total === 0} pick={unit?.soldBy ?? 'unit'} />
-                        </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2">
-                        {product.chips.map((c, i) => (
-                            <span key={c} className={cn('rounded-full px-3.5 py-2 text-[13px]', i === 0 && product.groundOnly ? 'bg-butter font-semibold text-[#111]' : 'bg-surface')}>
-                                {c}
-                            </span>
-                        ))}
-                    </div>
+                    </dl>
                 </div>
             </div>
-
-            {product.scentNotes.length > 0 && (
-                <section className="mt-14">
-                    <h2 className="font-display text-[40px]">How it smells</h2>
-                    <div className="mt-[18px] grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
-                        {product.scentNotes.map((s) => (
-                            <div key={s.title} className="rounded-[22px] p-[22px] text-[#111]" style={{ background: s.color }}>
-                                <div className="text-[13px] font-semibold tracking-[1px]">{s.title}</div>
-                                <div className="mt-2.5 font-display text-[26px] leading-tight">{s.notes}</div>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-            )}
-
-            <section className="mt-14">
-                <div role="tablist" className="flex gap-7 border-b border-line">
-                    {(['details', 'packaging', 'shipping'] as const).map((t) => (
-                        <button
-                            key={t}
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === t}
-                            onClick={() => setTab(t)}
-                            className={cn('border-b-2 pb-3 text-base font-semibold capitalize', tab === t ? 'border-ink text-ink' : 'border-transparent text-mute')}
-                        >
-                            {t}
-                        </button>
-                    ))}
-                </div>
-                <div key={tab} className="mt-[22px] grid animate-fade grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-[18px]">
-                    {facts.map((f) => (
-                        <div key={f.k} className="rounded-[18px] bg-surface p-[18px]">
-                            <div className="text-[13px] text-mute">{f.k}</div>
-                            <div className="mt-1.5 text-base leading-snug font-medium">{f.v}</div>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
             {related.length > 0 && (
-                <section className="mt-16">
-                    <div className="flex items-baseline justify-between">
-                        <h2 className="font-display text-[40px]">{product.isPerfume ? 'More new arrivals' : 'Stock it with'}</h2>
-                        <Link href={`/catalog/${breadcrumb.categorySlug}`} className="text-sm font-semibold underline">
-                            All {breadcrumb.category.toLowerCase()}
-                        </Link>
-                    </div>
-                    <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(230px,1fr))] sm:gap-[18px]">
-                        {related.map((r) => (
-                            <ProductCard key={r.id} product={r} />
+                <section className="mt-12">
+                    <h2>Stores also buy</h2>
+                    <ul className="product-grid one-row mt-6">
+                        {related.map((p) => (
+                            <ProductCard key={p.id} product={p} />
                         ))}
-                    </div>
+                    </ul>
                 </section>
             )}
-        </main>
+        </div>
     );
 }
 
-function BuyFooter({
-    unit,
-    total,
-    price,
-    busy,
-    stepOk,
-    inCartAlready,
-    save,
-    can,
-    auth,
-    label,
-    empty,
-    pick,
-}: {
-    unit: ProductCardData['units'][number] | undefined;
-    total: number;
-    picked: number;
-    price: { total: number; regular: number; free: number } | null;
-    busy: boolean;
-    stepOk: boolean;
-    inCartAlready: boolean;
-    save: () => void;
-    can: { order: boolean; seePrices: boolean };
-    auth: { user: unknown };
-    label: string;
-    empty: boolean;
-    pick: string;
-}) {
-    const lock = useOrderLock();
+function Photos({ photos, name }: { photos: Detail['gallery']; name: string }) {
+    const [at, setAt] = useState(0);
+    const shown = photos[at] ?? photos[0];
+
     return (
-        <div className="flex flex-wrap items-center justify-between gap-3.5 border-t border-line px-[18px] py-4">
-            <div>
-                <div className="text-[13px] text-mute">{label}</div>
-                <div className="text-[26px] font-semibold">
-                    {can.seePrices && price ? (
-                        <>
-                            {money(price.total)}
-                            {price.regular > price.total && <s className="ml-2 text-base font-normal text-mute">{money(price.regular)}</s>}
-                            {price.free > 0 && <span className="ml-2 text-sm font-semibold text-[#1E7A52]">{price.free} free</span>}
-                        </>
-                    ) : (
-                        <span className="blur-price">$000.00</span>
-                    )}
-                </div>
-                {!stepOk && unit && <div className="text-[13px] text-danger">{unit.soldBy === 'dozen' ? 'Sold by the dozen.' : `Sold in steps of ${unit.step}.`}</div>}
+        <div className="stack pdp-photos">
+            <div className="card overflow-hidden p-0!">
+                {shown ? (
+                    <LazyImage
+                        priority
+                        key={shown.src}
+                        src={shown.src}
+                        alt={photos.length > 1 ? `${shown.alt}, photo ${at + 1} of ${photos.length}` : shown.alt}
+                        className="aspect-square w-full bg-canvas object-contain"
+                    />
+                ) : (
+                    <p className="flex aspect-square items-center justify-center text-mute">No photo of {name} yet</p>
+                )}
             </div>
-            {!can.order ? (
-                <Link href={lock?.href ?? '/login'} className="btn inline-flex h-[52px] items-center rounded-full bg-ink px-7 text-[15px] font-semibold text-canvas">
-                    {lock?.label}
-                </Link>
-            ) : empty && !inCartAlready ? (
-                <span className="inline-flex h-[52px] items-center rounded-full bg-[#E6E6E2] px-7 text-[15px] font-semibold text-mute">Pick at least one {pick}</span>
-            ) : (
-                <Btn size="lg" onClick={save} disabled={busy || !stepOk || (unit !== undefined && total > 0 && total < unit.min)}>
-                    {empty ? 'Remove from order' : inCartAlready ? 'Added · update order' : 'Add to order'}
-                </Btn>
+            {photos.length > 1 && (
+                <div className="thumb-row" role="group" aria-label="Photos">
+                    {photos.map((p, i) => (
+                        <button
+                            key={p.src + i}
+                            type="button"
+                            aria-label={`Show photo ${i + 1} of ${photos.length}`}
+                            aria-pressed={i === at}
+                            onClick={() => setAt(i)}
+                        >
+                            <LazyImage src={p.src} alt="" />
+                        </button>
+                    ))}
+                </div>
             )}
         </div>
+    );
+}
+
+/** What the cart holds of one unit; a product without colors starts at the smallest amount. */
+function startOf(product: Detail, unit: UnitInfo | undefined, inCart: Props['inCart']): Record<number, number> {
+    const kept = Object.entries(inCart[String(unit?.id)] ?? {});
+    if (kept.length || product.hasColors || !unit || !product.defaultVariantId) {
+        return Object.fromEntries(kept);
+    }
+
+    return { [product.defaultVariantId]: Math.max(unit.min, unit.step) };
+}
+
+function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] }) {
+    const { can } = useSession();
+    const lock = useOrderLock();
+    const dispatch = useAppDispatch();
+    const [unitId, setUnitId] = useState(product.defaultUnitId ?? product.units[0]?.id);
+    const unit = product.units.find((u) => u.id === unitId) ?? product.units[0];
+    const [qty, setQty] = useState(() => startOf(product, unit, inCart));
+    const [busy, setBusy] = useState(false);
+
+    if (!unit) {
+        return (
+            <div className="stack pdp-buy gap-6">
+                <Title product={product} />
+                <Note tone="wait">
+                    <b>You can’t order this product right now.</b>
+                </Note>
+            </div>
+        );
+    }
+
+    const lot = lotOf(unit);
+    const words = many(unit);
+    const total = Object.values(qty).reduce((a, b) => a + b, 0);
+    const count = total / lot;
+    const kinds = Object.values(qty).filter((n) => n > 0).length;
+    const price = lineTotal(unit, total);
+    const kept = Object.values(inCart[String(unit.id)] ?? {}).reduce((a, b) => a + b, 0);
+    const saved = price ? price.regular - price.total : 0;
+
+    // The most a buyer can order of a color: whole steps only (18 packs in stock is one dozen).
+    const most = (v: Variant) =>
+        v.available === null
+            ? v.stock === 'Out of stock'
+                ? 0
+                : Infinity
+            : Math.floor(v.available / unit.baseQty / unit.step) * unit.step;
+    const change = (v: Variant, by: number) =>
+        setQty((q) => ({ ...q, [v.id]: Math.min(most(v), Math.max(0, (q[v.id] ?? 0) + by * unit.step)) }));
+    const oneOfEach = () =>
+        setQty((q) =>
+            Object.fromEntries(product.variants.map((v) => [v.id, Math.min(most(v), (q[v.id] ?? 0) + unit.step)])),
+        );
+    const choose = (next: UnitInfo) => {
+        setUnitId(next.id);
+        setQty(startOf(product, next, inCart));
+    };
+    const save = () => {
+        setBusy(true);
+        void dispatch(saveProductLine({ product_id: product.id, unit_id: unit.id, items: qty, mode: 'set' })).finally(
+            () => setBusy(false),
+        );
+    };
+
+    const only = product.variants.find((v) => v.id === product.defaultVariantId);
+    const inside = insideOf(unit, product.pieces);
+    const several = product.units.length > 1;
+    const orderable = !lock && product.inStock;
+
+    const send = (
+        <>
+            {price && price.free > 0 && (
+                <p className="mt-2 font-bold text-ok">
+                    {plural(Math.round(price.free / lot), unit.soldBy, words)} free with this offer
+                </p>
+            )}
+            {total > 0 && total < unit.min && (
+                <p className="mt-2 font-bold text-danger">
+                    The smallest amount is {plural(unit.min / lot, unit.soldBy, words)}.
+                </p>
+            )}
+            {!total && !kept ? (
+                <Button big full disabled className="mt-4" icon={ShoppingCart}>
+                    {product.hasColors ? 'Choose at least 1 color' : 'Choose how many'}
+                </Button>
+            ) : (
+                <Button
+                    big
+                    full
+                    className="mt-4"
+                    icon={ShoppingCart}
+                    disabled={busy || (total > 0 && total < unit.min)}
+                    onClick={save}
+                >
+                    {!total
+                        ? 'Remove from my cart'
+                        : kept
+                          ? `Change my cart to ${plural(count, unit.soldBy, words)}`
+                          : `Add ${plural(count, unit.soldBy, words)} to my cart`}
+                </Button>
+            )}
+            {kept > 0 && (
+                <p className="mt-3 text-center text-mute">
+                    You have {plural(kept / lot, unit.soldBy, words)} of this in your cart.
+                </p>
+            )}
+        </>
+    );
+
+    return (
+        <div className="stack pdp-buy gap-6">
+            <Title product={product} />
+
+            {!several && (
+                <div>
+                    {can.seePrices ? (
+                        <PriceText unit={unit} className="big" />
+                    ) : (
+                        <p className="text-[1.3125rem] font-bold">Sold by the {unit.soldBy}</p>
+                    )}
+                    <p className="text-mute tabular-nums">{inside ?? unit.sub}</p>
+                </div>
+            )}
+            <div className="row gap-2 empty:hidden">
+                {product.offerLink ? (
+                    <Deal>{product.offerLink}</Deal>
+                ) : (
+                    !can.seePrices && product.deal && <Deal>{product.deal}</Deal>
+                )}
+                {(!product.hasColors || !product.inStock) && (
+                    <Status tone={product.inStock ? 'ok' : 'bad'}>
+                        {product.inStock ? 'In stock' : 'Out of stock'}
+                    </Status>
+                )}
+                {product.groundOnly && (
+                    <Status tone="off" icon={Truck}>
+                        Ground shipping only
+                    </Status>
+                )}
+            </div>
+
+            {several && (
+                <fieldset className="stack gap-3">
+                    <legend className="mb-3 text-[1.3125rem] font-bold">How do you want to buy it?</legend>
+                    {product.units.map((u) => (
+                        <UnitChoice
+                            key={u.id}
+                            unit={u}
+                            single={product.units.find((x) => x.type === 'single')}
+                            pieces={product.pieces}
+                            piece={product.baseUnit}
+                            checked={u.id === unit.id}
+                            onChoose={() => choose(u)}
+                        />
+                    ))}
+                </fieldset>
+            )}
+
+            {lock && (
+                <section className="card tinted stack gap-3" aria-label="Order this product">
+                    {!can.seePrices && <Locked />}
+                    <div className="row gap-3">
+                        <ButtonLink href={lock.href} big full="phone">
+                            {lock.label}
+                        </ButtonLink>
+                        {lock.href === '/login' && (
+                            <ButtonLink href="/apply" kind="secondary" big full="phone">
+                                Open an account
+                            </ButtonLink>
+                        )}
+                    </div>
+                </section>
+            )}
+
+            {product.hasColors && (
+                <section className="card overflow-hidden p-0!">
+                    <div className="row spread bg-surface p-4">
+                        <h2 className="text-[1.3125rem]">
+                            {orderable
+                                ? `How many ${unit.soldBy === 'dozen' ? 'dozen' : words} of each color?`
+                                : (product.variantsText ?? 'Colors')}
+                        </h2>
+                        {orderable && product.variants.length > 2 && (
+                            <Button kind="secondary" className="small" onClick={oneOfEach}>
+                                Add 1 {unit.soldBy} of every color
+                            </Button>
+                        )}
+                    </div>
+                    <ul className="color-rows">
+                        {product.variants.map((v) => {
+                            const max = most(v);
+                            const few = v.available !== null && max > 0 && v.stock !== 'In stock';
+
+                            return (
+                                <li key={v.id} className={cn((qty[v.id] ?? 0) > 0 && 'on')}>
+                                    <span className="swatch" style={{ background: v.hex ?? undefined }} />
+                                    <div>
+                                        <b>{v.name}</b>
+                                        <span
+                                            className={cn(
+                                                'block text-sm',
+                                                max && v.stock === 'In stock' ? 'text-mute' : 'font-bold text-danger',
+                                            )}
+                                        >
+                                            {max === 0
+                                                ? 'Out of stock'
+                                                : few
+                                                  ? `Only ${plural(max / lot, unit.soldBy, words)} left`
+                                                  : v.stock}
+                                        </span>
+                                    </div>
+                                    {orderable && (
+                                        <Stepper
+                                            value={(qty[v.id] ?? 0) / lot}
+                                            what={v.name}
+                                            unit={unit.soldBy}
+                                            disabled={max === 0}
+                                            atMost={(qty[v.id] ?? 0) >= max}
+                                            onLess={() => change(v, -1)}
+                                            onMore={() => change(v, 1)}
+                                        />
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </section>
+            )}
+
+            {orderable && price && (
+                <section className="card tinted" aria-label="Your choice">
+                    <div className="row spread">
+                        {product.hasColors ? (
+                            <div role="status">
+                                <p className="text-lg font-bold">
+                                    {total
+                                        ? `${plural(count, unit.soldBy, words)} in ${plural(kinds, 'color')}`
+                                        : 'Nothing chosen yet'}
+                                </p>
+                                {lot * unit.baseQty > 1 && total > 0 && (
+                                    <p className="text-mute">
+                                        {total * unit.baseQty} {product.pieces}
+                                    </p>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="stack gap-2">
+                                <span className="font-bold">How many {words}?</span>
+                                {only && (
+                                    <Stepper
+                                        value={count}
+                                        what={product.name}
+                                        unit={unit.soldBy}
+                                        atMost={total >= most(only)}
+                                        onLess={() => change(only, -1)}
+                                        onMore={() => change(only, 1)}
+                                    />
+                                )}
+                            </div>
+                        )}
+                        <p className="text-right">
+                            {!product.hasColors && (
+                                <span className="block text-mute tabular-nums">
+                                    {plural(count, unit.soldBy, words)} × {money(priceOf(unit)?.now)}
+                                </span>
+                            )}
+                            <b className="text-[1.8125rem] tabular-nums">{money(price.total)}</b>
+                            {saved > 0 && <span className="block font-bold text-ok">You save {money(saved)}</span>}
+                        </p>
+                    </div>
+                    {send}
+                </section>
+            )}
+
+            {unit.soldBy === 'dozen' && (
+                <Help title="What does “by the dozen” mean?" open={!lock}>
+                    <div className="row top nowrap gap-5">
+                        <Pack kind="dozen" />
+                        <p>
+                            1 dozen is 12 {product.pieces}
+                            {product.hasColors ? ' of the same color' : ', at one price'}. Press + once and you get 12{' '}
+                            {product.pieces}.{product.hasColors && ' You can order as many colors as you want.'}
+                        </p>
+                    </div>
+                </Help>
+            )}
+            {product.groundOnly && (
+                <Help title="Why is this “ground shipping only”?">
+                    <p>
+                        Perfume contains alcohol, so carriers do not take it by air. An order with perfume travels by
+                        road, in 3 to 5 business days. Express is not available for it.
+                    </p>
+                </Help>
+            )}
+        </div>
+    );
+}
+
+const Title = ({ product }: { product: Detail }) => (
+    <div>
+        <p className="text-mute">
+            {product.brand} · Item {product.itemNumber}
+        </p>
+        <h1 className="mt-2">{product.name}</h1>
+        {!product.hasColors && product.variantsText && <p className="lead mt-2">{product.variantsText}</p>}
+    </div>
+);
+
+/** "By the carton: 24 bottles, $20.25 each. You save $102.00", with the price on the right. */
+function UnitChoice({
+    unit,
+    single,
+    pieces,
+    piece,
+    checked,
+    onChoose,
+}: {
+    unit: UnitInfo;
+    single: UnitInfo | undefined;
+    pieces: string;
+    piece: string;
+    checked: boolean;
+    onChoose: () => void;
+}) {
+    const price = priceOf(unit);
+    const alone = single && priceOf(single);
+    const count = unit.baseQty * lotOf(unit);
+    const singles = single ? single.baseQty * lotOf(single) : 1;
+    const saves = price && alone && unit.id !== single?.id ? Math.round((alone.now / singles) * count) - price.now : 0;
+
+    return (
+        <Choice
+            name="unit"
+            checked={checked}
+            onChange={onChoose}
+            title={`By the ${unit.soldBy}`}
+            hint={
+                <>
+                    {count > 1 ? `${count} ${pieces}` : `1 ${piece}`}
+                    {price && count > 1 && `, ${money(Math.round(price.now / count))} each`}
+                    {saves > 0 && `. You save ${money(saves)}`}
+                </>
+            }
+            right={
+                price && (
+                    <>
+                        {price.was !== null && (
+                            <s className="block text-right font-normal text-mute">
+                                <span className="sr-only">Before: </span>
+                                {money(price.was)}
+                            </s>
+                        )}
+                        {money(price.now)}
+                    </>
+                )
+            }
+        />
     );
 }

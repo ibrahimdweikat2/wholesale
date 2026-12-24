@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Checkout;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\ShippingMethod;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\CardPayments;
@@ -31,34 +32,25 @@ class ConfirmationController extends Controller
             return $this->goTo('/account/orders/'.$order->number);
         }
 
-        $card = $order->payment_method === PaymentMethod::Card;
-        $zelle = $order->payment_method === PaymentMethod::Zelle;
         $paid = $order->status !== OrderStatus::AwaitingPayment;
         $payments = Settings::group('payments');
-
-        $timeline = $card
-            ? [['Placed', 'Just now', true], ['Paid', $paid ? 'Card charged' : 'Processing', $paid], ['Packing', 'Today', false], ['Shipped', 'Tracking by email', false]]
-            : [['Placed', 'Just now', true], ['Awaiting payment', $zelle ? 'Usually same day' : 'Check clearing, 3–5 business days', false], ['Packing', 'After payment', false], ['Shipped', 'Tracking by email', false]];
 
         return $this->page([
             'order' => [
                 'number' => $order->number,
+                'placedOn' => BusinessCalendar::local($order->placed_at)->isSameDay(BusinessCalendar::local(now())) ? 'Today' : BusinessCalendar::local($order->placed_at)->format('F j'),
                 'total' => Money::format($order->total_cents),
                 'method' => $order->payment_method->value,
                 'paid' => $paid,
-                'holdUntil' => $order->hold_expires_at?->setTimezone(BusinessCalendar::timezone())->format('l, M j'),
+                'holdUntil' => $order->hold_expires_at?->setTimezone(BusinessCalendar::timezone())->format('l, F j'),
             ],
-            'doneLine' => match (true) {
-                $card && $paid => 'Payment received. We are packing it now and will email tracking.',
-                $card => 'Your card payment is processing. We will email you as soon as it clears.',
-                $zelle => 'We are holding your stock for '.Settings::get('order_rules.hold_business_days').' business days while the payment arrives.',
-                default => 'We have the photo of your check, so there is nothing to mail. We ship once it clears, usually 3–5 business days.',
-            },
-            'pay' => $zelle ? [
-                'title' => 'PAY WITH ZELLE',
-                'text' => 'Send the amount with Zelle to '.$payments['zelle_handle'].' and put the order number in the memo. We ship as soon as it lands.',
-            ] : null,
-            'timeline' => array_map(fn ($t) => ['name' => $t[0], 'sub' => $t[1], 'done' => $t[2]], $timeline),
+            'pay' => [
+                'zelleTo' => $payments['zelle_handle'],
+                'zelleName' => $payments['zelle_name'],
+                'holdDays' => (int) Settings::get('order_rules.hold_business_days'),
+            ],
+            'pickup' => $order->shipping_method === ShippingMethod::Pickup,
+            'express' => $order->shipping_method === ShippingMethod::Express,
         ]);
     }
 

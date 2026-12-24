@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>AMANA mock-up: How to start buying</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;700&display=swap" rel="stylesheet" />
+        <link rel="stylesheet" href="assets/home-page/app.css" />
+        <style>
+            /* Only for this mock-up: the line above each choice. */
+            .mock-note {
+                padding-top: 34px;
+                padding-bottom: 18px;
+                font-family: 'Segoe UI', Tahoma, sans-serif;
+                color: var(--lw-ink);
+            }
+            .mock-note h1 {
+                font-size: 1.5rem;
+                line-height: 1.4;
+            }
+            .mock-note p {
+                margin-top: 4px;
+                color: var(--lw-muted);
+            }
+
+            /* The three steps with a number, a title and one line of text, the same in every choice. */
+            .step-words {
+                display: flex;
+                gap: 16px;
+                align-items: flex-start;
+            }
+
+            /* A picture of the platform on a phone. It stands on the lower edge of its frame. */
+            .shot-phone {
+                display: flex;
+                justify-content: center;
+                height: 462px;
+                padding: 24px 16px 0;
+                overflow: hidden;
+                background: var(--lw-tint);
+            }
+            .shot-phone span {
+                flex: 0 1 360px;
+                align-self: flex-start;
+                border: 10px solid var(--lw-dark);
+                border-top-width: 20px;
+                border-radius: 34px;
+                background: var(--lw-dark);
+                box-shadow: 0 16px 34px rgb(33 11 44/0.22);
+                position: relative;
+            }
+            .shot-phone span::before {
+                content: '';
+                position: absolute;
+                top: -13px;
+                left: 50%;
+                width: 58px;
+                height: 6px;
+                margin-left: -29px;
+                border-radius: 3px;
+                background: rgb(255 255 255/0.32);
+            }
+            .shot-phone img {
+                display: block;
+                width: 100%;
+                height: auto;
+                border-radius: 14px 14px 0 0;
+            }
+
+            /* A picture of the platform on a computer. */
+            .shot-window {
+                display: block;
+                overflow: hidden;
+                border: 1px solid var(--lw-line);
+                border-radius: 16px;
+                background: var(--lw-canvas);
+                box-shadow: 0 16px 34px rgb(33 11 44/0.14);
+            }
+            .shot-window::before {
+                content: '';
+                display: block;
+                height: 30px;
+                background:
+                    radial-gradient(circle at 20px 50%, rgb(255 255 255/0.45) 4.5px, transparent 5.5px),
+                    radial-gradient(circle at 38px 50%, rgb(255 255 255/0.45) 4.5px, transparent 5.5px),
+                    radial-gradient(circle at 56px 50%, rgb(255 255 255/0.45) 4.5px, transparent 5.5px), var(--lw-dark);
+            }
+            .shot-window img {
+                display: block;
+                width: 100%;
+                height: auto;
+            }
+
+            /* 1. Three cards */
+            .how-cards .card {
+                display: flex;
+                flex-direction: column;
+                padding: 0;
+                overflow: hidden;
+            }
+            .how-cards .step-words {
+                padding: 22px 22px 26px;
+            }
+
+            /* 2. One row for every step */
+            .how-rows {
+                display: grid;
+                gap: 44px;
+            }
+            .how-rows li {
+                display: grid;
+                grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+                gap: 56px;
+                align-items: center;
+            }
+            .how-rows li:nth-child(even) {
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+            }
+            .how-rows li:nth-child(even) .shot-window {
+                order: 2;
+            }
+            .how-rows h3 {
+                font-size: 1.625rem;
+                line-height: 1.25;
+            }
+            .how-rows p {
+                font-size: 1.1875rem;
+            }
+
+            /* 3. Press a step, see its picture */
+            .how-pick {
+                position: relative;
+                display: grid;
+                gap: 14px;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+                column-gap: 36px;
+                align-content: center;
+            }
+            .how-pick li {
+                display: contents;
+            }
+            .how-pick button {
+                grid-column: 1;
+                padding: 20px;
+                border: 1.5px solid var(--lw-line);
+                border-radius: 14px;
+                background: var(--lw-canvas);
+                color: inherit;
+                font: inherit;
+                text-align: left;
+                cursor: pointer;
+                transition: background-color 0.3s;
+            }
+            .how-pick button:hover {
+                background: var(--lw-tint);
+            }
+            .how-pick button b {
+                display: block;
+                font-size: 1.25rem;
+                line-height: 1.3;
+            }
+            .how-pick button[aria-expanded='true'] {
+                border: 3px solid var(--lw-link);
+                padding: 18.5px;
+                background: var(--lw-canvas);
+            }
+            .how-pick button[aria-expanded='false'] .number-badge {
+                background: var(--lw-tint);
+                color: var(--lw-ink);
+            }
+            .how-pick .shot-window {
+                grid-column: 2;
+                grid-row: 1 / span 3;
+                align-self: center;
+                animation: how-in 0.5s ease;
+            }
+            .how-pick .shot-window[hidden] {
+                display: none;
+            }
+            @keyframes how-in {
+                from {
+                    opacity: 0;
+                }
+            }
+
+            @media (width <= 73.75rem) {
+                .shot-phone {
+                    height: 380px;
+                    padding: 24px 14px 0;
+                }
+                .how-rows li {
+                    gap: 32px;
+                }
+            }
+            @media (width <= 56.25rem) {
+                .shot-phone {
+                    height: 440px;
+                }
+                .how-rows {
+                    gap: 36px;
+                }
+                .how-rows li,
+                .how-rows li:nth-child(even),
+                .how-pick {
+                    grid-template-columns: minmax(0, 1fr);
+                    gap: 18px;
+                }
+                .how-rows li:nth-child(even) .shot-window {
+                    order: 0;
+                }
+                .how-pick {
+                    gap: 12px;
+                }
+                .how-pick .shot-window {
+                    grid-column: 1;
+                    grid-row: auto;
+                    margin-bottom: 10px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .how-pick .shot-window {
+                    animation: none;
+                }
+            }
+        </style>
+    </head>
+    <body class="font-sans antialiased">
+        <main>
+            <div class="page-wrap mock-note" lang="ar" dir="rtl">
+                <h1>الخيار 1: ثلاث بطاقات، وفي كل بطاقة صورة (أنصح به)</h1>
+                <p>الخطوات الثلاث تظهر معًا في شاشة واحدة، بدون أي ضغط.</p>
+            </div>
+            <section class="section tinted">
+                <div class="page-wrap">
+                    <h2 id="t1">How to start buying</h2>
+                    <ol class="grid-3 how-cards mt-6" data-steps="cards"></ol>
+                    <a class="btn full-phone mt-6" href="#t1"><span>Open an account</span></a>
+                </div>
+            </section>
+
+            <div class="page-wrap mock-note" lang="ar" dir="rtl">
+                <h1>الخيار 2: صف لكل خطوة، وبجانبه صورة كبيرة</h1>
+                <p>أكبر الصور حجمًا، لكن القسم أطول ويحتاج نزولًا في الصفحة.</p>
+            </div>
+            <section class="section tinted">
+                <div class="page-wrap">
+                    <h2 id="t2">How to start buying</h2>
+                    <ol class="how-rows mt-6" data-steps="rows"></ol>
+                    <a class="btn full-phone mt-8" href="#t2"><span>Open an account</span></a>
+                </div>
+            </section>
+
+            <div class="page-wrap mock-note" lang="ar" dir="rtl">
+                <h1>الخيار 3: اضغط على الخطوة فتظهر صورتها</h1>
+                <p>أقصر قسم مع صورة كبيرة، لكن الزائر يرى صورة واحدة فقط إلا إذا ضغط.</p>
+            </div>
+            <section class="section tinted">
+                <div class="page-wrap">
+                    <h2 id="t3">How to start buying</h2>
+                    <ol class="how-pick mt-6" data-steps="pick"></ol>
+                    <a class="btn full-phone mt-6" href="#t3"><span>Open an account</span></a>
+                </div>
+            </section>
+        </main>
+        <script>
+            const STEPS = [
+                {
+                    title: 'Tell us about your store',
+                    text: 'Fill in one short form. It takes about 3 minutes. You need your EIN (tax number).',
+                    alt: 'The registration form with a store name, a tax number and the kind of store filled in.',
+                },
+                {
+                    title: 'We check it',
+                    text: 'We email you within 1 business day. Then you can see every price.',
+                    alt: 'The page “We are checking your store”: the form is sent, the check is going on, the prices come next.',
+                },
+                {
+                    title: 'Order and pay',
+                    text: 'Pay by card, Zelle or check. We ship when your payment is confirmed.',
+                    alt: 'The checkout question “How do you want to pay?” with card, Zelle and check.',
+                },
+            ];
+            const picture = (s, i, kind) =>
+                `<img src="assets/how-to-start/step-${i + 1}-${kind}.webp" alt="${s.alt}" width="${kind === 'phone' ? 340 : 680}" height="${kind === 'phone' ? 470 : 400}" />`;
+            const badge = (i) => `<span class="number-badge" aria-hidden="true">${i + 1}</span>`;
+            const words = (s, i) =>
+                `<div class="step-words">${badge(i)}<div><h3>${s.title}</h3><p class="mt-2">${s.text}</p></div></div>`;
+            const fill = (name, html) => (document.querySelector(`[data-steps=${name}]`).innerHTML = STEPS.map(html).join(''));
+
+            fill('cards', (s, i) => `<li class="card"><div class="shot-phone"><span>${picture(s, i, 'phone')}</span></div>${words(s, i)}</li>`);
+            fill('rows', (s, i) => `<li><div class="shot-window">${picture(s, i, 'wide')}</div>${words(s, i)}</li>`);
+            fill(
+                'pick',
+                (s, i) =>
+                    `<li><button type="button" class="step-words" aria-expanded="${!i}" aria-controls="pick-${i}">${badge(i)}<span><b>${s.title}</b><span class="mt-2 block">${s.text}</span></span></button><div class="shot-window" id="pick-${i}" ${i ? 'hidden' : ''}>${picture(s, i, 'wide')}</div></li>`,
+            );
+            const buttons = [...document.querySelectorAll('.how-pick button')];
+            buttons.forEach((button) =>
+                button.addEventListener('click', () =>
+                    buttons.forEach((b) => {
+                        b.setAttribute('aria-expanded', b === button);
+                        document.getElementById(b.getAttribute('aria-controls')).hidden = b !== button;
+                    }),
+                ),
+            );
+        </script>
+    </body>
+</html>

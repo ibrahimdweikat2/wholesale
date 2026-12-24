@@ -16,13 +16,4 @@ enum ShippingMethod: string
             self::Pickup => 'Pick up at the warehouse',
         };
     }
-
-    public function shortLabel(): string
-    {
-        return match ($this) {
-            self::Ground => 'Ground',
-            self::Express => 'Express',
-            self::Pickup => 'Pickup',
-        };
-    }
 }

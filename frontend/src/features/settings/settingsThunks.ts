@@ -6,7 +6,6 @@ import { toApiError } from '@/lib/api-error';
 import { settingsApi } from './settingsApi';
 
 export const fetchProfile = createScreenThunk('profile', () => settingsApi.getProfile());
-export const fetchSecurity = createScreenThunk('security', () => settingsApi.getSecurity());
 
 /** Saves the profile, then refreshes the session (the header shows the name and the verified state). */
 export const updateProfile = createAppAsyncThunk(

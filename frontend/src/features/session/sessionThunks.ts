@@ -1,10 +1,12 @@
 import { createApiThunk } from '@/features/api';
-import { rememberShell } from './rememberedShell';
+import { applyTheme, rememberShell } from './rememberedShell';
 import { sessionApi } from './sessionApi';
+import { triedColors } from './tryColors';
 
 export const fetchSession = createApiThunk('session/fetch', async () => {
     const session = await sessionApi.getSession();
     rememberShell(session);
+    applyTheme(triedColors()?.vars ?? session.theme.vars);
 
     return session;
 });

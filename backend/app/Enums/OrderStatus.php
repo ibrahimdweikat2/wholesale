@@ -26,9 +26,9 @@ enum OrderStatus: string
     public function buyerLabel(): string
     {
         return match ($this) {
-            self::AwaitingPayment => 'Awaiting payment',
-            self::Paid, self::Packing => 'Processing',
-            self::Shipped => 'Shipped',
+            self::AwaitingPayment => 'Waiting for payment',
+            self::Paid, self::Packing => 'Packing',
+            self::Shipped => 'On the way',
             self::Delivered => 'Delivered',
             self::Cancelled => 'Cancelled',
         };
@@ -43,18 +43,6 @@ enum OrderStatus: string
             self::Shipped => 'ship',
             self::Delivered => 'done',
             self::Cancelled => 'cancelled',
-        };
-    }
-
-    public function color(): string
-    {
-        return match ($this) {
-            self::AwaitingPayment => '#FCDCC5',
-            self::Paid => '#E3E8D0',
-            self::Packing => '#F6EBB5',
-            self::Shipped => '#D3E6F7',
-            self::Delivered => '#CDEFE3',
-            self::Cancelled => '#E6E6E2',
         };
     }
 

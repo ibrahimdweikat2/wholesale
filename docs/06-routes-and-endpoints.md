@@ -12,7 +12,7 @@ below are written **without** the `/api` prefix, because they are also the paths
 - **Access** failures are 401 (not signed in), 403 with an optional `redirect`, 409 (already signed in, on apply/invitation
   screens), 423 (confirm the password first).
 - Files opened in a browser tab stay in `routes/web.php` without the prefix: `GET /documents/{document}/file` (signed) and
-  `GET /admin/orders/{order}/packing-slip`. Any other page visited on the API host redirects to the React app.
+  `GET /admin/orders/{order}/packing-slip`, `GET /admin/orders/packing-slips` and `GET /payments/{payment}/check-photo`. Any other page visited on the API host redirects to the React app.
 
 ## 1. Middleware groups
 
@@ -40,7 +40,9 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | GET | `/catalog/{category:slug?}` | `Storefront\CatalogController@index` | `storefront/catalog` (query: `q`, `sort`, `brand[]`, `sold_as[]`, `bead_size[]`, `color[]`, `in_stock`, `on_sale`, `page`) |
 | GET | `/products/{product:slug}` | `Storefront\ProductController@show` | `storefront/product` |
 | GET | `/sales` | `Storefront\SalesController@index` | `storefront/sales` (query: `kind`) |
-| GET | `/search/suggest` | `Storefront\SearchController@suggest` | **JSON**: top 8 products/brands for the header search box |
+| GET | `/brands` | `Storefront\BrandController` | `storefront/brands`: brands with a product in the store |
+
+`/help` and `/quick-order` are screens without data of their own: they use the session.
 
 ## 3. Auth and apply
 
@@ -54,21 +56,24 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | POST | `/apply` | `Auth\ApplyController@store` | `guest-only:reapply`, `throttle:apply`; a declined store gets a new application on the same account; otherwise creates the company, owner user and application; logs the user in; `redirect: /account` |
 | GET | `/invitations/{token}` | `Auth\InvitationController@show` | Accept a team invite and set a password |
 | POST | `/invitations/{token}` | `Auth\InvitationController@store` | A removed buyer with a verified address gets the same account back |
-| PATCH | `/settings/profile` | `Settings\ProfileController@update` | Any signed-in user, 10 per hour. Body `name`, `email`; a new `email` needs `current_password` |
+| GET/PATCH | `/settings/profile` | `Settings\ProfileController` | Any signed-in user, 10 changes per hour. Body `name`, `email`; a new `email` needs `current_password` |
+| PUT | `/settings/password` | `Settings\SecurityController@update` | From the same screen; body `current_password`, `password`, `password_confirmation`. `GET /settings/security` still answers, but no screen uses it |
 
 ## 4. Buyer account (`auth`, `buyer`)
 
 | Method | URI | Controller@action | Notes |
 |---|---|---|---|
-| GET | `/account` | `Account\DashboardController` | Redirects to orders when approved; otherwise `account/pending` |
+| GET | `/account` | `Account\AccountController@show` | Redirects to orders when approved; otherwise `account/pending` |
 | GET | `/account/orders` | `Account\OrderController@index` | `account/orders/index` (query: `status`) |
 | GET | `/account/orders/{order}` | `Account\OrderController@show` | policy `view` |
-| POST | `/account/orders/{order}/reorder` | `Account\ReorderController` | `can-order`; flash lists skipped or capped items |
+| POST | `/account/orders/{order}/reorder` | `Account\OrderController@reorder` | `can-order`; the toast lists skipped or capped items |
+| POST | `/account/orders/{order}/sent` | `Account\OrderController@sent` | "I sent the money" of an unpaid Zelle order; the second time changes nothing |
+| POST | `/account/orders/{order}/cancel` | `Account\OrderController@cancel` | Unpaid Zelle and check orders ([05 §8.1](05-business-rules.md#81-order)); otherwise 422 |
 | GET/POST/PUT/DELETE | `/account/addresses[/{address}]` | `Account\AddressController` | resource |
 | GET | `/account/documents` | `Account\DocumentController@index` | |
 | POST | `/account/documents` | `Account\DocumentController@store` | `throttle:certificates`; upload a certificate; moves `info_requested` → `pending`. 422 with 5 waiting |
 | GET | `/account/documents/{document}/file` | `Account\DocumentController@file` | Redirects to a 5-minute signed URL |
-| GET/POST/DELETE | `/account/team[/{user}]` | `Account\TeamController` | Owner only (policy). POST: `throttle:team-invitations`, approved store and verified email (`canInvite`) |
+| GET/POST/DELETE | `/account/team[/{user}]` | `Account\TeamController` | Changes: owner only. POST: body `name`, `email`, `access` (`member` or `owner`), `throttle:team-invitations`, approved store and verified email (`canInvite`) |
 | DELETE | `/account/team/invitations/{invitation}` | `Account\TeamController@cancelInvitation` | Owner only; own store, not accepted yet |
 
 ## 5. Cart and checkout (`auth`, `buyer`, `can-order`)
@@ -79,7 +84,8 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | POST | `/cart/lines` | `Cart\CartLineController@store` | Body: `product_id`, `selling_unit_id`, `items: [{variant_id, quantity}]`. Merges with an identical line |
 | PATCH | `/cart/lines/{line}` | `Cart\CartLineController@update` | Body: `quantity` or `items[]`; step and stock validated |
 | DELETE | `/cart/lines/{line}` | `Cart\CartLineController@destroy` | |
-| POST | `/cart/quick-order` | `Cart\QuickOrderController@store` | Body: `lines` (text) **or** `file` (CSV). Returns per-line results in `quickOrder` |
+| POST | `/cart/quick-order/check` | `Cart\QuickOrderController@check` | Body: `lines` (text) **or** `file` (CSV). Reads the list and puts nothing in the cart: product, amount, price, the problem in words and similar item numbers per line |
+| POST | `/cart/quick-order` | `Cart\QuickOrderController@store` | The same body; good lines go to the cart. Per-line results in `quickOrder` |
 | GET | `/checkout` | `Checkout\CheckoutController@show` | Redirects to `/cart` below the minimum |
 | POST | `/checkout` | `Checkout\CheckoutController@store` | Body: `address_id` or `new_address{}`, `shipping_method`, `payment_method`, `po_number`, `warehouse_note`, `check_photo` (image, required for checks). Zelle/check: `redirect` to the confirmation. Card: `redirect` to `/checkout/orders/{order}/pay`, whose JSON holds `clientSecret` |
 | POST | `/account/orders/{order}/check-photo` | `Account\OrderController@checkPhoto` | `check_photo` (image): add or replace it until the check is deposited |
@@ -92,22 +98,25 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | Method | URI | Controller@action | Middleware / notes |
 |---|---|---|---|
 | GET | `/admin` | `Admin\OverviewController` | |
-| GET | `/admin/orders` | `Admin\OrderController@index` | `fulfilment`; query `status`, `q`, `selected` |
-| GET | `/admin/orders/{order}` | `Admin\OrderController@show` | `fulfilment`; partial reload into the detail panel |
+| GET | `/admin/orders` | `Admin\OrderController@index` | `fulfilment`; query `status` (`pack` when empty; `await`, `shipped`, `delivered`, `cancelled`, `all`), `q` (looks through every order), `selected` (one order) |
 | POST | `/admin/orders/{order}/transition` | `Admin\OrderController@transition` | `fulfilment`; body `expected_status` (required: the status on the screen), `carrier`, `tracking`. Marking paid needs `admin` |
-| POST | `/admin/orders/{order}/extend-hold` | `Admin\OrderHoldController` | Re-reserves stock |
-| GET | `/admin/orders/{order}/packing-slip` | `Admin\PackingSlipController` | `fulfilment`; PDF stream |
+| POST | `/admin/orders/{order}/extend-hold` | `Admin\OrderController@extendHold` | Re-reserves stock |
+| POST | `/admin/orders/{order}/cancel` | `Admin\OrderController@cancel` | body `reason` (required) |
+| GET | `/admin/orders/{order}/packing-slip` | `Admin\OrderController@packingSlip` | `fulfilment`; PDF stream (browser route) |
+| GET | `/admin/orders/packing-slips` | `Admin\OrderController@packingSlips` | `fulfilment`; one PDF with every order to pack (browser route) |
 | GET | `/admin/applications` | `Admin\ApplicationController@index` | query `tab`, `selected` |
-| POST | `/admin/applications/{application}/approve` | `Admin\ApplicationDecisionController@approve` | body `checklist{}` |
+| POST | `/admin/applications/{application}/approve` | `Admin\ApplicationController@approve` | body `checklist{}` |
 | POST | `/admin/applications/{application}/request-document` | `…@requestDocument` | body `note` |
 | POST | `/admin/applications/{application}/decline` | `…@decline` | body `note` (required) |
-| GET | `/admin/documents/{document}/file` | `Admin\DocumentFileController` | 5-minute signed URL |
+| GET | `/documents/{document}/file` | `DocumentFileController` | Browser route, signed for 5 minutes; the link comes with the store, customer or documents screen |
 | GET | `/admin/payments` | `Admin\PaymentController@index` | query `tab` |
-| POST | `/admin/payments/{payment}/advance` | `Admin\PaymentAdvanceController` | body `expected_status` (required: the status on the screen), `reference`; Zelle waiting→paid; check waiting→received (deposited)→cleared |
+| POST | `/admin/payments/{payment}/advance` | `Admin\PaymentController@advance` | body `expected_status` (required: the status on the screen), `reference` (required for a check, optional for Zelle); Zelle waiting→paid; check waiting→received (deposited)→cleared |
+| POST | `/admin/payments/{payment}/remind` | `Admin\PaymentController@remind` | body `about` (`money` or `photo`); an email to the store, once in 20 hours |
 | GET | `/admin/customers` | `Admin\CustomerController@index` | query `status` (`review` = a renewed certificate waits), `q`, `selected` |
 | POST | `/admin/certificates/{document}/accept` · `/reject` | `Admin\CustomerController` | Certificates sent after approval; body `expires_at` · `note` (required) |
 | PATCH | `/admin/customers/{company}` | `Admin\CustomerController@update` | private note |
-| POST | `/admin/customers/{company}/hold` · `/reactivate` | `Admin\CustomerHoldController` | body `reason` (hold) |
+| POST | `/admin/customers/{company}/hold` · `/reactivate` | `Admin\CustomerController` | body `reason` (hold) |
+| POST | `/admin/customers/{company}/ask-certificate` | `Admin\CustomerController@askCertificate` | Email that asks for a new certificate, once in 20 hours |
 | GET | `/admin/settings` | `Admin\SettingsController@edit` | |
 | PUT | `/admin/settings` | `Admin\SettingsController@update` | Validated per group; busts the cache. `tax_rates`: `{state: percent}`, null removes a rate |
 | POST | `/admin/team/invitations` | `Admin\SettingsController@invite` | Role `super_admin`: only by a super admin |
@@ -119,17 +128,21 @@ A reached limit answers **429**; the app shows "Too many attempts".
 | Method | URI | Controller | Notes |
 |---|---|---|---|
 | GET/POST | `/admin/products`, `/admin/products/create` | `Admin\ProductController` | index / create / store (`status` = `active` or `draft`) |
-| GET/PUT/DELETE | `/admin/products/{product}[/edit]` | `Admin\ProductController` | DELETE = archive |
-| POST | `/admin/products/{product}/media` | `Admin\ProductMediaController@store` | Multipart; also `PATCH …/media/order`, `DELETE …/media/{media}` |
-| POST | `/admin/products/{product}/stock` | `Admin\StockAdjustmentController` | body `variant_id`, `delta`, `reason`, `note` |
+| GET/PUT/DELETE | `/admin/products/{product}[/edit]` | `Admin\ProductController` | DELETE = archive. Photos and stock are saved with the form (multipart) |
 | GET/POST/PUT/DELETE | `/admin/categories[/{category}]` | `Admin\CategoryController` | |
+| POST | `/admin/categories/{category}/move` | `Admin\CategoryController@move` | body `by`: −1 up, 1 down, among categories with the same parent |
 | GET/POST/PUT/DELETE | `/admin/brands[/{brand}]` | `Admin\BrandController` | Logo upload |
-| GET/POST/PUT | `/admin/offers[/{offer}]` | `Admin\OfferController` | |
-| POST | `/admin/offers/{offer}/toggle` | `Admin\OfferToggleController` | Pause or resume |
-| GET | `/admin/top-bar` | `Admin\TopBarController@edit` | |
-| POST | `/admin/top-bar` | `Admin\TopBarController@publish` | Creates a new message row; earlier rows become history |
-| GET/PUT | `/admin/appearance` | `Admin\AppearanceController` | `staff:super`; body `palette` ∈ the 9 keys |
-| GET | `/admin/visitors` | `Admin\VisitorController` | `staff:super`; visitors today and per month |
+| GET/POST/PUT | `/admin/offers[/{offer}]` | `Admin\OfferController` | `poster` (yes/no): the offer's ready poster on the home page |
+| POST | `/admin/offers/{offer}/toggle` | `Admin\OfferController@toggle` | Pause or resume |
+| GET/PUT | `/admin/home-page` | `Admin\HomePageController` | Posters and category pictures; PUT saves order, switches, the pictures and `look` (the picture of all products, null = the ready one) |
+| POST | `/admin/home-page/pictures` | `Admin\HomePageController@uploadPicture` | `picture` and `size` (`computer`, `phone` or `look`: all products); answers its path for the next PUT |
+| GET | `/admin/home-page/poster/{poster?}` | `Admin\HomePageController@poster` | The offers with their ready words, and one poster to change |
+| POST/PUT/DELETE | `/admin/home-page/posters[/{poster}]` | `Admin\HomePageController` | Multipart; `image` and `image_phone` for an own poster |
+| GET | `/admin/top-bar` | `Admin\ContentController@topBar` | Current message, earlier ones, categories and products to link to |
+| POST | `/admin/top-bar` | `Admin\ContentController@publishTopBar` | body `text` (≤ 80), `link`, `linkId`, `linkText`, `endsOn`, `live`. A new row; earlier rows become history |
+| GET/PUT | `/admin/appearance` | `Admin\ContentController` | `staff:super`; body `palette` ∈ the 9 keys. GET sends the variables of every set, to try one |
+| GET | `/admin/visitors` | `Admin\VisitorController` | `staff:super`; query `period` (`7`, `30`, `year`): people, the days before, new stores and orders; then the months |
+| GET | `/admin/server` | `Admin\ServerController` | `staff:super`; use of processor, memory and disks, and what the server runs |
 | GET/POST | `/admin/backups` | `Admin\BackupController` | `staff:super`; list and status, or ask for a backup |
 | POST | `/admin/backups/{backup}/{part}/link` | `Admin\BackupController@link` | `staff:super`; body `password`; answers a link for 2 minutes. `part` is `database` or `files` |
 | GET | `/admin/backups/{backup}/{part}` (browser route) | `Admin\BackupController@download` | `staff:super`, signed, only for the person who asked |
@@ -148,7 +161,7 @@ CSRF is excluded for this route only. The signature is verified with the webhook
 
 | Policy | Rules |
 |---|---|
-| `OrderPolicy` | Buyer: `view` own company's orders. Staff: `view` all; `transition` per [05 §8.1](05-business-rules.md#81-order) roles; `cancel` admin only |
+| `OrderPolicy` | Buyer: `view` own company's orders. Staff: `view` all; `transition` per [05 §8.1](05-business-rules.md#81-order) roles; `cancel` admin, or the store itself before it paid |
 | `CompanyPolicy` | Buyer owner: `update` own, `manageTeam`. Admin: `view`, `hold`, `note` |
 | `ApplicationPolicy` | Admin: `decide` (not packing-only) |
 | `BusinessDocumentPolicy` | Owner/member of the same company or admin: `view`; owner: `create` |
@@ -158,7 +171,7 @@ CSRF is excluded for this route only. The signature is verified with the webhook
 
 ## 10. React app conventions
 
-- **Shared data:** `GET /api/session` (see [02 §5](02-screen-inventory.md#5-shared-ui-every-buyer-page)), loaded once at
+- **Shared data:** `GET /api/session` (see [02 §5](02-screen-inventory.md#5-shared-by-every-screen)), loaded once at
   start-up and after sign-in/out. Admin sidebar counters come from `GET /api/admin/counts`, so they never slow a screen.
 - **List + detail screens** (Admin orders, applications, customers): selecting a row changes `?selected=` and keeps the page
   mounted while the new data loads.

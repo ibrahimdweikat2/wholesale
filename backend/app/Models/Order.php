@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Enums\ShippingMethod;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Collection;
@@ -81,6 +82,23 @@ class Order extends Model
         return $this->belongsTo(Company::class);
     }
 
+    /** The next step is the store's: send the Zelle payment, finish the card payment or add the photo of the check. */
+    public function waitsForBuyer(): bool
+    {
+        return $this->status === OrderStatus::AwaitingPayment && match ($this->payment_method) {
+            PaymentMethod::Card => true,
+            PaymentMethod::Zelle => $this->payment?->buyer_sent_at === null,
+            PaymentMethod::Check => $this->payment?->check_photo === null,
+        };
+    }
+
+    /** Only while no money is on its way: a Zelle payment that was not sent, or a check that was not deposited. */
+    public function buyerMayCancel(): bool
+    {
+        return $this->status === OrderStatus::AwaitingPayment && $this->payment_method->isOffline()
+            && $this->payment?->status === PaymentStatus::Waiting && $this->payment->buyer_sent_at === null;
+    }
+
     /** @return BelongsTo<User, $this> */
     public function placedBy(): BelongsTo
     {
@@ -146,9 +164,6 @@ class Order extends Model
     /** Line count and unit summary, for example "4 lines · 116 units". */
     public function itemsSummary(): string
     {
-        $lines = $this->lines;
-        $units = (int) $lines->sum('quantity');
-
-        return $lines->count().' '.($lines->count() === 1 ? 'line' : 'lines').' · '.$units.' '.($units === 1 ? 'unit' : 'units');
+        return $this->lines->count().' '.($this->lines->count() === 1 ? 'product' : 'products');
     }
 }

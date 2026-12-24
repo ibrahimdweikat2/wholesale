@@ -1,23 +1,45 @@
-import { BadgePercent, LayoutGrid, LogOut, Package, Search, Star } from 'lucide-react';
-import { useState } from 'react';
-import { useLocation } from 'react-router';
-import { useAppDispatch } from '@/app/hooks';
+import type { LucideIcon } from 'lucide-react';
+import {
+    BadgePercent,
+    CircleHelp,
+    ClipboardList,
+    ListPlus,
+    LogIn,
+    Search,
+    ShieldCheck,
+    ShoppingCart,
+} from 'lucide-react';
+import type { FormEvent, MouseEvent } from 'react';
+import { useLocation, useSearchParams } from 'react-router';
 import { Link } from '@/components/link';
+import { AccountMenu } from '@/components/lw/account-menu';
+import { CategoryMenu } from '@/components/lw/category-menu';
+import { useContact } from '@/components/lw/contact';
+import { ButtonLink } from '@/components/lw/kit';
+import { Logo } from '@/components/lw/logo';
 import { HeaderActionsSkeleton } from '@/components/skeletons';
-import { logout } from '@/features/auth/authThunks';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { useSession, useSessionKnown } from '@/hooks/use-session';
 import { useVisit } from '@/hooks/use-visit';
-import { Logo } from '@/components/lw/logo';
-import { cn } from '@/lib/utils';
+import { money } from '@/lib/money';
+import { payWords, telHref, upper } from '@/lib/store-text';
 
-/** Header links from `lg` (1024 px) up. On phones and tablets the BottomNav takes their place (ADR-030). */
-const NAV = [
-    { href: '/catalog', label: 'Catalog', icon: LayoutGrid },
-    { href: '/sales', label: 'Sales', icon: BadgePercent, pill: true },
-    { href: '/#best', label: 'Best sellers', icon: Star },
-];
+/** First Tab on every page: jumps over the menu. It moves the focus without changing the address. */
+export function SkipLink() {
+    const skip = (e: MouseEvent) => {
+        e.preventDefault();
+        const main = document.getElementById('main');
+        main?.focus();
+        main?.scrollIntoView();
+    };
 
+    return (
+        <a className="skip-link" href="#main" onClick={skip}>
+            Skip to the main content
+        </a>
+    );
+}
+
+/** The one line above the header (Admin → Top message). */
 export function TopBar() {
     const { topBar } = useSession();
     const home = useLocation().pathname === '/';
@@ -26,190 +48,236 @@ export function TopBar() {
     }
 
     return (
-        <div className="px-6 py-2.5 text-center text-[13px]" style={{ background: topBar.bg, color: topBar.fg }}>
-            <span className="hidden md:inline">{topBar.text}</span>
-            <span className="md:hidden">{topBar.mobile}</span>
-            {topBar.link && topBar.linkText && (
-                <Link href={topBar.link} className="ml-2 font-semibold underline">
-                    {topBar.linkText}
-                </Link>
-            )}
+        <div
+            className="announcement"
+            role="region"
+            aria-label="Announcement"
+            style={{ background: topBar.bg, color: topBar.fg }}
+        >
+            <span className="hidden desk:inline">{topBar.text}</span>
+            <span className="desk:hidden">{topBar.mobile}</span>{' '}
+            {topBar.link && topBar.linkText && <Link href={topBar.link}>{topBar.linkText}</Link>}
         </div>
     );
 }
 
-export function StoreHeader({ minimal = false }: { minimal?: boolean }) {
-    const { auth, can, cartCount } = useSession();
-    const known = useSessionKnown();
-    const url = useLocation().pathname;
+const HeaderLogo = () => (
+    <Link href="/" className="header-logo" aria-label="AMANA, home page">
+        <Logo />
+    </Link>
+);
+
+function SearchForm() {
     const visit = useVisit();
-    const mobile = useIsMobile();
-    const [q, setQ] = useState('');
-    const user = auth.user;
-    const dispatch = useAppDispatch();
-    const [leaving, setLeaving] = useState(false);
-
-    const signOut = () => {
-        setLeaving(true);
-        void dispatch(logout()).finally(() => setLeaving(false));
-    };
-
-    const search = (e: React.FormEvent) => {
+    const [params] = useSearchParams();
+    const words = useLocation().pathname.startsWith('/catalog') ? (params.get('q') ?? '') : '';
+    const search = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        visit('/catalog', q ? { q } : {});
+        const q = String(new FormData(e.currentTarget).get('q') ?? '').trim();
+        visit('/catalog', { q });
     };
 
-    if (minimal) {
+    return (
+        <form className="search-form" role="search" onSubmit={search}>
+            <input
+                key={words}
+                type="search"
+                name="q"
+                defaultValue={words}
+                aria-label="Search by product name, brand or item number"
+                placeholder="Name or item number"
+            />
+            <button type="submit">
+                <Search size={22} aria-hidden />
+                <span>Search</span>
+            </button>
+        </form>
+    );
+}
+
+/** Who is signed in, and the cart. Phones have these in the bottom menu. */
+function HeaderActions() {
+    const { auth, can, cartTotal } = useSession();
+    const known = useSessionKnown();
+
+    if (!known) {
+        return <HeaderActionsSkeleton />;
+    }
+    if (!auth.user) {
         return (
-            <header className="border-b border-line">
-                <div className="mx-auto flex max-w-[1180px] items-center justify-between gap-5 px-4 py-3.5 md:px-8">
-                    <Link href="/" aria-label="AMANA home">
-                        <Logo className="h-11 md:h-[52px]" />
-                    </Link>
-                    <span className="inline-flex items-center gap-2 text-[13px] text-mute">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                            <rect x="4" y="10" width="16" height="11" rx="2" />
-                            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-                        </svg>
-                        Secure checkout
+            <>
+                <Link className="header-link" href="/login">
+                    <LogIn size={26} aria-hidden />
+                    <span>
+                        Sign in<span>See prices</span>
                     </span>
-                </div>
-            </header>
+                </Link>
+                <ButtonLink href="/apply">Open an account</ButtonLink>
+            </>
         );
     }
 
-    const right = !known ? (
-        <HeaderActionsSkeleton />
-    ) : (
-        <div className="flex items-center gap-3">
-            {!user && (
-                <>
-                    <Link href="/login" className="btn hidden h-11 items-center rounded-full border border-ink px-[18px] text-sm font-medium sm:inline-flex">
-                        Sign in
-                    </Link>
-                    <Link href="/apply" className="btn inline-flex h-11 items-center rounded-full bg-acc px-[18px] text-sm font-semibold text-on-acc">
-                        Apply<span className="hidden lg:inline">&nbsp;for an account</span>
-                    </Link>
-                </>
+    return (
+        <>
+            <AccountMenu />
+            {can.staff && (
+                <ButtonLink href={can.packingOnly ? '/admin/orders' : '/admin'} icon={ShieldCheck}>
+                    Back office
+                </ButtonLink>
             )}
-            {user && can.staff && (
-                <Link href="/admin" className="btn inline-flex h-11 items-center rounded-full border border-ink px-[18px] text-sm font-semibold">
-                    Admin
-                </Link>
+            {can.order && (
+                <ButtonLink href="/cart" icon={ShoppingCart} className="tabular-nums">
+                    {cartTotal ? `Cart · ${money(cartTotal)}` : 'Cart'}
+                </ButtonLink>
             )}
-            {user && !can.staff && (
-                <>
-                    <Link href="/account" className="hidden text-sm font-medium hover:underline md:inline">
-                        {user.company?.name ?? user.name}
-                    </Link>
-                    <Link
-                        href={can.order ? '/cart' : '/account'}
-                        className="btn inline-flex h-11 items-center gap-2 rounded-full bg-ink px-4 text-sm font-semibold text-canvas"
-                        aria-label={`Your order, ${cartCount} lines`}
-                    >
-                        Order
-                        <span className="inline-flex size-[22px] items-center justify-center rounded-full bg-canvas text-xs text-ink">{cartCount}</span>
-                    </Link>
-                </>
-            )}
-            {user && (
-                <button
-                    type="button"
-                    onClick={signOut}
-                    disabled={leaving}
-                    aria-label="Sign out"
-                    title="Sign out"
-                    className="btn hidden h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-ink text-sm font-medium md:inline-flex xl:px-4"
-                >
-                    <LogOut className="size-4" aria-hidden />
-                    <span className="hidden xl:inline">Sign out</span>
-                </button>
-            )}
-        </div>
+        </>
+    );
+}
+
+type NavItem = { href: string; label: string; icon?: LucideIcon };
+
+const LEFT: NavItem[] = [
+    { href: '/', label: 'Home' },
+    { href: '/catalog', label: 'All products' },
+];
+const RIGHT: NavItem[] = [
+    { href: '/sales', label: 'Sales', icon: BadgePercent },
+    { href: '/quick-order', label: 'Quick order', icon: ListPlus },
+    { href: '/help', label: 'Help', icon: CircleHelp },
+];
+const JOIN: NavItem = { href: '/apply', label: 'Wholesale registration', icon: ClipboardList };
+
+export function StoreHeader() {
+    const { auth } = useSession();
+    const known = useSessionKnown();
+    const path = useLocation().pathname;
+    const link = (n: NavItem) => (
+        <Link key={n.href} href={n.href} aria-current={path === n.href ? 'page' : undefined}>
+            {n.icon && <n.icon size={20} aria-hidden />}
+            {n.label}
+        </Link>
     );
 
     return (
-        <header className="border-b border-line bg-canvas">
-            {/* Phones and tablets: one row, logo and search. The links and account actions are in the BottomNav. */}
-            <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-3 px-4 py-2.5 md:gap-5 md:px-8 md:py-3.5">
-                <Link href="/" aria-label="AMANA home">
-                    <Logo className="h-10 md:h-[52px]" />
+        <header className="site-header">
+            <div className="page-wrap header-row">
+                <HeaderLogo />
+                <Link className="header-link desk:hidden" href="/help">
+                    <CircleHelp size={26} aria-hidden />
+                    Help
                 </Link>
-                <nav aria-label="Main" className="hidden items-center gap-4 text-sm font-medium lg:flex">
-                    {NAV.map((n) => (
-                        <Link
-                            key={n.href}
-                            href={n.href}
-                            aria-current={url.startsWith(n.href) ? 'page' : undefined}
-                            className={cn(
-                                'inline-flex items-center gap-1.5',
-                                n.pill ? '-my-1.5 rounded-full bg-blush px-3 py-1.5 text-[#111]' : 'hover:underline',
-                                url.startsWith(n.href) && 'underline',
-                            )}
-                        >
-                            <n.icon className="size-4" aria-hidden />
-                            {n.label}
-                        </Link>
-                    ))}
-                    {user && !can.staff && (
-                        <Link
-                            href="/account/orders"
-                            aria-current={url.startsWith('/account/orders') ? 'page' : undefined}
-                            className={cn('inline-flex items-center gap-1.5 hover:underline', url.startsWith('/account/orders') && 'underline')}
-                        >
-                            <Package className="size-4" aria-hidden />
-                            Orders
-                        </Link>
-                    )}
-                </nav>
-                <form onSubmit={search} className="flex h-11 min-w-0 flex-[1_1_120px] items-center gap-2.5 rounded-full bg-surface px-4 text-sm text-mute md:flex-[1_1_140px]">
-                    <Search className="size-[18px] shrink-0" aria-hidden />
-                    <input
-                        aria-label="Search the catalog"
-                        value={q}
-                        onChange={(e) => setQ(e.target.value)}
-                        placeholder={mobile ? 'Search products' : 'Search by product, brand or item no.'}
-                        className="w-full bg-transparent text-ink outline-none placeholder:text-mute"
-                    />
-                </form>
-                <div className="hidden lg:block">{right}</div>
+                <SearchForm />
+                <div className="hidden items-center gap-[26px] desk:flex">
+                    <HeaderActions />
+                </div>
+            </div>
+            <nav className="page-wrap hidden desk:block" aria-label="Main menu">
+                <div className="main-nav">
+                    {LEFT.map(link)}
+                    <CategoryMenu />
+                    {link({ href: '/brands', label: 'Brands' })}
+                    <span className="nav-space" />
+                    {/* A store that has an account does not need to register again. */}
+                    {known && !auth.user && link(JOIN)}
+                    {RIGHT.map(link)}
+                </div>
+            </nav>
+        </header>
+    );
+}
+
+/** Checkout, sign-in and registration: nothing that leads away, only the way to a person. */
+export function PlainHeader() {
+    const { phone } = useContact();
+
+    return (
+        <header className="site-header">
+            <div className="page-wrap header-row">
+                <HeaderLogo />
+                <span className="hidden flex-1 desk:block" />
+                <Link className="header-link" href="/help">
+                    <CircleHelp size={26} aria-hidden />
+                    <span>Need help?{phone && <span className="max-desk:hidden!">Call {phone}</span>}</span>
+                </Link>
             </div>
         </header>
     );
 }
 
 export function StoreFooter() {
+    const { auth, can, store } = useSession();
+    const { phone, email } = useContact();
+    const pay = payWords(store);
+    const account = auth.user
+        ? can.staff
+            ? [
+                  ['/admin/orders', 'Back office'],
+                  ['/settings/profile', 'My account'],
+              ]
+            : [
+                  ['/account/orders', 'My orders'],
+                  ['/account/addresses', 'Addresses'],
+              ]
+        : [
+              ['/apply', 'Open an account'],
+              ['/login', 'Sign in'],
+          ];
+    const shop = [
+        ['/catalog', 'All products'],
+        ['/brands', 'Brands'],
+        ['/sales', 'Sales'],
+        ['/quick-order', 'Quick order'],
+    ];
+    const list = (links: string[][]) => (
+        <ul>
+            {links.map(([href, label]) => (
+                <li key={href}>
+                    <Link href={href} className="text-link underline">
+                        {label}
+                    </Link>
+                </li>
+            ))}
+        </ul>
+    );
+
     return (
-        <footer className="bg-dark text-on-dark">
-            <div className="mx-auto flex max-w-[1280px] flex-wrap justify-between gap-12 px-4 pt-16 pb-8 md:px-8">
-                <div className="flex-[1_1_300px]">
-                    <Logo onDark sizes="240px" className="h-[77px]" />
-                    <p className="mt-6 max-w-[320px] text-[15px] opacity-75">Cosmetics wholesale for independent stores and salons across the US.</p>
+        <footer className="site-footer">
+            <div className="page-wrap">
+                <div className="footer-columns">
+                    <div className="stack">
+                        <Logo className="h-[66px] self-start" sizes="210px" />
+                        <p>Wholesale beauty for stores and salons in the United States. For business buyers only.</p>
+                    </div>
+                    <nav aria-label="Shop">
+                        <h2>Shop</h2>
+                        {list(shop)}
+                    </nav>
+                    <nav aria-label="Account">
+                        <h2>Your account</h2>
+                        {list([...account, ['/help', 'Help']])}
+                    </nav>
+                    <div>
+                        <h2>{phone || email ? 'Talk to us' : 'Paying'}</h2>
+                        <ul>
+                            {phone && (
+                                <li>
+                                    <a href={telHref(phone)} className="text-link underline">
+                                        {phone}
+                                    </a>
+                                </li>
+                            )}
+                            {email && (
+                                <li>
+                                    <a href={`mailto:${email}`} className="break-all text-link underline">
+                                        {email}
+                                    </a>
+                                </li>
+                            )}
+                        </ul>
+                        {pay && <p className="text-sm">{upper(`pay by ${pay}.`)}</p>}
+                        <p className="mt-2 text-sm text-mute">© {new Date().getFullYear()} AMANA</p>
+                    </div>
                 </div>
-                <div className="flex flex-wrap gap-14 text-[15px]">
-                    <div className="flex flex-col gap-2.5">
-                        <b className="font-semibold">Shop</b>
-                        <Link href="/catalog" className="opacity-80 hover:underline">Catalog</Link>
-                        <Link href="/sales" className="opacity-80 hover:underline">Sales</Link>
-                        <Link href="/#reorder" className="opacity-80 hover:underline">Quick order</Link>
-                    </div>
-                    <div className="flex flex-col gap-2.5">
-                        <b className="font-semibold">Account</b>
-                        <Link href="/apply" className="opacity-80 hover:underline">Apply</Link>
-                        <Link href="/login" className="opacity-80 hover:underline">Sign in</Link>
-                        <Link href="/account/orders" className="opacity-80 hover:underline">My orders</Link>
-                    </div>
-                    <div className="flex flex-col gap-2.5">
-                        <b className="font-semibold">Help</b>
-                        <Link href="/#apply" className="opacity-80 hover:underline">Shipping and returns</Link>
-                        <Link href="/#apply" className="opacity-80 hover:underline">Payment terms</Link>
-                        <Link href="/#apply" className="opacity-80 hover:underline">Contact sales</Link>
-                    </div>
-                </div>
-            </div>
-            <div className="mx-auto flex max-w-[1280px] flex-wrap justify-between gap-3 px-4 pb-8 text-[13px] opacity-70 md:px-8">
-                <span>© {new Date().getFullYear()} AMANA. For business buyers only.</span>
-                <span>We accept card, Zelle and check</span>
             </div>
         </footer>
     );
