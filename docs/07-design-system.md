@@ -144,6 +144,10 @@ Little and short: the swipers slide, messages fade in, and the photo of a catego
 `.photo-zoom`). A category card has no other hover effect: no colored border and no underline. There are no effects while scrolling. Everything stands still under
 `prefers-reduced-motion: reduce`, and the swipers then do not move by themselves.
 
+On the product page the main photo has a round lens under the mouse (`.photo-lens`, 200 px). It shows the part below it up to 2 times bigger, from the same file, and never
+bigger than the file itself: a photo of 1,240 px or more gets the full 2 times on a computer, one of 800 px gets 1.3 times, and one of 620 px has no lens. So product photos
+should be 1500 × 1500. There is no lens for fingers, and nothing is written only there: it is an extra for the eye.
+
 ## 6. Accessibility rules (mandatory, WCAG 2.2 AA)
 
 - Real `<button>`, `<a href>`, `<input>` with a `<label>`, `<fieldset>/<legend>`, `role="switch"`, `aria-current` in menus, one `<h1>` per page.

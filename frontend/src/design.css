@@ -1114,6 +1114,35 @@ details.help.white {
 .pdp-photos img {
     width: 100%;
 }
+/* The round lens under the mouse: its middle is the point of the photo that the mouse is on. A light and a dark ring,
+   so its edge shows on every photo. */
+.photo-lens {
+    position: relative;
+}
+.photo-lens.on {
+    cursor: crosshair;
+}
+.photo-lens .lens {
+    position: absolute;
+    width: 200px;
+    height: 200px;
+    margin: -100px 0 0 -100px;
+    border: 3px solid var(--lw-canvas);
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--lw-canvas);
+    box-shadow:
+        0 0 0 2px var(--lw-accent),
+        0 6px 20px rgb(33 11 44/0.28);
+    pointer-events: none;
+}
+.photo-lens .lens img {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    max-width: none;
+    object-fit: contain;
+}
 .product-grid.one-row > li:nth-child(n + 5) {
     display: none;
 }

@@ -1,5 +1,5 @@
 import { ShoppingCart, Truck } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type PointerEvent } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
@@ -101,12 +101,10 @@ function Photos({ photos, name }: { photos: Detail['gallery']; name: string }) {
         <div className="stack pdp-photos">
             <div className="card overflow-hidden p-0!">
                 {shown ? (
-                    <LazyImage
-                        priority
+                    <PhotoWithLens
                         key={shown.src}
                         src={shown.src}
                         alt={photos.length > 1 ? `${shown.alt}, photo ${at + 1} of ${photos.length}` : shown.alt}
-                        className="aspect-square w-full bg-canvas object-contain"
                     />
                 ) : (
                     <p className="flex aspect-square items-center justify-center text-mute">No photo of {name} yet</p>
@@ -125,6 +123,52 @@ function Photos({ photos, name }: { photos: Detail['gallery']; name: string }) {
                             <LazyImage src={p.src} alt="" />
                         </button>
                     ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** How much bigger the lens shows the photo. Below the least it would show nothing new, so it stays away. */
+const LENS = { most: 2, least: 1.2 };
+
+/** The main photo. Under the mouse a round lens shows a small part of it bigger, from the same file. */
+function PhotoWithLens({ src, alt }: { src: string; alt: string }) {
+    const [lens, setLens] = useState<{ x: number; y: number; width: number; height: number; zoom: number } | null>(
+        null,
+    );
+
+    const follow = (e: PointerEvent<HTMLDivElement>) => {
+        const photo = e.currentTarget.querySelector('img');
+        // A finger has no hover: on a phone the lens would only hide the photo.
+        if (e.pointerType !== 'mouse' || !photo) {
+            return setLens(null);
+        }
+        const { left, top, width, height } = photo.getBoundingClientRect();
+        // Never bigger than the file itself, or the lens shows a blurred photo. It is 1 pixel until it has loaded.
+        const zoom = Math.min(LENS.most, Math.max(photo.naturalWidth / width, photo.naturalHeight / height));
+        setLens(zoom < LENS.least ? null : { x: e.clientX - left, y: e.clientY - top, width, height, zoom });
+    };
+
+    return (
+        <div
+            className={cn('photo-lens', lens && 'on')}
+            onPointerEnter={follow}
+            onPointerMove={follow}
+            onPointerLeave={() => setLens(null)}
+        >
+            <LazyImage priority src={src} alt={alt} className="aspect-square w-full bg-canvas object-contain" />
+            {lens && (
+                <div className="lens" aria-hidden style={{ left: lens.x, top: lens.y }}>
+                    <img
+                        src={src}
+                        alt=""
+                        style={{
+                            width: lens.width * lens.zoom,
+                            height: lens.height * lens.zoom,
+                            translate: `${-lens.x * lens.zoom}px ${-lens.y * lens.zoom}px`,
+                        }}
+                    />
                 </div>
             )}
         </div>
