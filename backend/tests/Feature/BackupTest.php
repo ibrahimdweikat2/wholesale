@@ -2,8 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\CheckBackupKey;
 use App\Models\AuditLog;
+use App\Models\Company;
+use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\SeedsDemo;
@@ -43,9 +47,9 @@ class BackupTest extends TestCase
         }
     }
 
-    private function serverSays(string $state, string $at = 'now', string $reason = ''): void
+    private function serverSays(string $state, string $at = 'now', string $reason = '', string $key = ''): void
     {
-        file_put_contents("$this->dir/backups/status.json", json_encode(['state' => $state, 'at' => now()->parse($at)->getTimestamp(), 'reason' => $reason, 'cloud' => '']));
+        file_put_contents("$this->dir/backups/status.json", json_encode(['state' => $state, 'at' => now()->parse($at)->getTimestamp(), 'reason' => $reason, 'cloud' => '', 'key' => $key]));
     }
 
     private function link(string $id = self::ID, string $part = 'database', string $password = 'password'): string
@@ -154,6 +158,34 @@ class BackupTest extends TestCase
             $status = $this->postJson("/api/admin/backups/$path/link", ['password' => 'password'])->status();
             $this->assertContains($status, [404, 405], $path); // 405: with a slash in it, it is no address of ours
         }
+    }
+
+    public function test_the_page_knows_whether_the_last_backup_holds_the_key(): void
+    {
+        $this->backup(self::ID);
+        $this->getJson('/api/admin/backups')->assertJsonPath('status.key', false);
+        $this->serverSays('done');
+        $this->getJson('/api/admin/backups')->assertJsonPath('status.key', false);
+        $this->serverSays('done', key: 'locked');
+        $this->getJson('/api/admin/backups')->assertJsonPath('status.key', true);
+
+        // A server where the setup did not run since this was added.
+        file_put_contents("$this->dir/backups/status.json", json_encode(['state' => 'done', 'at' => time(), 'reason' => '', 'cloud' => '']));
+        $this->getJson('/api/admin/backups')->assertJsonPath('status.state', 'done')->assertJsonPath('status.key', false);
+    }
+
+    public function test_a_restore_notices_another_app_key(): void
+    {
+        $company = Company::firstOrFail();
+        $company->update(['ein' => '12-3456789']);
+        $this->artisan('backup:check-key')->assertExitCode(0);
+
+        $other = new Encrypter(random_bytes(32), (string) config('app.cipher'));
+        DB::table('companies')->where('id', $company->id)->update(['ein' => $other->encryptString('12-3456789')]);
+        $this->artisan('backup:check-key')->doesntExpectOutputToContain('12-3456789')->assertExitCode(CheckBackupKey::OTHER_KEY);
+
+        DB::table('companies')->update(['ein' => null]);
+        $this->artisan('backup:check-key')->assertExitCode(0);
     }
 
     public function test_a_server_without_the_setup_says_so(): void

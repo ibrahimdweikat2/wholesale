@@ -271,7 +271,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Demo accounts | Known password, one super admin: the seeder refuses to make them unless `APP_ENV` is `local`. The first super admin of a server comes from `php artisan admin:invite` |
 | Packages | Run `composer audit` and `npm audit` before every release |
 | Server page | `App\Services\ServerInfo` reads /proc, /sys and /etc/os-release as files and starts no program ([ADR-033](10-decisions-and-open-questions.md)). Off Linux only the disk is shown |
-| Backups | Made by hand by the super admin ([ADR-031](10-decisions-and-open-questions.md)); the 5 newest are kept. The site only leaves a request file, systemd runs the backup as root |
+| Backups | Made by hand by the super admin ([ADR-031](10-decisions-and-open-questions.md)); the 5 newest are kept. The site only leaves a request file, systemd runs the backup as root. A full backup holds the APP_KEY, locked with a password that only root can read; `sudo amana restore` puts a backup back ([ADR-042](10-decisions-and-open-questions.md)) |
 
 ## 10. Environments and deployment
 

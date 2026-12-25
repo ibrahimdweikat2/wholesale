@@ -37,7 +37,9 @@ class Backups
     }
 
     /**
-     * @return array{state: 'idle'|'waiting'|'stuck'|'running'|'done'|'failed', at: CarbonImmutable|null, reason: string|null, cloud: string|null}
+     * "key": the last backup holds the APP_KEY, locked with the backup password.
+     *
+     * @return array{state: 'idle'|'waiting'|'stuck'|'running'|'done'|'failed', at: CarbonImmutable|null, reason: string|null, cloud: string|null, key: bool}
      */
     public function status(): array
     {
@@ -46,22 +48,22 @@ class Backups
         if (is_file($request)) {
             $at = CarbonImmutable::createFromTimestamp((int) @filemtime($request));
 
-            return ['state' => $at->lt(now()->subMinutes(self::START_MINUTES)) ? 'stuck' : 'waiting', 'at' => $at, 'reason' => null, 'cloud' => null];
+            return ['state' => $at->lt(now()->subMinutes(self::START_MINUTES)) ? 'stuck' : 'waiting', 'at' => $at, 'reason' => null, 'cloud' => null, 'key' => false];
         }
 
         $file = $this->dir().'/status.json';
         $saved = is_readable($file) ? json_decode((string) file_get_contents($file), true) : null;
         $state = is_array($saved) ? ($saved['state'] ?? null) : null;
         if (! is_array($saved) || ! in_array($state, ['running', 'done', 'failed'], true)) {
-            return ['state' => 'idle', 'at' => null, 'reason' => null, 'cloud' => null];
+            return ['state' => 'idle', 'at' => null, 'reason' => null, 'cloud' => null, 'key' => false];
         }
 
         $at = CarbonImmutable::createFromTimestamp((int) ($saved['at'] ?? 0));
         if ($state === 'running' && $at->lt(now()->subHours(self::RUN_HOURS))) {
-            return ['state' => 'failed', 'at' => $at, 'reason' => 'stopped', 'cloud' => null];
+            return ['state' => 'failed', 'at' => $at, 'reason' => 'stopped', 'cloud' => null, 'key' => false];
         }
 
-        return ['state' => $state, 'at' => $at, 'reason' => $saved['reason'] ?? null, 'cloud' => $saved['cloud'] ?? null];
+        return ['state' => $state, 'at' => $at, 'reason' => $saved['reason'] ?? null, 'cloud' => $saved['cloud'] ?? null, 'key' => ($saved['key'] ?? null) === 'locked'];
     }
 
     /**

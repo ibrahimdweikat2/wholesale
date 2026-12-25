@@ -8,6 +8,8 @@ sudo amana artisan <command>   Run an artisan command, for example: sudo amana a
 sudo amana reload              Apply changes made in the .env file
 sudo amana rollback            Go back to the previous release (the database stays as it is)
 sudo amana backup              Back up the database and the uploaded files now
+sudo amana backup-password     Choose the password that locks the APP_KEY in the backups (once)
+sudo amana restore [time]      Put a backup back. Without a time it shows the list and asks
 sudo amana release <file>      Install an upload (deploy/deploy.mjs calls this)
 TEXT
 }
@@ -23,6 +25,9 @@ RELEASES=$APP_DIR/releases
 SHARED=$APP_DIR/shared
 KEEP_RELEASES=5
 KEEP_BACKUPS=5
+# The APP_KEY goes into every full backup, locked with this password. Only root can read it.
+BACKUP_PASSWORD=/etc/amana-backup.pass
+KEY_FILE=app-key.enc
 
 as_app() { runuser -u amana -- env HOME=/var/lib/amana "$@"; }
 
@@ -39,6 +44,8 @@ restart_services() {
     systemctl reload php-fpm
     systemctl restart amana-queue
 }
+
+database_client() { "$(command -v mariadb || command -v mysql)" --defaults-file=/etc/amana-mysql.cnf "$@"; }
 
 has_certificate() { [[ -e /etc/letsencrypt/live/amana/fullchain.pem ]]; }
 
@@ -58,17 +65,44 @@ healthy() {
 
 # Read by the Backups page of the site (backend/app/Services/Backups.php).
 backup_status() {
-    printf '{"state":"%s","at":%s,"reason":"%s","cloud":"%s"}\n' "$1" "$(date +%s)" "${2:-}" "${3:-}" >"$BACKUP_DIR/status.json.new"
+    printf '{"state":"%s","at":%s,"reason":"%s","cloud":"%s","key":"%s"}\n' "$1" "$(date +%s)" "${2:-}" "${3:-}" "${4:-}" >"$BACKUP_DIR/status.json.new"
     chgrp amana "$BACKUP_DIR/status.json.new"
     mv -f "$BACKUP_DIR/status.json.new" "$BACKUP_DIR/status.json"
 }
 
-# "backup" makes a full backup, "backup database" the one before an update. A subshell: umask and trap stay in here.
+# Locks or opens the key with a password: key_cipher -pass … -in … -out …. The options must stay the same, or the keys in
+# old backups cannot be opened.
+key_cipher() { openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 "$@"; }
+
+lock_key() { grep -m 1 '^APP_KEY=.' "$SHARED/.env" | key_cipher -salt -pass "file:$BACKUP_PASSWORD" -out "$1"; }
+
+backup_password() {
+    local first second
+    cat <<'TEXT'
+The APP_KEY opens the tax numbers of the stores. From now on every full backup holds it, locked with a password.
+Choose at least 12 characters and keep them in a password manager, not next to the backups. Nobody can find this
+password again for you. Backups that you made before keep the password of that time.
+TEXT
+    IFS= read -rsp "Backup password (you do not see what you type): " first
+    echo
+    IFS= read -rsp "The same again: " second
+    echo
+    [[ $first == "$second" ]] || die "The two are not the same. Nothing was changed."
+    [[ ${#first} -ge 12 ]] || die "Use at least 12 characters. Nothing was changed."
+    (umask 077 && printf '%s\n' "$first" >"$BACKUP_PASSWORD.new")
+    mv -f "$BACKUP_PASSWORD.new" "$BACKUP_PASSWORD"
+    echo "Saved. Now make a new backup, and download it: sudo amana backup, or Admin > Backups."
+}
+
+# "backup" makes a full backup, "backup database" the one before an update or a restore ("keep" then deletes no old
+# ones). A subshell: umask and trap stay in here.
 backup() (
     full=yes
     if [[ ${1:-} == database ]]; then full=no; fi
     stamp=
     cloud=
+    key=
+    work=
     reason=error
     # The site (group amana) may read the backups, to download them, but not change them.
     umask 027
@@ -103,7 +137,14 @@ backup() (
     fi
     if [[ $full == yes ]]; then
         part=$BACKUP_DIR/files-$stamp.tar.gz
-        tar -czf "$part.part" -C "$SHARED/storage" app
+        locked=()
+        if [[ -s $BACKUP_PASSWORD ]]; then
+            work=$(mktemp -d)
+            lock_key "$work/$KEY_FILE"
+            locked=(-C "$work" "$KEY_FILE")
+            key=locked
+        fi
+        tar -czf "$part.part" -C "$SHARED/storage" app "${locked[@]}"
         chgrp amana "$part.part"
         mv "$part.part" "$part"
         if [[ -n $BACKUP_S3 ]]; then
@@ -114,28 +155,38 @@ backup() (
             fi
         fi
     fi
-    prune_backups
+    if [[ ${2:-} != keep ]]; then prune_backups; fi
     echo "Backup $stamp is in $BACKUP_DIR"
+    if [[ $full == yes && -z $key ]]; then
+        echo "It does NOT hold the APP_KEY, which opens the tax numbers of the stores. Run once: sudo amana backup-password"
+    fi
 )
 
 # Half a backup is removed again: nobody should count on it.
 backup_ended() {
+    if [[ -n $work ]]; then rm -rf "$work"; fi
     if [[ $1 -ne 0 && -n $stamp ]]; then
         rm -f "${BACKUP_DIR:?}/database-$stamp.sql.gz" "${BACKUP_DIR:?}/database-$stamp.sql.gz.part" \
             "${BACKUP_DIR:?}/files-$stamp.tar.gz" "${BACKUP_DIR:?}/files-$stamp.tar.gz.part"
     fi
     if [[ $full == yes ]]; then
-        if [[ $1 -eq 0 ]]; then backup_status done '' "$cloud"; else backup_status failed "$reason"; fi
+        if [[ $1 -eq 0 ]]; then backup_status done '' "$cloud" "$key"; else backup_status failed "$reason"; fi
     fi
+}
+
+# The times of all backups, newest first.
+backup_stamps() {
+    local file
+    for file in "$BACKUP_DIR"/{database,files}-*.gz; do
+        if [[ $file =~ -([0-9]{8}-[0-9]{6})\.(sql|tar)\.gz$ ]]; then echo "${BASH_REMATCH[1]}"; fi
+    done | sort -ru
 }
 
 # Keeps the newest full backups and, apart from them, the newest ones made by updates. By number, not by age: backups
 # are made by hand, so the only one may be old.
 prune_backups() {
-    local file stamp full=0 updates=0
-    for file in "$BACKUP_DIR"/{database,files}-*.gz; do
-        if [[ $file =~ -([0-9]{8}-[0-9]{6})\.(sql|tar)\.gz$ ]]; then echo "${BASH_REMATCH[1]}"; fi
-    done | sort -ru | while read -r stamp; do
+    local stamp full=0 updates=0
+    backup_stamps | while read -r stamp; do
         if [[ -e $BACKUP_DIR/files-$stamp.tar.gz ]]; then
             full=$((full + 1))
             if [[ $full -le $KEEP_BACKUPS ]]; then continue; fi
@@ -145,6 +196,176 @@ prune_backups() {
         fi
         rm -f "${BACKUP_DIR:?}/files-$stamp.tar.gz" "${BACKUP_DIR:?}/database-$stamp.sql.gz"
     done
+}
+
+# Shows the backups and asks for one. The answer goes to $stamp.
+choose_backup() {
+    local stamps number=0 parts choice
+    mapfile -t stamps < <(backup_stamps)
+    [[ ${#stamps[@]} -gt 0 ]] || die "There is no backup in $BACKUP_DIR."
+    echo "The backups, newest first. The times are UTC, as in the names of the files you download:"
+    for stamp in "${stamps[@]}"; do
+        number=$((number + 1))
+        parts="data and photos"
+        if [[ ! -e $BACKUP_DIR/files-$stamp.tar.gz ]]; then parts="data only (made before an update or a restore)"; fi
+        if [[ ! -e $BACKUP_DIR/database-$stamp.sql.gz ]]; then parts="photos only"; fi
+        printf '%3s)  %s-%s-%s %s:%s   %s   %s\n' "$number" "${stamp:0:4}" "${stamp:4:2}" "${stamp:6:2}" "${stamp:9:2}" "${stamp:11:2}" "$stamp" "$parts"
+    done
+    read -rp "Which one? Write its number: " choice
+    [[ $choice =~ ^[0-9]{1,3}$ ]] && ((10#$choice >= 1 && 10#$choice <= ${#stamps[@]})) || die "There is no backup with that number. Nothing was changed."
+    stamp=${stamps[10#$choice - 1]}
+}
+
+# Puts a backup in the place of what is there now. What it replaces is backed up first.
+restore() {
+    local stamp=${1:-} database files file name answer saved now=
+    [[ -s $SHARED/.env && -e $APP_DIR/current/backend/artisan ]] || die "Install the site first: bash deploy/here.sh"
+
+    # The files that the site lets you download have "amana-" before their name.
+    for file in "$BACKUP_DIR"/amana-*.gz; do
+        name=${file##*/amana-}
+        if [[ $name =~ ^(database-[0-9]{8}-[0-9]{6}\.sql|files-[0-9]{8}-[0-9]{6}\.tar)\.gz$ && ! -e $BACKUP_DIR/$name ]]; then
+            mv "$file" "$BACKUP_DIR/$name"
+            chown root:amana "$BACKUP_DIR/$name"
+            chmod 640 "$BACKUP_DIR/$name"
+        fi
+    done
+
+    if [[ -z $stamp ]]; then choose_backup; fi
+    [[ $stamp =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "Write the time like 20261225-225345, or nothing to see the list."
+    database=$BACKUP_DIR/database-$stamp.sql.gz
+    files=$BACKUP_DIR/files-$stamp.tar.gz
+    [[ -e $database ]] || database=
+    [[ -e $files ]] || files=
+    [[ -n $database$files ]] || die "There is no backup $stamp in $BACKUP_DIR."
+    [[ -z $database || $INSTALL_DATABASE == yes ]] || die "The database is not on this server, so it has backups of its own."
+
+    say "Checking backup $stamp"
+    if [[ -n $database ]]; then
+        gunzip -c "$database" | tail -n 3 | grep '^-- Dump completed' >/dev/null || die "$database is damaged. Nothing was changed."
+    fi
+    if [[ -n $files ]]; then
+        tar -tzf "$files" app >/dev/null || die "$files is damaged. Nothing was changed."
+    fi
+    echo "It is complete."
+
+    echo
+    if [[ -n $database ]]; then
+        echo "This REPLACES all data of now: stores, orders, payments, products and settings become those of $stamp."
+        echo "What happened after that is gone from the site, also orders. The store is closed for about a minute."
+    fi
+    if [[ -n $files ]]; then
+        echo "The photos and papers of the backup come back. Newer ones stay."
+    else
+        echo "This backup has no photos: those on the server stay as they are."
+    fi
+    read -rp "Write RESTORE to go on: " answer
+    [[ $answer == RESTORE ]] || die "Nothing was changed."
+
+    exec 9>/run/lock/amana-release
+    flock -n 9 || die "A release is running. Try again when it is ready. Nothing was changed."
+
+    if [[ -n $database ]]; then
+        say "Saving the data of now"
+        # Not "backup || …": there bash would go on after an error inside.
+        set +e
+        (set -e; backup database keep)
+        saved=$?
+        set -e
+        if [[ $saved -eq 0 ]]; then
+            now=$(backup_stamps | sed -n 1p)
+        else
+            echo "The data of now could not be saved, so you cannot undo this."
+            read -rp "Write GO ON to restore without that copy: " answer
+            [[ $answer == "GO ON" ]] || die "Nothing was changed."
+        fi
+    fi
+
+    say "Closing the store"
+    trap 'restore_stopped "'"$stamp"'" "'"$now"'"' EXIT
+    artisan down </dev/null
+    systemctl stop amana-queue amana-schedule.timer amana-schedule.service
+    # No backup of half a database.
+    exec 8>/run/lock/amana-backup
+    flock 8
+
+    if [[ -n $database ]]; then
+        say "Putting back the data"
+        # Empty first: a table that an update added later would stop that update from running again.
+        database_client -e "DROP DATABASE IF EXISTS amana; CREATE DATABASE amana CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" </dev/null
+        gunzip -c "$database" | database_client amana
+        # The backup may be older than the code.
+        artisan migrate --force </dev/null
+        artisan cache:clear </dev/null
+    fi
+    if [[ -n $files ]]; then
+        say "Putting back the photos and papers"
+        tar -xzf "$files" -C "$SHARED/storage" app
+    fi
+    if [[ -n $database ]]; then check_key "$files"; fi
+
+    say "Opening the store"
+    artisan optimize </dev/null
+    systemctl start amana-schedule.timer
+    restart_services
+    artisan up </dev/null
+    trap - EXIT
+    healthy || die "The backup is back, but the site does not answer. Look in $SHARED/storage/logs."
+    say "DONE: backup $stamp is back"
+    if [[ -n $now ]]; then echo "To undo it: sudo amana restore $now"; fi
+}
+
+restore_stopped() {
+    echo "ERROR: The restore stopped halfway, and the store is still CLOSED. Correct the error above and run: sudo amana restore $1" >&2
+    if [[ -n $2 ]]; then echo "Or go back to the data from before it: sudo amana restore $2" >&2; fi
+}
+
+# 0: the tax numbers can be read. 3: they were locked with another APP_KEY.
+key_opens() {
+    local code=0
+    artisan backup:check-key </dev/null || code=$?
+    if [[ $code -ne 0 && $code -ne 3 ]]; then echo "NOTE: the APP_KEY could not be checked."; fi
+    [[ $code -ne 3 ]]
+}
+
+# On a new server the APP_KEY is another one than in the backup. Takes the right one out of a backup.
+check_key() {
+    local file work line password try
+    say "Checking the APP_KEY"
+    if key_opens; then return; fi
+
+    work=$(mktemp -d)
+    # The key never changes, so when this backup does not hold it, another one will do.
+    while read -r file; do
+        if [[ -e $file ]] && tar -xzf "$file" -C "$work" "$KEY_FILE" 2>/dev/null; then break; fi
+    done < <(echo "$1"; backup_stamps | sed "s|.*|$BACKUP_DIR/files-&.tar.gz|")
+
+    if [[ -s $work/$KEY_FILE ]]; then
+        for try in 1 2 3; do
+            IFS= read -rsp "The key is in the backup. Backup password (only Enter: skip this): " password || password=
+            echo
+            if [[ -z $password ]]; then break; fi
+            line=$(printf '%s\n' "$password" | key_cipher -d -pass stdin -in "$work/$KEY_FILE" 2>/dev/null | tr -d '\0') || line=
+            if [[ ! $line =~ ^APP_KEY=[A-Za-z0-9+/=:]+$ ]]; then
+                echo "That is not the password of this backup (try $try of 3)."
+                continue
+            fi
+            # Written into the same file, so its owner and rights stay.
+            cp -p "$SHARED/.env" "$SHARED/.env.before-restore"
+            LINE=$line awk '/^APP_KEY=/ {print ENVIRON["LINE"]; next} {print}' "$SHARED/.env.before-restore" >"$SHARED/.env"
+            artisan optimize </dev/null
+            if key_opens; then
+                echo "The old APP_KEY is back in $SHARED/.env. The file from before is .env.before-restore, next to it."
+                rm -rf "$work"
+                return
+            fi
+            cat "$SHARED/.env.before-restore" >"$SHARED/.env"
+            break
+        done
+    fi
+    rm -rf "$work"
+    echo "NOTE: the tax numbers of the stores cannot be read yet. Everything else is back. Write the old APP_KEY in"
+    echo "$SHARED/.env (sudo nano $SHARED/.env), then run: sudo amana reload"
 }
 
 release() {
@@ -250,6 +471,8 @@ case ${1:-} in
     reload) artisan optimize; restart_services; healthy || die "The site does not answer. Check $SHARED/.env." ;;
     rollback) rollback ;;
     backup) backup ;;
+    backup-password) backup_password ;;
+    restore) [[ $# -le 2 ]] || { usage; exit 1; }; restore "${2:-}" ;;
     release) [[ $# -eq 2 ]] || { usage; exit 1; }; release "$2" ;;
     *) usage; exit 1 ;;
 esac

@@ -227,7 +227,8 @@ The screens are listed in [02](02-screen-inventory.md). Acceptance criteria (AC)
 **Backups** *(added; not in the design)*
 
 - AC: Only the super admin makes a backup (database, photos and documents) with one button, sees its progress and the list of backups. Nothing is backed up by itself, except the database before an update of the site.
-- AC: A download asks for the password every time. The page warns when the last full backup is older than 7 days.
+- AC: A download asks for the password every time. The page warns when the last full backup is older than 7 days, and when it does not hold the APP_KEY.
+- AC: The page explains how a backup is put back. That is done on the server (`sudo amana restore`), never from the site.
 
 ## 4. Notifications (email)
 

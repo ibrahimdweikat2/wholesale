@@ -192,6 +192,9 @@ sudo amana artisan queue:flush
 Backups are made by hand: the super admin on Admin → Backups, or here. The 5 newest are kept. Before an update the database is backed up by itself.
 
 ```bash
+# Once: choose the password that locks the APP_KEY in the backups. Keep it in a password manager
+sudo amana backup-password
+
 # Make one now (database and uploaded files)
 sudo amana backup
 
@@ -202,19 +205,18 @@ sudo journalctl -u amana-backup -n 50 --no-pager
 sudo ls -lh /var/backups/amana
 ```
 
-Restore. This **replaces** the database of now, so make a backup first. Write the names of the files from the list:
+Restore. This **replaces** the data of now: what happened after the backup is gone from the site, also orders. A card payment stays in
+Stripe, so compare the last days there.
 
 ```bash
-# Stop what writes to the database
-sudo systemctl stop amana-queue amana-schedule.timer
-
-# Put back the database, then the photos and certificates
-sudo sh -c 'gunzip -c /var/backups/amana/database-TIME.sql.gz | mysql --defaults-file=/etc/amana-mysql.cnf amana'
-sudo tar -xzf /var/backups/amana/files-TIME.tar.gz -C /var/www/amana/shared/storage
-
-# Start again
-sudo systemctl start amana-queue amana-schedule.timer
+# Shows the backups, asks which one, and asks you to write RESTORE
+sudo amana restore
 ```
+
+It checks the files first, saves the data of now, closes the store for about a minute and installs the updates that the backup does not have
+yet. It ends with `DONE` and the command that undoes it. When it stops halfway the store stays closed, and it says what to run.
+
+Is only the new version bad, and the data right? Then you need no backup: `bash deploy/here.sh rollback`.
 
 ## 8. Database and catalog
 
@@ -343,9 +345,30 @@ bash deploy/here.sh setup
 # Build and install the site
 bash deploy/here.sh
 
-# Make the owner's account
+# Make the owner's account (not when you put a backup back: the accounts are in it)
 sudo amana artisan admin:invite you@example.com "YOUR NAME"
 ```
+
+**Is the old server lost?** Put the backup back after the site is installed. You need both files that you downloaded from Admin → Backups, with
+the same time in their names. On your computer, in PowerShell, with the key file (.pem) of the new server:
+
+```powershell
+scp -i $HOME\.ssh\amana.pem $HOME\Downloads\amana-database-TIME.sql.gz $HOME\Downloads\amana-files-TIME.tar.gz ec2-user@ADDRESS:
+```
+
+On the server:
+
+```bash
+sudo mv ~/amana-*.gz /var/backups/amana/
+
+# It asks for the backup password, because the new server has another APP_KEY
+sudo amana restore
+
+# The new server does not know the password yet
+sudo amana backup-password
+```
+
+Email and Stripe are not in a backup: fill them in again in `/var/www/amana/shared/.env`, then `sudo amana reload`.
 
 ## 13. Never run these
 

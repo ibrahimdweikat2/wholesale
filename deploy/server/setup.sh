@@ -89,7 +89,7 @@ free_mb=$(df -Pm / | awk 'NR == 2 {print $4}')
 
 # ---------------------------------------------------------------- install
 say "Installing packages"
-packages=(nginx "$PHP"-{fpm,cli,mysqlnd,mbstring,xml,gd,bcmath,intl,zip,sodium,process} tar gzip)
+packages=(nginx "$PHP"-{fpm,cli,mysqlnd,mbstring,xml,gd,bcmath,intl,zip,sodium,process} tar gzip openssl)
 # Since 8.5 OPcache is part of PHP itself.
 if ! at_least "${PHP#php}" 8.5; then packages+=("$PHP-opcache"); fi
 if [[ $fresh_database == yes ]]; then packages+=("$MARIADB-server"); fi
@@ -261,6 +261,7 @@ fi
 say "The server is ready"
 if [[ $ready == no ]]; then warn "There is no new certificate: correct the names above and run the setup again."; fi
 if grep -q '^MAIL_MAILER=log' "$SHARED/.env"; then warn "No email is sent until you fill in MAIL_* in $SHARED/.env."; fi
+if [[ ! -s /etc/amana-backup.pass ]]; then warn "The backups do not hold the APP_KEY until you choose a password for it: sudo amana backup-password"; fi
 if [[ $INSTALL_DATABASE != yes ]]; then warn "Fill in DB_* in $SHARED/.env before the first release."; fi
 echo "Settings: sudo nano $SHARED/.env   (then: sudo amana reload)"
 echo "Next, the site itself: bash deploy/here.sh   (or, from your own computer: node deploy/deploy.mjs)"

@@ -276,7 +276,7 @@ gets the status *Superseded by ADR-xxx*.
 
 ### ADR-030 — Phones and tablets get a navigation bar at the bottom; menu links get icons
 
-- **Status:** Accepted (21 December 2026, chosen by the project owner from a mockup, `mockup/nav-icons-and-bottom-bar.html`).
+- **Status:** Accepted (21 December 2026, chosen by the project owner from a mock-up).
   Replaces the "Open menu" button of the mobile artboards (docs/02).
 - **Decision:** Below 1024 px (phones and tablets) the storefront shows a bar pinned to the bottom of the screen with five tabs, and
   the header is one row: logo and search. From 1024 px up the header is unchanged. The tabs depend on who is signed in:
@@ -344,7 +344,7 @@ gets the status *Superseded by ADR-xxx*.
 
 ### ADR-035 — Pictures of the categories at the top of the home page
 
-- **Status:** Accepted (24 December 2026, chosen by the project owner from a mock-up of both pages in `mockup/`).
+- **Status:** Accepted (24 December 2026, chosen by the project owner from a mock-up of both pages).
 - **Why:** The owner wants the first screen to sell with pictures, not with text.
 - **Decision:** For visitors, the title, its text, buttons, facts and product photos are gone. In their place are wide advertising pictures of the categories, in a swiper of their own under the
   offer posters. The owner chose two swipers, offers above, over one swiper for both. The title stays in the page for screen readers and search engines. Signed-in
@@ -421,6 +421,19 @@ gets the status *Superseded by ADR-xxx*.
 - **Consequences:** One migration converts saved offers whose products all have the same lot, so their prices stay the same: $1 off a pack becomes $12 off a dozen,
   from 36 becomes from 3. An offer that covers beads and other products at once is left alone, because one number cannot be right for both; look at those by hand.
 - **Decided with it:** A card payment that is refunded in full before shipping cancels the order (Q-27), and the store gets an email about every cancelled order.
+
+### ADR-042 — A backup holds the APP_KEY, locked, and one command puts it back
+
+- **Status:** Accepted (26 December 2026, asked for by the project owner).
+- **Why:** The EINs of the stores are encrypted with the `APP_KEY`, which was not in a backup. Whoever forgot to copy it could not read them on a new server. The
+  written steps to restore also failed with a backup from before an update: the tables of that update were still there, so it could not run again.
+- **Decision:** `sudo amana backup-password` saves a password that only root can read. Each full backup then holds the key as `app-key.enc`, locked with it.
+  `sudo amana restore` checks the files, saves the data of now, empties the database, puts the backup back, runs the missing updates, and tries whether the
+  key opens the EINs (`backup:check-key`). Only when it does not, it asks for the password and takes the key out of the backup.
+- **Not done:** The key is never in a backup without a lock: a lost USB drive would then give away the EINs. There is no restore button on the site, because the site
+  gets no root rights (ADR-031) and one click would replace all orders.
+- **Consequences:** One secret always stays outside the backup, now a password that a person can choose. When it is lost, only the EINs are lost, and the stores
+  can give them again. Without the password a backup works as before, and the Backups page says that the key is missing.
 
 ## Part B — Open questions
 

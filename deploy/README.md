@@ -106,7 +106,8 @@ sudo amana reload                      # after every change in .env
   ```
 
 - **Stripe.** Follow the checklist in the [README](../README.md#card-payments). The webhook is `https://<API_DOMAIN>/stripe/webhook`.
-- **APP_KEY.** Copy this line of `.env` to a safe place outside the server. It encrypts the EINs; without it a backup cannot be read.
+- **APP_KEY.** It encrypts the EINs. Run `sudo amana backup-password` once and choose a password: from then on every full backup holds the key,
+  locked with it. Keep the password in a password manager. Without it, a new server cannot read the EINs in a backup.
 
 ## Every new version
 
@@ -128,6 +129,8 @@ by itself.
 | `bash deploy/here.sh setup` | After a change in `deploy/server` or `deploy/config.env` |
 | `sudo amana reload` | Apply a change in `.env` |
 | `sudo amana backup` | Back up now |
+| `sudo amana backup-password` | Choose the password that locks the APP_KEY in the backups |
+| `sudo amana restore` | Put a backup back |
 | `sudo amana artisan queue:failed` | Emails that could not be sent (`queue:retry all` sends them again) |
 | `sudo journalctl -u amana-queue -n 50` | What the queue worker did |
 | `systemctl list-timers` | Scheduler and certificate renewal |
@@ -179,13 +182,16 @@ They are on the same disk as the site: download them, set `BACKUP_S3` in `config
 them too.
 
 A server from before 21 December 2026 needs `bash deploy/here.sh setup` once. It stops the nightly backup and makes the button work. To see what a
-backup did: `sudo journalctl -u amana-backup -n 50`. To restore:
+backup did: `sudo journalctl -u amana-backup -n 50`.
+
+**To restore:** `sudo amana restore`. It empties the database before it puts the backup in: over the tables of a newer version, the updates that the
+backup misses could not run. Lost the server? See [A new server](COMMANDS.md#12-a-new-server-once).
+
+**The APP_KEY** is in `files-<time>.tar.gz` as `app-key.enc` (AES-256, PBKDF2 with 600,000 rounds). To open it by hand:
 
 ```bash
-sudo systemctl stop amana-queue amana-schedule.timer
-sudo sh -c 'gunzip -c /var/backups/amana/database-<time>.sql.gz | mysql --defaults-file=/etc/amana-mysql.cnf amana'
-sudo tar -xzf /var/backups/amana/files-<time>.tar.gz -C /var/www/amana/shared/storage
-sudo systemctl start amana-queue amana-schedule.timer
+tar -xzf files-<time>.tar.gz app-key.enc
+openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 600000 -in app-key.enc
 ```
 
 ## From your own computer instead

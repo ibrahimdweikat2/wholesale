@@ -17,6 +17,8 @@ type State = {
     at: string | null;
     reason: string | null;
     cloud: string | null;
+    /** The last backup holds the APP_KEY, locked with the backup password. */
+    key: boolean;
 };
 type Props = {
     available: boolean;
@@ -143,6 +145,15 @@ export default function Backups({ available, status, last, overdue, backups, tim
                         </p>
                     </Note>
                 )}
+                {available && last && !status.key && (status.state === 'done' || status.state === 'idle') && (
+                    <Note tone="wait">
+                        <b>Your last backup does not hold the key (APP_KEY)</b>
+                        <p>
+                            On a new server nobody could read the tax numbers of the stores. Run this once on the server
+                            and choose a password: <code>sudo amana backup-password</code>. Then make a new backup.
+                        </p>
+                    </Note>
+                )}
             </div>
 
             {wanted && (
@@ -163,7 +174,7 @@ export default function Backups({ available, status, last, overdue, backups, tim
                         cells: [
                             <TwoLines
                                 key="d"
-                                second={b.files === null ? 'Made before an update of the site' : undefined}
+                                second={b.files === null ? 'Made before an update or a restore' : undefined}
                             >
                                 {b.at}
                             </TwoLines>,
@@ -199,8 +210,26 @@ export default function Backups({ available, status, last, overdue, backups, tim
                     'Keep them on a USB drive or in your own cloud folder. The copies here are lost together with the server.',
                     'Do not send them to anyone. They hold the details of your customers.',
                     <>
-                        Ask your developer to keep a copy of the <b>APP_KEY</b> too. It is not in the backup, and
-                        without it nobody can read the tax numbers of the stores.
+                        Keep the <b>backup password</b> in another place, for example in a password manager. It opens
+                        the key in the backup, and without it nobody can read the tax numbers of the stores on a new
+                        server.
+                    </>,
+                ]}
+            />
+            <HowTo
+                title="How do I put a backup back?"
+                steps={[
+                    'Only do this when data is lost or damaged. Everything that happened after the backup is gone from the site, also orders.',
+                    <>
+                        On the server, run <code>sudo amana restore</code>. It shows the backups and asks which one you
+                        want.
+                    </>,
+                    <>
+                        Write <b>RESTORE</b> to go on. The store is closed for about a minute, and what was there is
+                        backed up first, so you can go back.
+                    </>,
+                    <>
+                        On a new server, first put both files in <code>/var/backups/amana</code>.
                     </>,
                 ]}
             />

@@ -26,7 +26,7 @@ class BackupController extends Controller
 
         return $this->page([
             'available' => $backups->available(),
-            'status' => ['state' => $status['state'], 'at' => $this->time($status['at']), 'reason' => $status['reason'], 'cloud' => $status['cloud']],
+            'status' => ['state' => $status['state'], 'at' => $this->time($status['at']), 'reason' => $status['reason'], 'cloud' => $status['cloud'], 'key' => $status['key']],
             'last' => $this->time($last),
             'overdue' => $last === null || $last->lt(now()->subDays(self::WARN_DAYS)),
             'backups' => array_map(fn (array $b) => ['at' => $this->time($b['at'])] + $b, $all),

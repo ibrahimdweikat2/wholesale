@@ -9,6 +9,7 @@ Publishes the newest version, deletes **all data** on the server and makes a new
 | Uploaded photos, resale certificates and check photos | The installed site and the version before it |
 | The logs of the site | HTTPS certificate, nginx and PHP settings |
 | Every backup in `/var/backups/amana` | The other program on the server and its database |
+| | The backup password (`/etc/amana-backup.pass`) |
 
 Copies on S3, EBS snapshots and payments in the Stripe dashboard are not touched either.
 
