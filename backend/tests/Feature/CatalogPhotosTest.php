@@ -4,13 +4,17 @@ namespace Tests\Feature;
 
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\OrderLine;
+use App\Models\Product;
 use App\Models\ProductMedia;
 use App\Services\CatalogPhotos;
 use GdImage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Tests\Concerns\SeedsDemo;
 use Tests\TestCase;
 
@@ -129,6 +133,48 @@ class CatalogPhotosTest extends TestCase
                 $this->assertStringContainsString(rtrim((string) $message, '.'), $e->errors()['photos.2'][0]);
             }
         }
+    }
+
+    public function test_a_picture_stays_while_something_still_shows_it(): void
+    {
+        $this->seedEverything();
+        $this->actingAs($this->user('admin@lumiere.test'));
+        $disk = Storage::disk('public');
+        $line = OrderLine::whereNotNull('image_path')->whereNotNull('product_id')->firstOrFail();
+        $product = Product::with('media')->findOrFail($line->product_id);
+        $disk->put($line->image_path, 'photo');
+        $photo = $product->media->firstWhere('path', $line->image_path);
+        $this->assertNotNull($photo);
+
+        // The product gets another photo. The order from before still shows what was bought.
+        $photos = app(CatalogPhotos::class);
+        $photo->delete();
+        $photos->forget([$line->image_path]);
+        $disk->assertExists($line->image_path);
+
+        // A category with the photo of a product, and a new cover for it.
+        $category = $product->category;
+        $category->update(['cover_path' => $line->image_path]);
+        $body = ['_method' => 'PUT', 'name' => $category->name, 'tile_color' => $category->tile_color->value, 'show_on_home' => 1, 'dozen_mode' => $category->dozen_mode->value];
+        $this->post("/api/admin/categories/{$category->id}", $body + ['cover' => $this->upload($this->jpeg(60, 60))], ['Accept' => 'application/json'])->assertOk();
+        $disk->assertExists($line->image_path);
+        $own = (string) $category->fresh()->cover_path;
+        $disk->assertExists($own);
+
+        // Its own older cover is shown nowhere else, so it goes.
+        $this->post("/api/admin/categories/{$category->id}", $body + ['cover' => $this->upload($this->jpeg(60, 60))], ['Accept' => 'application/json'])->assertOk();
+        $disk->assertMissing($own);
+
+        // Nothing is deleted when the change is not saved.
+        $disk->put('products/x.webp', 'photo');
+        try {
+            DB::transaction(function () use ($photos) {
+                $photos->forget(['products/x.webp']);
+                throw new RuntimeException('not saved');
+            });
+        } catch (RuntimeException) {
+        }
+        $disk->assertExists('products/x.webp');
     }
 
     public function test_the_forms_save_webp_and_a_bad_photo_changes_nothing(): void

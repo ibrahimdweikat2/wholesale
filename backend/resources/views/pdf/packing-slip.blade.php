@@ -84,7 +84,7 @@
                                 @if ($line->kind->value === 'mixed')
                                     {{ $item->product_name }}: {{ $item->quantity }} per carton
                                 @else
-                                    {{ $item->variant_name }}: {{ $item->quantity }}
+                                    {{ $item->variant_name }}: {{ \App\Support\Words::count(intdiv($item->quantity, $line->lot()), $line->word()) }}
                                 @endif
                             </div>
                         @endforeach

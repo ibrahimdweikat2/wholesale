@@ -143,11 +143,36 @@ class CardPaymentTest extends TestCase
         $this->stripe->pay('pi_1', refunded: 1000);
         $this->webhook('evt_1', 'charge.refunded', ['id' => 'ch_1', 'payment_intent' => 'pi_1'])->assertOk();
         $this->assertSame([PaymentStatus::Paid, 1000], [$order->payment->fresh()->status, $order->payment->fresh()->refunded_cents]);
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status, 'a part back is a discount, the order goes on');
+        $variant = $order->reservations()->first()->variant;
+        $reserved = $variant->stock_reserved;
 
         $this->stripe->pay('pi_1', refunded: 31204);
         $this->webhook('evt_2', 'charge.refunded', ['id' => 'ch_1', 'payment_intent' => 'pi_1'])->assertOk();
         $this->assertSame(PaymentStatus::Refunded, $order->payment->fresh()->status);
         $this->assertSame(2, AuditLog::where('action', 'payment.refunded')->count());
+
+        // All of it back: nobody packs the order, its products are for sale again and the store hears about it once.
+        $this->assertSame(OrderStatus::Cancelled, $order->fresh()->status);
+        $this->assertLessThan($reserved, $variant->fresh()->stock_reserved);
+        $this->webhook('evt_3', 'charge.refunded', ['id' => 'ch_1', 'payment_intent' => 'pi_1'])->assertOk();
+        $mails = Notification::sent($this->buyer, Notice::class, fn (Notice $n) => $n->subject === 'Order '.$order->number.' was cancelled');
+        $this->assertCount(1, $mails);
+        $this->assertStringContainsString('We sent $312.04 back to your card.', implode(' ', $mails->first()->lines));
+    }
+
+    public function test_a_refund_after_shipping_leaves_the_order_as_it_is(): void
+    {
+        $order = $this->placeCardOrder();
+        $this->pay($order);
+        $this->stripe->pay('pi_1');
+        $this->placed($order);
+        $order->update(['status' => OrderStatus::Shipped]);
+
+        $this->stripe->pay('pi_1', refunded: 31204);
+        $this->webhook('evt_1', 'charge.refunded', ['id' => 'ch_1', 'payment_intent' => 'pi_1'])->assertOk();
+
+        $this->assertSame([OrderStatus::Shipped, PaymentStatus::Refunded], [$order->fresh()->status, $order->payment->fresh()->status]);
     }
 
     public function test_abandoned_orders_are_cancelled_and_can_no_longer_be_paid(): void

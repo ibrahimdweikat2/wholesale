@@ -112,14 +112,14 @@ The screens are listed in [02](02-screen-inventory.md). Acceptance criteria (AC)
 **Cart**
 
 - AC: Every line has its colors, the price of one unit, the offer, minus and plus in whole steps, the total and "Remove". "1 of your 6 dozen is free", or how many more are needed.
-- AC: The summary says how much is missing to the **smallest order**, then to **free shipping**; then products, savings, shipping, sales tax and total. Below the smallest order the button
+- AC: The summary says how much is missing to the **smallest order**, then to **free shipping**, each only while the owner has it switched on; then products, savings, shipping, sales tax and total. Below the smallest order the button
   leads back to the products.
 
 **Checkout**
 
 - AC: Step 1, *Where should we send it?*: a saved address or a new one.
-- AC: Step 2, *How should it get there?*: Ground (3–5 business days, `[$25.00]`, free over `[$500]`), Express (1–2 business days, `[$45.00]`), pick up at the warehouse (free, only when it is on).
-  Perfume in the cart: ground or pickup.
+- AC: Step 2, *How should it get there?*: Ground (3–5 business days, `[$25.00]`, free over `[$500]` while free shipping is on), Express (1–2 business days, `[$45.00]`), pick up at the warehouse (free, only when it is on).
+  Perfume in the cart: ground or pickup. Only products with free shipping in the cart: this step is not there, the order goes by ground for free.
 - AC: Step 3, *How do you want to pay?*: Card (Stripe Payment Element on the next page), Zelle (who to send it to and how much), Check (payable to, amount, and a required photo of the
   check; nothing is mailed). Only the methods that are on appear.
 - AC: Step 4: own order number and a note for the warehouse, both optional.
@@ -171,7 +171,7 @@ The screens are listed in [02](02-screen-inventory.md). Acceptance criteria (AC)
 
 **Settings**
 
-- AC: Orders (smallest order, free shipping, how long unpaid products are held), delivery, ways to pay, sales tax with the rate of each state, how stores reach us, emails to the team, and the
+- AC: Orders (smallest order and free shipping, each with a switch and an amount, how long unpaid products are held), delivery, ways to pay, sales tax with the rate of each state, how stores reach us, emails to the team, and the
   people who work here (invite, choose what they can open, remove).
 - AC: Every box says what stores see when it changes. Values drive the cart, checkout, emails and the help page.
 
@@ -180,12 +180,16 @@ The screens are listed in [02](02-screen-inventory.md). Acceptance criteria (AC)
 **Products**
 
 - AC: Four numbered steps: what it is; photos (the first is the cover, arrows change the order); how it is sold and for how much; how many there are, per color. Everything else is under "More details".
-- AC: Stock and the warning level are in dozens for products sold by the dozen. "Put it in the store" or keep it hidden. The card stores will see is beside the form.
+- AC: "Free shipping" can be switched on for a product. The store shows it on the card, the product page and the cart line.
+- AC: Products sold by the dozen ask how many are inside: 12, or another number like 24. The price, the stock and the warning level follow it.
+- AC: "Add a color" shows every color of the owner's list at once: press one or several. A color that is missing is added there with its name and shade,
+  and stays for the next product. Arrows change the order of the colors in the store.
+- AC: Stock and the warning level are in dozens or boxes for products sold that way. "Put it in the store" or keep it hidden. The card stores will see is beside the form.
 - AC: The list has search and tabs (all, in the store, hidden, almost sold out, taken out).
 
 **Categories and brands**
 
-- AC: Category: name, the category it belongs to, how its products are sold (any unit / dozen at one price / 12 of a color) and a photo. Arrows change the order in the menu.
+- AC: Category: name, the category it belongs to, how its products are sold (any unit / a dozen or box at one price / a dozen or box of one color) and a photo. Arrows change the order in the menu.
 - AC: Brand: name and logo (without a logo the first letter shows). One with products cannot be deleted.
 
 **Offers**

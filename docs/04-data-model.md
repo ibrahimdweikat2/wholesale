@@ -121,7 +121,7 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 | tile_color | enum | `mint` #CDEFE3, `peach` #FCDCC5, `butter` #F6EBB5, `sky` #D3E6F7, `blush` #F9D3DF, `sage` #E3E8D0. Not used by the new design; new categories get the default |
 | cover_path | string null | |
 | show_on_home | bool | Not used by the new design: the home page shows every category |
-| dozen_mode | enum | `off`, `whole` (one price for 12: Lip gloss, Lip oil), `each` (12 at a time, priced each: Hair beads), see [05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads) |
+| dozen_mode | enum | `off`, `whole` (one price for the dozen or box: Lip gloss, Lip oil), `each` (a dozen or box at a time, priced each: Hair beads), see [05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads) |
 | is_active, sort | | |
 
 ### `products`
@@ -135,6 +135,7 @@ The **current certificate** is the latest `accepted` one whose `expires_at` has 
 | base_unit | enum | `piece`, `pack`, `bottle`, `dozen`: the smallest thing stock is counted in. `dozen` is a box of 12 that is never split; it is refused in a category sold by the dozen, where `base_unit` names what one dozen is made of |
 | status | enum | `draft`, `active`, `archived` |
 | ground_only | bool | Perfume (flammable). Blocks Express |
+| ships_free | bool | An order with only such products pays no shipping ([05 §5](05-business-rules.md#5-cart-totals-minimum-order-and-shipping)) |
 | new_until | date null | "Show under New in the catalog" = published_at + 30 days |
 | low_stock_threshold | int | In base units ("Warn me when stock is under") |
 | attributes | json | Details tab: for example `bead_size_mm`, `material`, `best_for`, `concentration`, `size_ml`, `for`, `scent`, `made_in` |
@@ -163,6 +164,11 @@ Indexes: `status`, `(category_id, status)`, `(brand_id, status)`, full-text on `
 Unique `(product_id, name)`. Available = `stock_on_hand − stock_reserved`. *Low stock* when available is below the product's
 `low_stock_threshold` split across its active variants (or a per-variant override later).
 
+### `colors`
+
+`name` (unique), `hex`, `code` (unique, 2 to 6 letters or digits, for item numbers: `PNK`). The owner's own list for the product form. Products copy the name
+and the dot into `product_variants`, so changing this list never changes a product.
+
 ### `selling_units`
 
 | Column | Type | Notes |
@@ -172,6 +178,7 @@ Unique `(product_id, name)`. Available = `stock_on_hand − stock_reserved`. *Lo
 | label | string | "Pack", "Piece", "Bottle", "Display of 12", "Carton of 60 displays" |
 | base_qty | int | Base units in one selling unit (display of 12 = 12; carton of 60 displays = 720) |
 | price_cents | int | Regular wholesale price per selling unit |
+| box_qty | int null | Pieces in one dozen or box, for products sold that way. Null = 12 ([05 §4](05-business-rules.md#4-sold-by-the-dozen-lip-gloss-lip-oil-and-hair-beads)). A single unit counts as sold by the box when `base_qty` or `order_step` equals it |
 | order_step | int | Quantity increments in the cart (12 for hair beads). Default 1 |
 | min_qty | int | Default 1 |
 | one_variant_per_unit | bool | `true` for cartons ("One color per carton") |
@@ -198,8 +205,8 @@ Unique `(product_id, type)`.
 | name | string | Admin-only name ("Holiday hair beads") |
 | badge | string null | Null means an automatic badge ("20% off", "Buy 5, get 1 free", "Carton deal") |
 | type | enum | `percent`, `amount`, `buy_x_get_one`, `carton_price` |
-| value | int | percent → bp; amount → cents off each unit; buy_x_get_one → X (buy X get 1); carton_price → cents |
-| min_qty | int null | Minimum quantity of the targeted unit |
+| value | int | percent → bp; amount → cents off what a store orders at a time (a dozen of beads, a bottle, a carton); buy_x_get_one → X (buy X get 1); carton_price → cents |
+| min_qty | int null | Minimum quantity, counted the same way: 3 = 3 dozen of beads or 3 bottles |
 | target_type | enum | `products`, `category`, `brand` |
 | unit_scope | enum | `any`, `single`, `display`, `carton` |
 | starts_at, ends_at | timestamp null | |
@@ -275,6 +282,7 @@ Indexes: `(status, placed_at)`, `(company_id, placed_at)`, `placed_at`, `payment
 | unit_type, unit_label | snapshot | "Display of 12 · 1 free" |
 | quantity | int | |
 | base_qty_per_unit | int | Snapshot, for picking |
+| lot_qty | int null | Snapshot: units in one dozen or box when the price is per pack (12 or 24 for hair beads), else 1. Null on orders before 25 December 2026, which were always by 12 |
 | unit_price_cents | int | Regular price per unit at placement |
 | free_units | int | Buy-X-get-1 free units |
 | line_regular_cents | int | quantity × unit_price |
@@ -339,7 +347,7 @@ the offer), `image_path`, `image_phone_path`, `alt` (own pictures), `is_on`, `so
 | Group | Keys (defaults are design placeholders) |
 |---|---|
 | `store` | legal_name `[Company legal name]`, site_name "AMANA", support_email, support_phone, warehouse_location `[Warehouse district, city]`, timezone `[Warehouse time zone]`, approval_sla_text `[1 business day]` |
-| `order_rules` | minimum_cents `[25000]`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
+| `order_rules` | minimum_enabled `false`, minimum_cents `[25000]`, free_shipping_enabled `true`, free_shipping_cents `[50000]`, ground_cents `[2500]`, express_cents `[4500]`, hold_business_days `5`, pickup_enabled `true`, handling_text "1–2 business days" |
 | `payments` | card_enabled, zelle_enabled, zelle_handle `[payments@…]`, zelle_name, check_enabled, check_payable_to |
 | `tax` | require_certificate_to_approve `false`, charge_tax_without_certificate `true` |
 | `alerts` | new_order `true`, new_application `true`, money_sent `true`, offline_payment_paid `false` |

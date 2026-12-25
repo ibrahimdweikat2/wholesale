@@ -5,9 +5,9 @@ import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
 import { Button, ButtonLink, Help, Note, Progress, Stepper } from '@/components/lw/kit';
 import { Totals } from '@/components/lw/order-summary';
+import { FreeShipping } from '@/components/lw/product-card';
 import { removeCartLine, updateCartLine } from '@/features/cart/cartThunks';
 import { orderProgress } from '@/hooks/use-order-progress';
-import { useSession } from '@/hooks/use-session';
 import { money, plural, shortMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
@@ -26,6 +26,8 @@ export type CartLineView = {
     inside: string | null;
     colors: { name: string; count: number }[];
     free: string | null;
+    /** The product has free shipping. */
+    shipsFree: boolean;
     hint: string | null;
     q: number;
     step: number;
@@ -39,17 +41,21 @@ type Summary = {
     savings: string | null;
     subtotalCents: number;
     shipping: string;
+    shippingNote: string | null;
+    shipsFree: boolean;
     exempt: boolean;
     total: string;
     ready: boolean;
+    /** In cents. 0: the owner has switched the rule off. */
+    minimum: number;
+    freeShipping: number;
     express: string | null;
 };
 
 export default function CartPage({ lines, summary }: { lines: CartLineView[]; summary: Summary }) {
-    const { store } = useSession();
     const [busy, setBusy] = useState<number | null>(null);
     const dispatch = useAppDispatch();
-    const goal = orderProgress(summary.subtotalCents, store.minimum, store.freeShipping);
+    const goal = orderProgress(summary.subtotalCents, summary.minimum, summary.freeShipping, summary.shipsFree);
 
     const run = (line: CartLineView, action: ReturnType<typeof updateCartLine> | ReturnType<typeof removeCartLine>) => {
         setBusy(line.id);
@@ -108,6 +114,7 @@ export default function CartPage({ lines, summary }: { lines: CartLineView[]; su
                                             </Link>
                                         </p>
                                     )}
+                                    {l.shipsFree && <FreeShipping />}
                                     {l.free && <p className="text-sm font-bold text-ok">{l.free}</p>}
                                     {l.hint && <p className="text-sm font-bold">{l.hint}</p>}
                                     <Button
@@ -152,9 +159,9 @@ export default function CartPage({ lines, summary }: { lines: CartLineView[]; su
                 <aside className="stack" aria-label="Order total">
                     <div className="card">
                         {summary.ready ? (
-                            store.minimum > 0 && (
+                            summary.minimum > 0 && (
                                 <Note tone="ok" className="mb-6 p-[12px_14px]!">
-                                    <b>You reached the {shortMoney(store.minimum)} minimum.</b>
+                                    <b>You reached the {shortMoney(summary.minimum)} minimum.</b>
                                     <p>You can check out now.</p>
                                 </Note>
                             )
@@ -163,7 +170,7 @@ export default function CartPage({ lines, summary }: { lines: CartLineView[]; su
                                 <h2 className="text-[1.3125rem]">Add {money(goal.missing)} more to check out</h2>
                                 <p className="mt-2">
                                     Your products are {money(summary.subtotalCents)}. The smallest order is{' '}
-                                    {shortMoney(store.minimum)}.
+                                    {shortMoney(summary.minimum)}.
                                 </p>
                                 <Progress className="mt-4" part={goal.part} label={goal.barLabel} />
                             </div>
@@ -175,6 +182,7 @@ export default function CartPage({ lines, summary }: { lines: CartLineView[]; su
                                 savings={summary.savings}
                                 shipping={summary.shipping}
                                 shippingLabel="Ground shipping"
+                                shippingNote={summary.shippingNote}
                                 tax={summary.exempt ? '$0.00' : 'At checkout'}
                                 taxNote={summary.exempt ? 'None, you have a resale certificate' : undefined}
                                 total={summary.total}
@@ -197,7 +205,7 @@ export default function CartPage({ lines, summary }: { lines: CartLineView[]; su
                             <Progress className="mt-2" part={goal.part} label={goal.barLabel} />
                             <p className="mt-2 text-sm text-mute">
                                 You save the {summary.shipping} shipping cost on orders of{' '}
-                                {shortMoney(store.freeShipping)} or more.
+                                {shortMoney(summary.freeShipping)} or more.
                             </p>
                         </div>
                     )}

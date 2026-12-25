@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
-import { AdminTitle, BackLink, MoveButtons, WithPhoto } from '@/components/lw/admin';
+import { AdminTitle, BackLink, MoveButtons, OfficeHelp, WithPhoto } from '@/components/lw/admin';
 import { focusFirstError, PhotoField } from '@/components/lw/admin-forms';
 import { Confirm } from '@/components/lw/confirm';
 import {
@@ -11,7 +11,6 @@ import {
     Choice,
     DataTable,
     ErrorText,
-    Help,
     Note,
     Pack,
     SelectField,
@@ -36,8 +35,8 @@ type Category = {
 
 const SOLD: Record<string, string> = {
     off: 'By the piece, box or carton',
-    whole: 'By the dozen only',
-    each: 'By the dozen only, 12 of a color',
+    whole: 'By the dozen or box, one price',
+    each: 'By the dozen or box of one color',
 };
 
 export default function Categories({ categories }: { categories: Category[] }) {
@@ -119,15 +118,16 @@ export default function Categories({ categories }: { categories: Category[] }) {
                     <p>Add the first one, for example Lip gloss.</p>
                 </Note>
             )}
-            <Help title="What does “by the dozen only” do?" white>
+            <OfficeHelp title="What does “by the dozen or box” do?">
                 <div className="row nowrap top gap-5">
                     <Pack kind="dozen" />
                     <p>
                         Stores can’t buy 1 or 5 pieces from this category. They buy 12, 24, 36 and so on. You set it
-                        here once and it works for every product inside.
+                        here once and it works for every product inside. When a box holds another number, like 24, write
+                        it in the product.
                     </p>
                 </div>
-            </Help>
+            </OfficeHelp>
         </>
     );
 }
@@ -208,15 +208,15 @@ function CategoryForm({ category, all }: { category: Category | null; all: Categ
                         />
                         <Choice
                             name="dozen_mode"
-                            title="By the dozen only, one price for 12"
-                            hint="You write the price of a dozen. Good for lip gloss and lip oil."
+                            title="By the dozen or box, one price for all of it"
+                            hint="You write the price of a dozen or box. Good for lip gloss and lip oil."
                             checked={d.dozen_mode === 'whole'}
                             onChange={() => form.setData('dozen_mode', 'whole')}
                         />
                         <Choice
                             name="dozen_mode"
-                            title="By the dozen only, 12 of a color"
-                            hint="You write the price of one pack, and stores take 12 of each color. Good for hair beads."
+                            title="By the dozen or box of one color"
+                            hint="You write the price of one pack, and stores take 12 or more of each color. Good for hair beads."
                             checked={d.dozen_mode === 'each'}
                             onChange={() => form.setData('dozen_mode', 'each')}
                         />

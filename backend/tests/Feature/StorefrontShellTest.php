@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\Brand;
+use App\Models\Category;
 use App\Models\Order;
 use App\Models\Product;
 use App\Support\Settings;
@@ -33,6 +34,25 @@ class StorefrontShellTest extends TestCase
         $this->assertNotEmpty($beads['images']);
         $this->assertSame(Product::active()->count(), $session->json('productCount'));
         $this->assertNull($session->json('cartTotal'));
+    }
+
+    public function test_a_category_counts_the_groups_inside_it_and_an_empty_one_is_left_out(): void
+    {
+        $beads = Category::where('slug', 'hair-beads')->firstOrFail();
+        $count = Product::active()->where('category_id', $beads->id)->count();
+        $group = Category::create(['name' => 'Wood beads', 'slug' => 'wood-beads', 'parent_id' => $beads->id, 'tile_color' => $beads->tile_color, 'dozen_mode' => $beads->dozen_mode, 'is_active' => true]);
+        $beads->update(['cover_path' => null]);
+        Product::active()->where('category_id', $beads->id)->update(['category_id' => $group->id]);
+        Category::create(['name' => 'Nothing yet', 'slug' => 'nothing-yet', 'tile_color' => $beads->tile_color, 'dozen_mode' => 'off', 'is_active' => true]);
+
+        $menu = collect($this->getJson('/api/session')->assertOk()->json('categories'))->keyBy('slug');
+        $this->assertSame($count, $menu['hair-beads']['count']);
+        $this->assertNotEmpty($menu['hair-beads']['images']);
+        $this->assertFalse($menu->has('nothing-yet'));
+
+        $tabs = collect($this->getJson('/api/catalog')->assertOk()->json('tabs'))->pluck('count', 'slug');
+        $this->assertSame($count, $tabs['hair-beads']);
+        $this->assertFalse($tabs->has('nothing-yet'));
     }
 
     public function test_placeholders_are_not_shown_as_contact_details(): void

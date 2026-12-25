@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
 import { Button, ButtonLink, Help, HowSteps, TextArea } from '@/components/lw/kit';
+import { useSession } from '@/hooks/use-session';
 import { cn } from '@/lib/utils';
 
 /** Parts that the back office screens share (docs/07 §4). */
@@ -134,12 +135,19 @@ export function WithPhoto({
     );
 }
 
-/** "How do I …?" with short steps. */
+/** An explanation in the back office. Only the super admin sees it (docs/10 ADR-034). */
+export function OfficeHelp(props: ComponentProps<typeof Help>) {
+    const { can } = useSession();
+
+    return can.superAdmin ? <Help white {...props} /> : null;
+}
+
+/** "How do I …?" with short steps, for the super admin. */
 export function HowTo({ title, steps, open }: { title: string; steps: ReactNode[]; open?: boolean }) {
     return (
-        <Help title={title} open={open} white>
+        <OfficeHelp title={title} open={open}>
             <HowSteps steps={steps} />
-        </Help>
+        </OfficeHelp>
     );
 }
 

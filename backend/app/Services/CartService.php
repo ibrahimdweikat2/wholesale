@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
 use App\Models\User;
+use App\Support\Words;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -242,16 +243,20 @@ final class CartService
     }
 
     /**
-     * "MX488, 2 dozen" → item number, quantity, word.
+     * "MX488, 2 dozen" → item number, quantity, word, and the number in "3 boxes of 24".
      *
      * Item numbers are free text ("AB/12.5"): everything up to the separator, or without one up to the last number.
      *
-     * @return array{string, int, string}|null
+     * @return array{string, int, string, int|null}|null
      */
     private function splitQuickOrderLine(string $raw): ?array
     {
+        if (preg_match('/^(.+?)[\s,;]+(\d{1,6})\s*(box(?:es)?)\s+of\s+(\d{1,6})$/i', $raw, $m)) {
+            return [trim($m[1]), (int) $m[2], $m[3], (int) $m[4]];
+        }
+
         return preg_match('/^(.+?)\s*[,;\t]\s*(\d{1,6})\s*[,;]?\s*([A-Za-z]*)$/', $raw, $m)
-            || preg_match('/^(.+)\s+(\d{1,6})\s*([A-Za-z]*)$/', $raw, $m) ? [trim($m[1]), (int) $m[2], $m[3]] : null;
+            || preg_match('/^(.+)\s+(\d{1,6})\s*([A-Za-z]*)$/', $raw, $m) ? [trim($m[1]), (int) $m[2], $m[3], null] : null;
     }
 
     /**
@@ -301,7 +306,7 @@ final class CartService
         if ($parts === null) {
             return $no('Write it as "item number, quantity", for example "MX488, 2 dozen".');
         }
-        [$number, $count, $word] = $parts;
+        [$number, $count, $word, $of] = $parts;
 
         $product = $products->get(mb_strtolower($number));
         if (! $product) {
@@ -309,9 +314,17 @@ final class CartService
         }
 
         $type = $this->unitFromWord($word);
+        $single = $product->unit(SellingUnitType::Single);
+        // "3 boxes" are its own boxes when it has no displays.
+        $byBox = $type === SellingUnitType::Display && ! $product->unit($type) && $single?->isDozen();
+        $type = $byBox ? SellingUnitType::Single : $type;
         $unit = $product->unit($type);
         if (! $unit) {
-            return $no($product->name.' is not sold by the '.$type->value.'.'.($product->unit(SellingUnitType::Single)?->isDozen() ? ' Order it by the dozen.' : ''));
+            return $no($product->name.' is not sold by the '.$type->value.'.'.($single?->isDozen() ? ' Order it by the '.$single->soldBy($product).'.' : ''));
+        }
+        $holds = $unit->box() ?? $unit->base_qty;
+        if ($of !== null && $of !== $holds) {
+            return $no('One box of '.$product->name.' holds '.$holds.', not '.$of.'.');
         }
 
         // "4 dozen" of beads is 48 packs; "24 pieces" of a gloss sold by the dozen is 2 dozen.
@@ -321,11 +334,11 @@ final class CartService
             in_array($word, ['dozen', 'dz'], true) && $product->base_unit !== BaseUnit::Dozen => SellingUnit::DOZEN,
             $unit->isWholeDozen() && in_array($word, ['piece', 'pc', 'pack', 'bottle'], true) => 1,
             // A number alone counts what buyers order it by: "238, 4" is 4 dozen, as "MX488, 4" is.
-            $word === '' => $unit->lot() * $unit->base_qty,
+            $word === '' || $byBox => $unit->lot() * $unit->base_qty,
             default => $unit->base_qty,
         };
         if ($type === SellingUnitType::Single && $pieces % $unit->base_qty !== 0) {
-            return $no($product->name.' is sold by the dozen: 12, 24, 36 pieces and so on.');
+            return $no($product->name.' '.$this->boxRule($product, $unit));
         }
         $qty = $type === SellingUnitType::Single ? intdiv($pieces, $unit->base_qty) : $count;
 
@@ -382,8 +395,11 @@ final class CartService
                     continue;
                 }
                 // The same goods, in the unit the product is sold by today.
-                $items = $line->items->mapWithKeys(fn ($i) => [(int) $i->variant_id => (int) ceil($i->quantity * $line->base_qty_per_unit / $unit->base_qty)])->all();
+                $items = $line->items->mapWithKeys(fn ($i) => [(int) $i->variant_id => $unit->wholeSteps((int) ceil($i->quantity * $line->base_qty_per_unit / $unit->base_qty))])->all();
                 $this->addLine($user, $product, $unit, $items);
+                if ($unit->isDozen() && array_sum($items) * $unit->base_qty > $line->quantity * $line->base_qty_per_unit) {
+                    $notes[] = $product->name.' is now sold by the '.$unit->soldBy($product).', so you get a little more than last time.';
+                }
             } catch (BusinessRuleViolation $e) {
                 $notes[] = $e->getMessage();
             }
@@ -439,13 +455,13 @@ final class CartService
             if ($unit->order_step > 1 && $qty % $unit->order_step !== 0) {
                 $name = $product->name.($product->hasColors() ? ' ('.$variant->name.')' : '');
                 throw new BusinessRuleViolation($unit->isDozen()
-                    ? $name.' is sold by the dozen: 12, 24, 36 '.$unit->words(2, $product).' and so on.'
+                    ? $name.' '.$this->boxRule($product, $unit)
                     : $name.' is sold in steps of '.$unit->order_step.' '.$unit->words($unit->order_step, $product).'.');
             }
             $needed = $qty * $unit->base_qty;
             if ($checkStock && $needed > $variant->available()) {
-                $max = intdiv($variant->available(), max(1, $unit->base_qty));
-                throw new BusinessRuleViolation($product->name.($product->hasColors() ? ' ('.$variant->name.')' : '').': only '.($unit->isDozen() ? $product->stockText($variant->available()) : $max.' '.$unit->words($max, $product)).' in stock.');
+                $max = intdiv($variant->available(), max(1, $unit->base_qty * $unit->lot()));
+                throw new BusinessRuleViolation($product->name.($product->hasColors() ? ' ('.$variant->name.')' : '').': only '.Words::count($max, $unit->soldBy($product)).' in stock.');
             }
         }
     }
@@ -497,6 +513,15 @@ final class CartService
         }
 
         return $out;
+    }
+
+    /** "is sold by the dozen: 12, 24, 36 packs and so on.", or "is sold in boxes of 24: 24, 48, 72 …". */
+    private function boxRule(Product $product, SellingUnit $unit): string
+    {
+        $box = $unit->box() ?? SellingUnit::DOZEN;
+
+        return ($box === SellingUnit::DOZEN ? 'is sold by the dozen' : 'is sold in '.Words::plural($unit->soldBy($product)))
+            .': '.$box.', '.(2 * $box).', '.(3 * $box).' '.$product->base_unit->plural(2).' and so on.';
     }
 
     private function unitFromWord(string $word): SellingUnitType

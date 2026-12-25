@@ -13,6 +13,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\SellingUnit;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -58,8 +59,8 @@ class CatalogController extends Controller
             ->when($filters['sold_as'], fn (Builder $q) => $q->whereHas('sellingUnits', fn ($u) => $u->where('is_enabled', true)->where(function ($w) use ($filters) {
                 foreach ($filters['sold_as'] as $kind) {
                     $w->orWhere(fn ($x) => match ($kind) {
-                        'dozen' => $x->where('type', 'single')->where(fn ($d) => $d->where('order_step', SellingUnit::DOZEN)->orWhere('base_qty', SellingUnit::DOZEN)),
-                        'single' => $x->where('type', 'single')->where('order_step', '!=', SellingUnit::DOZEN)->where('base_qty', '!=', SellingUnit::DOZEN),
+                        'dozen' => $x->where('type', 'single')->whereRaw(SellingUnit::BY_THE_BOX),
+                        'single' => $x->where('type', 'single')->whereRaw('not '.SellingUnit::BY_THE_BOX),
                         default => $x->where('type', $kind),
                     });
                 }
@@ -72,10 +73,11 @@ class CatalogController extends Controller
             }))
             ->when($filters['color'], fn (Builder $q) => $q->whereHas('variants', fn ($v) => $v->whereIn('name', $filters['color'])->where('is_active', true)))
             ->when($filters['in_stock'], fn (Builder $q) => $q->where(function (Builder $w) {
-                // Sold by the dozen: a color with fewer than 12 left cannot be bought.
-                $has = fn (int $min) => fn ($v) => $v->where('is_active', true)->whereRaw('stock_on_hand >= stock_reserved + ?', [$min]);
-                $w->whereHas('variants', $has(SellingUnit::DOZEN))
-                    ->orWhere(fn (Builder $x) => $x->whereHas('category', fn ($c) => $c->where('dozen_mode', DozenMode::Off))->whereHas('variants', $has(1)));
+                // Sold by the dozen or box: a color with less than one of it left cannot be bought.
+                $has = fn (string $min) => fn ($v) => $v->where('is_active', true)->whereRaw('stock_on_hand >= stock_reserved + '.$min);
+                $box = "coalesce((select box_qty from selling_units where selling_units.product_id = product_variants.product_id and type = 'single'), ".SellingUnit::DOZEN.')';
+                $w->whereHas('variants', $has($box))
+                    ->orWhere(fn (Builder $x) => $x->whereHas('category', fn ($c) => $c->where('dozen_mode', DozenMode::Off))->whereHas('variants', $has('1')));
             }))
             ->when($filters['on_sale'], fn (Builder $q) => $q->whereIn('products.id', $saleIds ?: [0]));
 
@@ -83,11 +85,9 @@ class CatalogController extends Controller
         $total = (clone $query)->count();
         // "Show more" asks for the products on the screen and the next ones: ?show=48.
         $show = max(self::STEP, min($request->integer('show'), 1000));
-        $products = $query->take($show)->get();
+        $products = $filters['sort'] === 'price' ? $this->cheapest($query, $presenter, $show) : $query->take($show)->get();
 
-        $tabs = Category::query()->whereNull('parent_id')->where('is_active', true)->orderBy('sort')
-            ->withCount(['products' => fn ($q) => $q->active()])->get()
-            ->map(fn (Category $c) => ['name' => $c->name, 'slug' => $c->slug, 'count' => $c->products_count]);
+        $tabs = Category::selling()->map(fn (Category $c) => ['name' => $c->name, 'slug' => $c->slug, 'count' => (int) $c->getAttribute('products_count')]);
 
         $scopeIds = (clone $scope)->pluck('id');
 
@@ -101,7 +101,7 @@ class CatalogController extends Controller
                 'brands' => Brand::query()->whereHas('products', fn ($q) => $q->whereIn('products.id', $scopeIds))
                     ->withCount(['products' => fn ($q) => $q->whereIn('products.id', $scopeIds)])->orderBy('name')->get()
                     ->map(fn (Brand $b) => ['id' => $b->id, 'name' => $b->name, 'count' => $b->products_count]),
-                'soldAs' => SellingUnit::whereIn('product_id', $scopeIds)->where('is_enabled', true)->get(['type', 'order_step', 'base_qty'])
+                'soldAs' => SellingUnit::whereIn('product_id', $scopeIds)->where('is_enabled', true)->get(['type', 'order_step', 'base_qty', 'box_qty'])
                     ->map(fn (SellingUnit $u) => $u->isDozen() ? 'dozen' : $u->type->value)->unique()
                     ->sortBy(fn ($kind) => array_search($kind, self::SOLD_AS, true))->values(),
                 'beadSizes' => Product::whereIn('id', $scopeIds)->get(['specs'])
@@ -125,7 +125,7 @@ class CatalogController extends Controller
         $best = BestSellerRanking::where('period', BestSellerRanking::max('period'))->pluck('product_id')->all() ?: [0];
         match ($sort) {
             'newest' => $query->orderByDesc('published_at'),
-            'price' => $query->orderBy(SellingUnit::selectRaw('MIN(price_cents)')->whereColumn('selling_units.product_id', 'products.id')->where('is_enabled', true)),
+            'price' => $query->orderBy('name'), // cheapest() does the rest
             'item' => $query->orderBy('item_number'),
             default => $query
                 ->orderByRaw('CASE WHEN products.id IN ('.str_repeat('?,', count($best) - 1).'?) THEN 0 ELSE 1 END', $best)
@@ -133,6 +133,22 @@ class CatalogController extends Controller
                 ->orderBy('best_seller_sort')
                 ->orderBy('name'),
         };
+    }
+
+    /**
+     * By the price on the card: of a dozen, a box or a bottle, with today's offers. The database only knows the price of
+     * one pack, so the prices of all found products are worked out first and the rest is read for the cheapest ones.
+     *
+     * @param  Builder<Product>  $query
+     * @return Collection<int, Product>
+     */
+    private function cheapest(Builder $query, ProductPresenter $presenter, int $show): Collection
+    {
+        $ids = (clone $query)->setEagerLoads([])->with('sellingUnits')->get()
+            ->sortBy(fn (Product $p) => $presenter->shownCents($p) ?? PHP_INT_MAX)->take($show)->values()->modelKeys();
+        $place = array_flip($ids);
+
+        return (clone $query)->whereKey($ids)->get()->sortBy(fn (Product $p) => $place[$p->id])->values();
     }
 
     /** @return list<int> */

@@ -1,11 +1,12 @@
 import { Camera, Check, Plus, X } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
-import { AdminTitle, BackLink } from '@/components/lw/admin';
+import { AdminTitle, BackLink, MoveButtons } from '@/components/lw/admin';
 import { FilePhoto, focusFirstError, FormProblem, PhotoButton, useFileUrl } from '@/components/lw/admin-forms';
+import { ColorPicker } from '@/components/lw/color-picker';
 import { Confirm } from '@/components/lw/confirm';
 import {
     Button,
@@ -18,10 +19,12 @@ import {
     TextArea,
     TextField,
 } from '@/components/lw/kit';
+import { FreeShipping } from '@/components/lw/product-card';
 import { archiveProduct, createProduct, updateProduct } from '@/features/admin/adminThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import { money, parseMoney } from '@/lib/money';
 import { upper } from '@/lib/store-text';
+import type { ListColor } from '@/types';
 
 type Unit = {
     type: 'single' | 'display' | 'carton';
@@ -35,6 +38,8 @@ type Unit = {
 };
 type Variant = {
     id?: number;
+    /** Tells rows apart that are not saved yet. */
+    row?: number;
     name: string;
     hex: string | null;
     stock: number;
@@ -53,6 +58,7 @@ type Product = {
     base_unit: string;
     status: 'active' | 'draft' | 'archived';
     ground_only: boolean;
+    ships_free: boolean;
     show_new: boolean;
     low_stock_threshold: number;
     variant_label: string | null;
@@ -64,39 +70,28 @@ type Product = {
 type Props = {
     product: Product | null;
     units: Unit[];
+    /** Pieces in one dozen or box. */
+    boxQty: number;
+    colors: ListColor[];
     brands: { id: number; name: string }[];
     categories: { id: number; name: string; dozenMode: 'off' | 'whole' | 'each' }[];
     baseUnits: string[];
 };
 
-const COLORS: [string, string][] = [
-    ['Clear', '#EEF2F5'],
-    ['White', '#FFFFFF'],
-    ['Black', '#1B1B1B'],
-    ['Pink', '#F7A8C4'],
-    ['Hot pink', '#F2477E'],
-    ['Red', '#C81E2B'],
-    ['Orange', '#F28C28'],
-    ['Yellow', '#F6C445'],
-    ['Lime', '#A8D94B'],
-    ['Green', '#2E9E5B'],
-    ['Turquoise', '#3CC6C0'],
-    ['Blue', '#2F6FD6'],
-    ['Purple', '#8E3DB8'],
-    ['Gold', '#C9A13B'],
-    ['Silver', '#B9BEC4'],
-];
-const knownColor = (name: string) => COLORS.find(([n]) => n.toLowerCase() === name.trim().toLowerCase())?.[1];
-
 /** A product without colors keeps its stock under this name. */
 const ONE_COLOR = 'Default';
 
 const many = (word: string) => (word === 'dozen' ? 'dozen' : `${word}s`);
+/** Twelve are a dozen. Any other number is named, so nobody expects 12 and gets 24. */
+const boxWord = (box: number) => (box === 12 ? 'dozen' : `box of ${box}`);
+const boxWords = (box: number) => (box === 12 ? 'dozen' : `boxes of ${box}`);
 const whole = (text: string) => Math.max(0, Math.floor(Number(text) || 0));
 
-export default function ProductForm({ product, units, brands, categories, baseUnits }: Props) {
+export default function ProductForm({ product, units, boxQty, colors, brands, categories, baseUnits }: Props) {
     const dispatch = useAppDispatch();
-    const box = useRef<HTMLFormElement>(null);
+    const page = useRef<HTMLFormElement>(null);
+    const rows = useRef(0);
+    const [picking, setPicking] = useState(false);
     const form = useThunkForm({
         name: product?.name ?? '',
         item_number: product?.item_number ?? '',
@@ -105,31 +100,45 @@ export default function ProductForm({ product, units, brands, categories, baseUn
         description: product?.description ?? '',
         base_unit: product?.base_unit ?? 'piece',
         ground_only: product?.ground_only ?? false,
+        ships_free: product?.ships_free ?? false,
         show_new: product?.show_new ?? true,
         low_stock_threshold: product?.low_stock_threshold ?? 0,
         variant_label: product?.variant_label ?? '',
         specs: product?.specs ?? ([] as Pair[]),
         packaging: product?.packaging ?? ([] as Pair[]),
         units,
+        box_qty: String(boxQty),
         // stock_was: the stock when the form opened. The API applies the difference, so units that ship meanwhile stay shipped.
         variants:
             product?.variants.map((v) => ({ ...v, stock_was: v.stock })) ??
             ([{ name: ONE_COLOR, hex: null, stock: 0, active: true }] as Variant[]),
         media_order: product?.media.map((m) => m.id) ?? [],
+        // What the form opened with. The API takes out only these, so a photo or color that somebody adds meanwhile stays.
+        media_known: product?.media.map((m) => m.id) ?? [],
+        variants_known: product?.variants.map((v) => v.id) ?? [],
         photos: [] as File[],
     });
     const d = form.data;
+    const single = d.units.findIndex((u) => u.type === 'single');
     const err = form.errors as Record<string, string | undefined>;
     const photos = d.media_order.flatMap((id) => product?.media.find((m) => m.id === id) ?? []);
     const newCover = useFileUrl(photos.length ? null : d.photos[0]);
 
-    // Sold by the dozen: "whole" is one price for 12 (lip gloss), "each" is a price per pack, 12 at a time (hair beads).
+    // By the dozen or box: "whole" is one price for all of it (lip gloss), "each" is a price per pack, 12 at a time (hair beads).
     const mode = categories.find((c) => c.id === d.category_id)?.dozenMode ?? 'off';
     const byDozen = mode !== 'off';
     const one = d.base_unit;
-    // Stock is written and shown in dozens here, and kept in pieces, so nothing is lost or rounded.
-    const lot = byDozen ? 12 : 1;
-    const counted = byDozen ? 'dozen' : many(one);
+    // While the number is being typed, everything else counts with the last one that makes sense.
+    const box = whole(d.box_qty) >= 2 ? whole(d.box_qty) : boxQty;
+    /** How the category that the form opened with is sold. The saved price and number inside belong to it. */
+    const began = categories.find((c) => c.id === product?.category_id)?.dozenMode;
+    const resized = byDozen && mode === began && box !== boxQty;
+    // Another category can count another way, and then the price is for something else.
+    const [priceWas, setPriceWas] = useState<string>();
+    const priced = mode === 'whole' ? boxWord(box) : one;
+    // Stock is written and shown in dozens or boxes here, and kept in pieces, so nothing is lost or rounded.
+    const lot = byDozen ? box : 1;
+    const counted = byDozen ? boxWords(box) : many(one);
     const loose = (n: number) => (n % lot ? ` and ${n % lot} ${n % lot === 1 ? one : many(one)}` : '');
     const inLots = (n: number) => `${Math.floor(n / lot)} ${counted}${loose(n)}`;
     // Twelve are one dozen already in those categories, so "dozen" is not a choice there.
@@ -154,37 +163,110 @@ export default function ProductForm({ product, units, brands, categories, baseUn
     const setCategory = (id: number) => {
         const next = categories.find((c) => c.id === id)?.dozenMode ?? 'off';
         form.setData('category_id', id);
+        if (next === mode) {
+            return;
+        }
+        const now = d.units[single];
+        const cents = parseMoney(now.price);
+        // One dozen counts as 12 of what is inside it.
+        const inOne = one === 'dozen' ? 12 : 1;
+        const from = mode === 'whole' ? box : mode === 'each' ? 1 : now.base_qty * inOne;
+        const to = next === 'whole' ? box : 1;
+        // Back to how it was: the saved price. Otherwise the same price for another number, if that comes out even.
+        const price =
+            next === began
+                ? units[single].price
+                : cents && (cents * to) % from === 0
+                  ? ((cents * to) / from / 100).toFixed(2)
+                  : '';
+        setPriceWas(
+            next === began || !cents
+                ? undefined
+                : (priceWas ?? `Until now ${money(cents)} was the price of 1 ${mode === 'off' ? one : priced}.`),
+        );
+        setUnit(
+            single,
+            next === began
+                ? units[single]
+                : { price, ...(next === 'off' && { enabled: true, base_qty: 1, order_step: 1, min_qty: 1 }) },
+        );
         if (!oneChoices(next).includes(one)) {
             setOne('pack');
+            // The stock was counted in dozens.
+            form.setData((prev) => ({
+                ...prev,
+                variants: prev.variants.map((v) => ({ ...v, stock: v.stock * inOne })),
+            }));
         }
     };
 
+    // Words that were typed about the old number, like "The dozen, 12 pieces" under "How it is packed".
+    const outdated = resized
+        ? [...d.specs, ...d.packaging].filter((p) =>
+              new RegExp(`dozen|\\b${boxQty} (piece|pack|bottle)`, 'i').test(p.v),
+          )
+        : [];
+
+    /** Another number inside is another price for the box: the old one goes away, and comes back with the old number. */
+    const setBox = (text: string) =>
+        form.setData((prev) => ({
+            ...prev,
+            box_qty: text,
+            units:
+                (began === 'whole' || priceWas) && mode === 'whole'
+                    ? prev.units.map((u, i) =>
+                          i === single
+                              ? { ...u, price: began === 'whole' && whole(text) === boxQty ? units[single].price : '' }
+                              : u,
+                      )
+                    : prev.units,
+        }));
+
     // One row without a dot, like "100 ml", is just the product.
     const hasColors = d.variants.length > 1 || (d.variants[0].name !== ONE_COLOR && d.variants[0].hex !== null);
-    const addColor = () => {
-        const next = COLORS.find(([n]) => !d.variants.some((v) => v.name.toLowerCase() === n.toLowerCase())) ?? [
-            '',
-            '#FFFFFF',
-        ];
-        const row = { name: next[0], hex: next[1], stock: 0, active: true };
+    const listed = (name: string) => colors.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    const addColors = (picked: ListColor[]) => {
+        const added = picked.map(({ name, hex }): Variant => ({
+            row: ++rows.current,
+            name,
+            hex,
+            stock: 0,
+            active: true,
+        }));
         // The first color takes over the stock that the product already has.
         form.setData(
             'variants',
-            hasColors ? [...d.variants, row] : [{ ...d.variants[0], name: next[0], hex: next[1] }],
+            hasColors
+                ? [...d.variants, ...added]
+                : [{ ...d.variants[0], name: added[0].name, hex: added[0].hex }, ...added.slice(1)],
+        );
+        setPicking(false);
+    };
+    /** The last one leaves a product without colors, which still has its stock. */
+    const removeColor = (i: number) => {
+        const left = d.variants.filter((_, j) => j !== i);
+        form.setData(
+            'variants',
+            left.length ? left : [{ name: ONE_COLOR, hex: null, stock: d.variants[i].stock, active: true }],
         );
     };
+    const moveColor = (i: number, by: -1 | 1) => {
+        const next = [...d.variants];
+        [next[i], next[i + by]] = [next[i + by], next[i]];
+        form.setData('variants', next);
+    };
 
-    const single = d.units.findIndex((u) => u.type === 'single');
     const singlePrice = parseMoney(d.units[single]?.price ?? '');
     const live = product?.status === 'active';
 
     const submit = (status: 'active' | 'draft') => {
-        const options = { onError: () => focusFirstError(box) };
+        const options = { onError: () => focusFirstError(page) };
+        const ready = (data: typeof d) => ({ ...data, status, box_qty: byDozen ? data.box_qty : null });
         // New photos make this a multipart request (src/lib/http.ts send()).
         if (product) {
-            void form.submit(updateProduct, { ...options, transform: (data) => ({ ...data, status, id: product.id }) });
+            void form.submit(updateProduct, { ...options, transform: (data) => ({ ...ready(data), id: product.id }) });
         } else {
-            void form.submit(createProduct, { ...options, transform: (data) => ({ ...data, status }) });
+            void form.submit(createProduct, { ...options, transform: ready });
         }
     };
 
@@ -210,7 +292,7 @@ export default function ProductForm({ product, units, brands, categories, baseUn
             <FormProblem show={Object.keys(err).length > 0}>{err.units ?? stockProblem ?? photoProblem}</FormProblem>
 
             <div className="master-detail">
-                <form ref={box} className="stack gap-6" noValidate onSubmit={(e) => e.preventDefault()}>
+                <form ref={page} className="stack gap-6" noValidate onSubmit={(e) => e.preventDefault()}>
                     <section className="card">
                         <h2>1. What is it?</h2>
                         <div className="form-grid mt-4">
@@ -349,30 +431,78 @@ export default function ProductForm({ product, units, brands, categories, baseUn
 
                     <section className="card">
                         <h2>3. How do you sell it, and for how much?</h2>
+                        {priceWas && (
+                            <Note tone="wait" className="my-4">
+                                <b>
+                                    {singlePrice ? 'Look at the price again' : 'Write the price again'}: it is for 1{' '}
+                                    {priced} now
+                                </b>
+                                <p>{priceWas} The category you chose counts another way.</p>
+                            </Note>
+                        )}
                         {byDozen ? (
                             <>
                                 <p className="text-mute">
                                     {mode === 'whole'
-                                        ? `This category is sold by the dozen only. One price covers the 12 ${many(one)}.`
-                                        : `This category is sold by the dozen only: stores take 12 ${many(one)} of a color at a time.`}
+                                        ? `This category is sold by the dozen or box only. One price covers all the ${many(one)} inside.`
+                                        : `This category is sold by the dozen or box only: stores take that many ${many(one)} of a color at a time.`}
                                 </p>
-                                <div className="mt-4 max-w-[320px]">
+                                <div className="form-grid mt-4">
+                                    <TextField
+                                        label={`How many ${many(one)} inside?`}
+                                        hint={
+                                            box === 12
+                                                ? '12 is a dozen. You can write another number'
+                                                : `Stores read “${boxWord(box)}”`
+                                        }
+                                        type="number"
+                                        min={2}
+                                        value={d.box_qty}
+                                        error={err.box_qty}
+                                        onChange={(e) => setBox(e.target.value)}
+                                    />
                                     <PriceField
-                                        label={mode === 'whole' ? 'Price of 1 dozen' : `Price of 1 ${one}`}
+                                        label={`Price of 1 ${mode === 'whole' ? boxWord(box) : one}`}
+                                        hint="In US dollars"
                                         value={d.units[single].price}
-                                        error={err[`units.${single}.price`]}
+                                        error={err[`units.${single}.price`] ?? err.units}
                                         onChange={(price) => setUnit(single, { price })}
                                     />
                                 </div>
+                                {resized && (
+                                    <Note tone="wait" className="mt-4">
+                                        <b>
+                                            {mode === 'whole'
+                                                ? `Write the price of 1 ${boxWord(box)}`
+                                                : `Stores now take ${box} ${many(one)} of a color at a time`}
+                                        </b>
+                                        <p>
+                                            {mode === 'whole' &&
+                                                `Until now 1 ${boxWord(boxQty)} was ${money(parseMoney(units[single].price) ?? 0)}. `}
+                                            Open carts go up to full {box === 12 ? 'dozens' : 'boxes'}. Old orders stay
+                                            as they were.
+                                        </p>
+                                        {outdated.length > 0 && (
+                                            <p className="mt-2">
+                                                Under “More details” it still says{' '}
+                                                {outdated.map((p) => `“${p.v}”`).join(' and ')}. Change that too.
+                                            </p>
+                                        )}
+                                    </Note>
+                                )}
                                 {!!singlePrice && (
                                     <p className="mt-3">
                                         {mode === 'whole' ? (
                                             <>
-                                                That is <b>{money(Math.round(singlePrice / 12))}</b> for each {one}.
+                                                That is <b>{money(Math.round(singlePrice / box))}</b> for each {one}.
                                             </>
                                         ) : (
                                             <>
-                                                Stores see <b>{money(singlePrice * 12)} a dozen</b>.
+                                                Stores see{' '}
+                                                <b>
+                                                    {money(singlePrice * box)} a {boxWord(box)}
+                                                </b>
+                                                .
                                             </>
                                         )}
                                     </p>
@@ -478,7 +608,7 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                                 <ul className="mt-2">
                                     {d.variants.map((v, i) => (
                                         <li
-                                            key={v.id ?? `new-${i}`}
+                                            key={v.id ?? `new-${v.row}`}
                                             className="border-t border-line py-3 first:border-t-0"
                                         >
                                             <div className="row gap-3">
@@ -501,9 +631,7 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                                                     onChange={(e) =>
                                                         setVariant(i, {
                                                             name: e.target.value,
-                                                            ...(knownColor(e.target.value)
-                                                                ? { hex: knownColor(e.target.value) }
-                                                                : {}),
+                                                            hex: listed(e.target.value)?.hex ?? v.hex,
                                                         })
                                                     }
                                                 />
@@ -518,33 +646,39 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                                                             setVariant(i, { stock: whole(e.target.value) * lot })
                                                         }
                                                     />
-                                                    <span aria-hidden>{counted}</span>
+                                                    <span aria-hidden>{byDozen && box !== 12 ? 'boxes' : counted}</span>
                                                 </label>
-                                                {v.id ? (
-                                                    <CheckRow
-                                                        checked={v.active}
-                                                        onChange={(e) => setVariant(i, { active: e.target.checked })}
-                                                    >
-                                                        In the store
-                                                    </CheckRow>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        className="icon-btn"
-                                                        aria-label={`Remove ${v.name || 'this color'}`}
-                                                        onClick={() =>
-                                                            form.setData(
-                                                                'variants',
-                                                                d.variants.filter((_, j) => j !== i),
-                                                            )
-                                                        }
-                                                    >
-                                                        <X size={22} aria-hidden />
-                                                    </button>
-                                                )}
+                                                <span className="row nowrap gap-2">
+                                                    <MoveButtons
+                                                        what={v.name || 'this color'}
+                                                        first={i === 0}
+                                                        last={i === d.variants.length - 1}
+                                                        onMove={(by) => moveColor(i, by)}
+                                                    />
+                                                    {v.id ? (
+                                                        <CheckRow
+                                                            checked={v.active}
+                                                            onChange={(e) =>
+                                                                setVariant(i, { active: e.target.checked })
+                                                            }
+                                                        >
+                                                            In the store
+                                                        </CheckRow>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            className="icon-btn"
+                                                            aria-label={`Remove ${v.name || 'this color'}`}
+                                                            onClick={() => removeColor(i)}
+                                                        >
+                                                            <X size={22} aria-hidden />
+                                                        </button>
+                                                    )}
+                                                </span>
                                             </div>
-                                            {(!!v.reserved || !!loose(v.stock)) && (
+                                            {(!!v.reserved || !!loose(v.stock) || !!listed(v.name)) && (
                                                 <p className="mt-1 text-sm text-mute">
+                                                    {listed(v.name) && `Code ${listed(v.name)?.code}. `}
                                                     {!!loose(v.stock) && `${inLots(v.stock)} in the warehouse. `}
                                                     {!!v.reserved && `${inLots(v.reserved)} are in open orders.`}
                                                 </p>
@@ -558,16 +692,25 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                                     ))}
                                 </ul>
                                 <datalist id="color-names">
-                                    {COLORS.map(([n]) => (
-                                        <option key={n} value={n} />
+                                    {colors.map((c) => (
+                                        <option key={c.id} value={c.name} />
                                     ))}
                                 </datalist>
                             </>
                         )}
                         <div className="mt-4">
-                            <Button kind="secondary" icon={Plus} full="phone" onClick={addColor}>
-                                {hasColors ? 'Add a color' : 'It comes in colors'}
-                            </Button>
+                            {picking ? (
+                                <ColorPicker
+                                    colors={colors}
+                                    used={hasColors ? d.variants.map((v) => v.name) : []}
+                                    onAdd={addColors}
+                                    onClose={() => setPicking(false)}
+                                />
+                            ) : (
+                                <Button kind="secondary" icon={Plus} full="phone" onClick={() => setPicking(true)}>
+                                    {hasColors ? 'Add a color' : 'It comes in colors'}
+                                </Button>
+                            )}
                         </div>
                         {hasColors && (
                             <div className="mt-4 max-w-[380px]">
@@ -580,6 +723,14 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                             </div>
                         )}
                         <div className="mt-4 border-t border-line">
+                            <SwitchRow
+                                label="Free shipping"
+                                hint="An order with only free shipping products pays nothing for delivery, and the store is not asked how to send it"
+                                checked={d.ships_free}
+                                onChange={(on) => form.setData('ships_free', on)}
+                            />
+                        </div>
+                        <div className="border-t border-line">
                             <SwitchRow
                                 label="Ground shipping only"
                                 hint="Turn it on for perfume and other liquids that burn"
@@ -702,7 +853,8 @@ export default function ProductForm({ product, units, brands, categories, baseUn
                                     .join(' · ')}
                             </p>
                             <b className="name">{d.name || 'The name'}</b>
-                            <PreviewPrice units={d.units} mode={mode} one={one} />
+                            <PreviewPrice units={d.units} mode={mode} one={one} box={box} />
+                            {d.ships_free && <FreeShipping />}
                         </div>
                     </div>
                     <p className="text-sm text-mute">Prices show only to stores that you approved.</p>
@@ -714,11 +866,13 @@ export default function ProductForm({ product, units, brands, categories, baseUn
 
 function PriceField({
     label,
+    hint,
     value,
     error,
     onChange,
 }: {
     label: string;
+    hint?: string;
     value: string;
     error?: string;
     onChange: (text: string) => void;
@@ -726,6 +880,7 @@ function PriceField({
     return (
         <TextField
             label={label}
+            hint={hint}
             inputMode="decimal"
             autoComplete="off"
             placeholder="0.00"
@@ -808,14 +963,24 @@ function Compare({
     );
 }
 
-function PreviewPrice({ units, mode, one }: { units: Unit[]; mode: 'off' | 'whole' | 'each'; one: string }) {
+function PreviewPrice({
+    units,
+    mode,
+    one,
+    box,
+}: {
+    units: Unit[];
+    mode: 'off' | 'whole' | 'each';
+    one: string;
+    box: number;
+}) {
     const sold = units.filter((u) => (mode === 'off' ? u.enabled : u.type === 'single') && parseMoney(u.price));
     if (sold.length === 0) {
         return <p className="text-mute">No price yet</p>;
     }
     const word = (u: Unit) =>
-        mode !== 'off' ? 'dozen' : u.type === 'single' ? one : u.type === 'display' ? 'display' : 'carton';
-    const price = (u: Unit) => money(parseMoney(u.price)! * (mode === 'each' ? 12 : 1));
+        mode !== 'off' ? boxWord(box) : u.type === 'single' ? one : u.type === 'display' ? 'display' : 'carton';
+    const price = (u: Unit) => money(parseMoney(u.price)! * (mode === 'each' ? box : 1));
 
     return (
         <>

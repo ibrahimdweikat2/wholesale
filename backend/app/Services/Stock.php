@@ -26,7 +26,7 @@ final class Stock
     {
         $variants = ProductVariant::query()
             ->whereIn('id', array_keys($variantQty))
-            ->with('product.category')
+            ->with(['product.category', 'product.sellingUnits'])
             ->orderBy('id') // always in the same order, so two orders cannot wait for each other
             ->lockForUpdate()
             ->get()

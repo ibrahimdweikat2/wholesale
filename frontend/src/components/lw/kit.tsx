@@ -427,9 +427,15 @@ export function SwitchRow({
     );
 }
 
-/** Small drawing of what one unit holds: 12 pieces, 1 piece or a closed carton. */
-export function Pack({ kind, count = 24 }: { kind: 'dozen' | 'single' | 'carton'; count?: number }) {
-    const pieces = kind === 'dozen' ? 12 : kind === 'single' ? 1 : Math.min(count, 48);
+/** Small drawing of what one unit holds: a dozen or box, 1 piece or a closed carton. */
+export function Pack({
+    kind,
+    count = kind === 'dozen' ? 12 : 24,
+}: {
+    kind: 'dozen' | 'single' | 'carton';
+    count?: number;
+}) {
+    const pieces = kind === 'single' ? 1 : Math.min(count, 48);
 
     return (
         <span className={cn('pack', kind !== 'dozen' && kind)} aria-hidden>

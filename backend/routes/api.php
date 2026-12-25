@@ -163,6 +163,9 @@ Route::prefix('admin')->middleware(['auth:sanctum', 'staff:fulfilment'])->group(
         Route::put('/brands/{brand}', [Admin\BrandController::class, 'update']);
         Route::delete('/brands/{brand}', [Admin\BrandController::class, 'destroy']);
 
+        Route::post('/colors', [Admin\ColorController::class, 'store']);
+        Route::delete('/colors/{color}', [Admin\ColorController::class, 'destroy']);
+
         Route::get('/offers', [Admin\OfferController::class, 'index'])->name('admin.offers');
         Route::post('/offers', [Admin\OfferController::class, 'store']);
         Route::put('/offers/{offer}', [Admin\OfferController::class, 'update']);

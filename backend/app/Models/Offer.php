@@ -6,6 +6,7 @@ use App\Enums\OfferTarget;
 use App\Enums\OfferType;
 use App\Enums\OfferUnitScope;
 use App\Support\BusinessCalendar;
+use App\Support\Words;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -96,11 +97,11 @@ class Offer extends Model
         };
     }
 
-    /** Pass the unit it is shown on: "Buy 5 dozen, get 1 free" for products sold by the dozen. */
+    /** Pass the unit it is shown on: "Buy 5 dozen, get 1 free", "Buy 5 boxes of 24, get 1 free". */
     public function badgeText(?SellingUnit $unit = null): string
     {
         if (! $this->badge && $this->type === OfferType::BuyXGetOne && $unit?->isDozen()) {
-            return 'Buy '.$this->value.' dozen, get 1 free';
+            return 'Buy '.Words::count($this->value, $unit->soldBy()).', get 1 free';
         }
 
         return $this->badge ?: $this->autoBadge();

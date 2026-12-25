@@ -4,7 +4,7 @@ use App\Support\Money;
 use App\Support\Settings;
 
 if (! function_exists('settings')) {
-    /** Read a setting by dot key, for example settings('order_rules.minimum_cents'). */
+    /** Read a setting by dot key, for example settings('store.site_name'). */
     function settings(string $key, mixed $default = null): mixed
     {
         return Settings::get($key, $default);

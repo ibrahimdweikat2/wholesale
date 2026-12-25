@@ -5,9 +5,8 @@ namespace App\Domain\Pricing;
 use App\Models\Cart;
 use App\Models\CartLine;
 use App\Models\Product;
-use App\Support\Settings;
 
-/** Prices a whole cart: every line, offers, minimum order and free-shipping progress (docs/05 §5). */
+/** Prices a whole cart: every line, offers, minimum order and free shipping (docs/05 §5). */
 final class CartPricer
 {
     public function __construct(private readonly OfferResolver $offers) {}
@@ -29,9 +28,10 @@ final class CartPricer
             regularCents: $regular,
             discountCents: $regular - $subtotal,
             subtotalCents: $subtotal,
-            minimumCents: (int) Settings::get('order_rules.minimum_cents'),
-            freeShippingCents: (int) Settings::get('order_rules.free_shipping_cents'),
+            minimumCents: OrderRules::minimumCents(),
+            freeShippingCents: OrderRules::freeShippingCents(),
             groundOnly: collect($priced)->contains(fn (PricedLine $l) => $l->groundOnly),
+            shipsFree: $priced !== [] && collect($priced)->every(fn (PricedLine $l) => $l->shipsFree),
         );
     }
 
@@ -43,6 +43,6 @@ final class CartPricer
         $unit->setRelation('product', $product);
         $price = $this->offers->price($product, $unit, $line->quantity);
 
-        return new PricedLine($line, $price, OfferMath::hint($price, $unit->soldBy($product), $unit->lot()), $product->ground_only);
+        return new PricedLine($line, $price, OfferMath::hint($price, $unit->soldBy($product), $unit->lot()), $product->ground_only, $product->ships_free);
     }
 }

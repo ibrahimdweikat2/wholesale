@@ -33,7 +33,6 @@ class ConfirmationController extends Controller
         }
 
         $paid = $order->status !== OrderStatus::AwaitingPayment;
-        $payments = Settings::group('payments');
 
         return $this->page([
             'order' => [
@@ -42,11 +41,12 @@ class ConfirmationController extends Controller
                 'total' => Money::format($order->total_cents),
                 'method' => $order->payment_method->value,
                 'paid' => $paid,
-                'holdUntil' => $order->hold_expires_at?->setTimezone(BusinessCalendar::timezone())->format('l, F j'),
+                'holdUntil' => $order->heldUntil(),
+                'holdExpired' => $order->hold_expired_at !== null,
             ],
             'pay' => [
-                'zelleTo' => $payments['zelle_handle'],
-                'zelleName' => $payments['zelle_name'],
+                'zelleTo' => Settings::filled('payments.zelle_handle'),
+                'zelleName' => Settings::filled('payments.zelle_name'),
                 'holdDays' => (int) Settings::get('order_rules.hold_business_days'),
             ],
             'pickup' => $order->shipping_method === ShippingMethod::Pickup,

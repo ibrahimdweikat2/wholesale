@@ -116,11 +116,13 @@ Do not give a class in `design.css` the name of a Tailwind utility (`gap-24`): b
 | `WithReason` | `admin` | A button that asks for a few words first (refuse, cancel, hold) |
 | `TextField`, `TextArea`, `SelectField`, `CheckRow`, `Choice`, `SwitchRow`, `ShowPassword` | `kit` | Every field: label above, hint under the label, error with an icon in words |
 | `Status`, `Deal`, `Note` | `kit` | State of something, an offer, a box that explains or warns |
-| `Help`, `HowSteps`, `HowTo` | `kit`, `admin` | "How do I…?" beside the thing it explains, with numbered steps |
+| `Help`, `HowSteps` | `kit` | A question that opens to its answer, and numbered steps |
+| `OfficeHelp`, `HowTo` | `admin` | The same in the back office. Only the super admin sees them, so nothing that people need for their work goes inside |
 | `Stepper`, `Pack` | `kit` | Choose how many; what a dozen or a carton is |
 | `Tracker`, `Progress` | `kit` | Where an order is; how much is missing to the minimum |
 | `DataTable` | `kit` | A table from 901 px, cards on a phone |
 | `AdminTitle`, `Tabs`, `SearchBox`, `Pager`, `MoveButtons` | `admin` | The frame of every back office page |
+| `ColorPicker` | `color-picker` | Every color of the owner's list to press, and a form for a new one |
 | `PhotoField`, `FormProblem`, `focusFirstError` | `admin-forms` | Photos and errors of long forms |
 | `EinHelp`, `CertificateHelp`, `MinimumHelp`, `HowSold` | `explain` | The hard words of wholesale in plain words, the same everywhere |
 | `ProductCard`, `CardOrderControl`, `OrderBar`, `OrderStatus`, `Totals` | own files | Store |

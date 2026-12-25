@@ -113,17 +113,17 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
               },
           ]
         : [{ title: 'Every day', items: [orders] }];
-    const help: Group = {
-        title: 'Help',
+    const more: Group = {
+        title: can.superAdmin ? 'Help' : 'More',
         items: [
-            { href: '/admin/help', label: 'How do I…?', icon: CircleHelp },
+            ...(can.superAdmin ? [{ href: '/admin/help', label: 'How do I…?', icon: CircleHelp }] : []),
             { href: '/', label: 'See the store', icon: Store },
             { href: '/settings/profile', label: 'Name and password', icon: UserRound },
         ],
     };
 
     const isHere = ({ href }: Item) => (href === '/admin' ? path === href : href !== '/' && path.startsWith(href));
-    const here = [...groups, help].flatMap((g) => g.items).find(isHere);
+    const here = [...groups, more].flatMap((g) => g.items).find(isHere);
 
     const renderItem = (i: Item) => (
         <Link key={i.href} href={i.href} className="item" aria-current={isHere(i) ? 'page' : undefined}>
@@ -139,7 +139,7 @@ export default function AdminLayout({ children }: { children?: ReactNode }) {
     );
     const items = known ? (
         <>
-            {[...groups, help].map((g) => (
+            {[...groups, more].map((g) => (
                 <div key={g.title}>
                     <h2>{g.title}</h2>
                     {g.items.map(renderItem)}

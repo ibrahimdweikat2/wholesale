@@ -44,5 +44,5 @@ export function MinimumHelp({ white }: { white?: boolean }) {
 export function useStoreFacts() {
     const { store } = useSession();
 
-    return { pay: payWords(store), minimum: shortMoney(store.minimum), sla: store.approvalSla || '1 business day' };
+    return { pay: payWords(store), sla: store.approvalSla || '1 business day' };
 }

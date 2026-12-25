@@ -1,3 +1,5 @@
+import type { UnitInfo, UnitOffer } from '@/types';
+
 const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
 /** 31204 → "$312.04" */
@@ -25,47 +27,50 @@ export function plural(n: number, one: string, many?: string): string {
     return `${n} ${n === 1 ? one : (many ?? `${one}s`)}`;
 }
 
-/**
- * How many units one press of + adds. Hair beads are priced per pack and ordered 12 at a time; a dozen of lip gloss is
- * one unit already. Same rule as App\Models\SellingUnit::lot().
- */
-export function lotOf(unit: { type: string; step: number }): number {
-    return unit.type === 'single' && unit.step === 12 ? 12 : 1;
-}
+type PricedUnit = Pick<UnitInfo, 'price' | 'type' | 'lot' | 'offers'>;
+type LineTotal = { total: number; regular: number; free: number; each: number };
 
-/** Same rules as App\Domain\Pricing\OfferMath so the product page total matches the cart. */
-export function lineTotal(
-    unit: {
-        price?: number;
-        type: string;
-        soldBy: string;
-        step: number;
-        offer?: { type: string; value: number; minQty: number | null } | null;
-    },
-    qty: number,
-): { total: number; regular: number; free: number } {
+/**
+ * Same rules as App\Domain\Pricing\OfferResolver and OfferMath, so the product page total matches the cart: of the offers
+ * this amount is enough for, the one that saves most. "each" is the price of one dozen, box or bottle next to that total.
+ */
+export function lineTotal(unit: PricedUnit, qty: number): LineTotal {
     const price = unit.price ?? 0;
     const regular = price * qty;
-    const offer = unit.offer;
-    if (!offer || (offer.minQty !== null && qty < offer.minQty)) {
-        return { total: regular, regular, free: 0 };
+    let best: LineTotal = { total: regular, regular, free: 0, each: price * unit.lot };
+
+    for (const offer of unit.offers ?? []) {
+        if (offer.minQty !== null && qty < offer.minQty * unit.lot) {
+            continue;
+        }
+        const line = withOffer(unit, offer, price, qty);
+        if (line.total < best.total) {
+            best = { ...line, regular };
+        }
     }
+
+    return best;
+}
+
+function withOffer(unit: PricedUnit, offer: UnitOffer, price: number, qty: number): Omit<LineTotal, 'regular'> {
+    const { lot } = unit;
+    const flat = (one: number) => ({ total: one * qty, free: 0, each: one * lot });
     switch (offer.type) {
         case 'percent':
-            return { total: Math.round((price * (10000 - offer.value)) / 10000) * qty, regular, free: 0 };
-        case 'amount':
-            return { total: Math.max(0, price - offer.value) * qty, regular, free: 0 };
+            return flat(Math.round((price * (10000 - offer.value)) / 10000));
+        case 'amount': {
+            // "$2 off" is $2 off a dozen, and never makes it free.
+            const each = price * lot - offer.value;
+            return each > 0 ? { total: Math.round((qty * each) / lot), free: 0, each } : flat(price);
+        }
         case 'buy_x_get_one': {
-            // "Buy 5, get 1" counts dozens: beads step by 12 packs, a lip gloss dozen is already one unit.
-            const lot = lotOf(unit);
+            // "Buy 5, get 1" counts dozens or boxes: beads step by 12 packs, a lip gloss dozen is already one unit.
             const free = Math.floor(qty / (lot * (offer.value + 1))) * lot;
-            return { total: (qty - free) * price, regular, free };
+            return { total: (qty - free) * price, free, each: price * lot };
         }
         case 'carton_price':
-            return unit.type === 'carton'
-                ? { total: offer.value * qty, regular, free: 0 }
-                : { total: regular, regular, free: 0 };
+            return flat(unit.type === 'carton' ? offer.value : price);
         default:
-            return { total: regular, regular, free: 0 };
+            return flat(price);
     }
 }

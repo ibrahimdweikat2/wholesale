@@ -33,7 +33,10 @@ final class Settings
                 'approval_sla' => '1 business day',
             ],
             'order_rules' => [
+                // Read these four through App\Domain\Pricing\OrderRules.
+                'minimum_enabled' => false,
                 'minimum_cents' => 25000,
+                'free_shipping_enabled' => true,
                 'free_shipping_cents' => 50000,
                 'ground_cents' => 2500,
                 'express_cents' => 4500,

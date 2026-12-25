@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useRef, useState } from 'react';
+import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { Link } from '@/components/link';
 import { AddressForm, NO_ADDRESS } from '@/components/lw/address-form';
@@ -10,15 +11,18 @@ import { Button, Choice, HowSteps, Note, TextField } from '@/components/lw/kit';
 import { MiniLines, Totals } from '@/components/lw/order-summary';
 import { addAddress } from '@/features/account/accountThunks';
 import { placeOrder } from '@/features/checkout/checkoutThunks';
+import { reloadScreen } from '@/features/screens/screenThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import { money, plural } from '@/lib/money';
 import type { CartLineView } from '@/pages/cart/show';
 
 type Props = {
     addresses: { id: number; name: string; recipient: string; l1: string; l2: string }[];
+    /** Empty when everything in the cart ships free: there is nothing to choose. */
     delivery: { id: string; name: string; sub: string; cents: number; price: string }[];
+    shippingNote: string | null;
     payments: { id: string; name: string; sub: string }[];
-    payee: { zelle: string; zelleName: string; checkPayable: string; holdDays: number };
+    payee: { zelle: string | null; zelleName: string | null; checkPayable: string | null; holdDays: number };
     review: CartLineView[];
     totals: {
         subtotal: number;
@@ -49,7 +53,18 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 const amount = (l: CartLineView) =>
     plural(l.count, l.word, l.words) + (l.colors.length ? `, ${plural(l.colors.length, 'color')}` : '');
 
-export default function Checkout({ addresses, delivery, payments, payee, review, totals, states, groundOnly }: Props) {
+export default function Checkout({
+    addresses,
+    delivery,
+    shippingNote,
+    payments,
+    payee,
+    review,
+    totals,
+    states,
+    groundOnly,
+}: Props) {
+    const dispatch = useAppDispatch();
     const form = useThunkForm({
         address_id: (addresses[0]?.id ?? null) as number | null,
         shipping_method: delivery[0]?.id ?? 'ground',
@@ -65,12 +80,15 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
     const { data, errors } = form;
 
     const ship = delivery.find((d) => d.id === data.shipping_method) ?? delivery[0];
-    const pickup = data.shipping_method === 'pickup';
+    const pickup = ship?.id === 'pickup';
+    const asks = delivery.length > 0;
     const place = pickup ? 'pickup' : String(data.address_id);
     const tax = totals.tax[place] ?? 0;
     const taxMissing = totals.taxMissing[place];
     const total = totals.subtotal + (ship?.cents ?? 0) + tax;
-    const isCheck = data.payment_method === 'check';
+    // A choice that the store took away while this page was open falls back to the first one.
+    const method = (payments.find((p) => p.id === data.payment_method) ?? payments[0])?.id;
+    const isCheck = method === 'check';
     const ready = payments.length > 0 && !taxMissing && (pickup || data.address_id !== null);
 
     // The API answers with the next screen: card payment or the order confirmation.
@@ -81,9 +99,22 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
             checkPhoto.current?.querySelector('button')?.focus({ preventScroll: true });
             return;
         }
-        // The photo only goes along when the order is paid by check.
         void form.submit(placeOrder, {
-            transform: ({ check_photo, ...rest }) => (isCheck ? { ...rest, check_photo } : rest),
+            transform: ({ check_photo, ...rest }) => ({
+                ...rest,
+                shipping_method: ship?.id ?? rest.shipping_method,
+                payment_method: method ?? rest.payment_method,
+                // The buyer agrees to this number. When a price changed meanwhile, the API asks again.
+                expected_total: total,
+                // The photo only goes along when the order is paid by check.
+                ...(isCheck && { check_photo }),
+            }),
+            // The order was refused because something changed: show the cart, the prices and the choices of today.
+            onError: (error) => {
+                if (error.errors.checkout) {
+                    void dispatch(reloadScreen());
+                }
+            },
         });
     };
 
@@ -95,8 +126,8 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                     steps={[
                         'Place the order. You get an order number.',
                         <>
-                            Open your bank app and send <b>{money(total)}</b> to <b>{payee.zelle}</b> ({payee.zelleName}
-                            ).
+                            Open your bank app and send <b>{money(total)}</b> to <b>{payee.zelle}</b>
+                            {payee.zelleName && ` (${payee.zelleName})`}.
                         </>,
                         'Write the order number in the memo.',
                         'We confirm the payment, usually the same business day, and ship.',
@@ -141,7 +172,7 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                 </Link>
             </p>
             <h1 className="mt-2">Checkout</h1>
-            <p className="lead mt-2">Three choices, then you place the order.</p>
+            <p className="lead mt-2">{asks ? 'Three' : 'Two'} choices, then you place the order.</p>
             <div className="split mt-6">
                 <div className="stack gap-6">
                     <Step n={1} title="Where should we send it?">
@@ -192,29 +223,31 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                         )}
                     </Step>
 
-                    <Step n={2} title="How should it get there?">
-                        <fieldset className="stack gap-3">
-                            <legend className="sr-only">Delivery</legend>
-                            {delivery.map((d) => (
-                                <Choice
-                                    key={d.id}
-                                    name="delivery"
-                                    title={d.name}
-                                    hint={d.sub}
-                                    right={d.price}
-                                    checked={data.shipping_method === d.id}
-                                    onChange={() => form.setData('shipping_method', d.id)}
-                                />
-                            ))}
-                        </fieldset>
-                        {groundOnly && (
-                            <p className="text-mute">
-                                Your cart has perfume. It travels by road, so express shipping is not available.
-                            </p>
-                        )}
-                    </Step>
+                    {asks && (
+                        <Step n={2} title="How should it get there?">
+                            <fieldset className="stack gap-3">
+                                <legend className="sr-only">Delivery</legend>
+                                {delivery.map((d) => (
+                                    <Choice
+                                        key={d.id}
+                                        name="delivery"
+                                        title={d.name}
+                                        hint={d.sub}
+                                        right={d.price}
+                                        checked={ship?.id === d.id}
+                                        onChange={() => form.setData('shipping_method', d.id)}
+                                    />
+                                ))}
+                            </fieldset>
+                            {groundOnly && (
+                                <p className="text-mute">
+                                    Your cart has perfume. It travels by road, so express shipping is not available.
+                                </p>
+                            )}
+                        </Step>
+                    )}
 
-                    <Step n={3} title="How do you want to pay?">
+                    <Step n={asks ? 3 : 2} title="How do you want to pay?">
                         {payments.length ? (
                             <fieldset className="stack gap-3">
                                 <legend className="sr-only">Payment</legend>
@@ -224,10 +257,10 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                                             name="payment"
                                             title={p.name}
                                             hint={p.sub}
-                                            checked={data.payment_method === p.id}
+                                            checked={method === p.id}
                                             onChange={() => form.setData('payment_method', p.id)}
                                         />
-                                        {data.payment_method === p.id && how[p.id]}
+                                        {method === p.id && how[p.id]}
                                     </div>
                                 ))}
                             </fieldset>
@@ -245,7 +278,7 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                         )}
                     </Step>
 
-                    <Step n={4} title="Anything we should know?">
+                    <Step n={asks ? 4 : 3} title="Anything we should know?">
                         <div className="form-grid">
                             <TextField
                                 label="Your own order number"
@@ -286,8 +319,9 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                     <Totals
                         products={money(totals.subtotal + totals.discount)}
                         savings={totals.discount > 0 ? money(totals.discount) : null}
-                        shipping={ship?.price ?? '$0.00'}
-                        shippingLabel={pickup ? 'Pick up' : (ship?.name ?? 'Shipping')}
+                        shipping={ship?.price ?? 'Free'}
+                        shippingLabel={pickup ? 'Pick up' : (ship?.name ?? 'Ground shipping')}
+                        shippingNote={!asks || ship?.cents ? shippingNote : null}
                         tax={taxMissing ? '—' : money(tax)}
                         taxNote={totals.exempt ? 'None, you have a resale certificate' : undefined}
                         total={money(total)}
@@ -312,7 +346,7 @@ export default function Checkout({ addresses, delivery, payments, payee, review,
                         <Button big full className="mt-4" disabled={form.processing || !ready} onClick={send}>
                             {form.processing
                                 ? 'Placing your order…'
-                                : data.payment_method === 'card'
+                                : method === 'card'
                                   ? `Go on and pay ${money(total)}`
                                   : 'Place the order'}
                         </Button>

@@ -67,7 +67,8 @@ class HomeController extends Controller
                 'method' => $waiting->payment_method->value,
                 // Nothing left to do for the store: we have the photo of the check, or it told us the money is sent.
                 'sent' => (bool) ($waiting->payment?->check_photo || $waiting->payment?->buyer_sent_at),
-                'holdUntil' => $waiting->hold_expires_at ? BusinessCalendar::local($waiting->hold_expires_at)->format('l, F j') : null,
+                'holdUntil' => $waiting->heldUntil(),
+                'holdExpired' => $waiting->hold_expired_at !== null,
             ] : null,
             'recentOrders' => array_values(Order::where('company_id', $user->company_id)->where('status', '!=', OrderStatus::Cancelled)
                 ->with('lines')->latest('placed_at')->take(2)->get()

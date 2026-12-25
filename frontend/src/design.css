@@ -283,6 +283,7 @@ textarea.input {
 }
 .stepper output {
     min-width: 52px;
+    padding: 0 4px;
     text-align: center;
     font-weight: 700;
     font-size: 1.1875rem;

@@ -5,7 +5,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
-import { AdminTitle, BackLink, TwoLines } from '@/components/lw/admin';
+import { AdminTitle, BackLink, OfficeHelp, TwoLines } from '@/components/lw/admin';
 import { focusFirstError } from '@/components/lw/admin-forms';
 import {
     Button,
@@ -36,7 +36,8 @@ type Target = {
     unit?: string;
     categoryId?: number;
     brandId?: number;
-    dozen?: boolean;
+    /** More than one of it: "dozen", "boxes of 24", "bottles". */
+    units?: string;
     cartonPrice?: number | null;
 };
 type OfferType = 'percent' | 'amount' | 'buy_x_get_one' | 'carton_price';
@@ -156,9 +157,9 @@ function OfferList({ offers }: { offers: Row[] }) {
                     <p>Make the first one, for example 10% off lip gloss for one week.</p>
                 </Note>
             )}
-            <Help title="What if a product has two offers?" white>
+            <OfficeHelp title="What if a product has two offers?">
                 <p>Offers never add up. The store gets the one that saves more.</p>
-            </Help>
+            </OfficeHelp>
         </>
     );
 }
@@ -196,6 +197,13 @@ function OfferForm({ targets, editing, today }: Props) {
     );
     // A carton price only works on products that are sold by the carton.
     const usable = d.type === 'carton_price' ? hit.filter((p) => p.cartonPrice) : hit;
+    // What stores order at a time, which every number of the offer counts: a dozen of beads, not one pack.
+    const large = d.unit_scope === 'carton' || d.unit_scope === 'display' ? d.unit_scope : null;
+    const kinds = d.type === 'carton_price' ? ['carton'] : large ? [large] : [...new Set(usable.map((p) => p.unit!))];
+    const many =
+        d.type === 'carton_price' || large
+            ? [`${large ?? 'carton'}s`]
+            : [...new Set(usable.map((p) => p.units ?? `${p.unit}s`))];
     const chosen = targets[d.target_type].filter((t) => d.target_ids.includes(t.id)).map((t) => t.name);
     const auto = `${bigWords(d.type, n)}, ${chosen.length > 2 ? `${chosen.length} ${d.target_type === 'category' ? 'categories' : d.target_type === 'brand' ? 'brands' : 'products'}` : chosen.join(' and ')}`;
 
@@ -267,6 +275,11 @@ function OfferForm({ targets, editing, today }: Props) {
                                       amount: 'How many dollars off?',
                                       carton_price: 'New price of the carton, in dollars',
                                   }[d.type as Exclude<OfferType, 'buy_x_get_one'>]
+                        }
+                        hint={
+                            d.type === 'amount'
+                                ? `Off the price of 1 ${orList(kinds) || 'dozen, box or bottle'}`
+                                : undefined
                         }
                         inputMode="decimal"
                         autoComplete="off"
@@ -405,7 +418,7 @@ function OfferForm({ targets, editing, today }: Props) {
                         />
                         <TextField
                             label="Only from this many"
-                            hint="The offer starts at this number of one product"
+                            hint={`The offer starts at this many ${orList(many) || 'dozen, boxes or bottles'} of one product`}
                             optional
                             type="number"
                             min={1}
@@ -453,6 +466,10 @@ function bigWords(type: OfferType, n: number): string {
             : 'Carton deal';
 }
 
+/** "dozen, box of 24 or bottle" */
+const orList = (words: string[]) =>
+    words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : (words[0] ?? '');
+
 const longDay = (day: string) =>
     new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 
@@ -462,7 +479,7 @@ function Seen({ product: p, type, n }: { product: Target; type: OfferType; n: nu
     const before = type === 'carton_price' ? (p.cartonPrice ?? 0) : (p.price ?? 0) * lot;
     const unit = type === 'carton_price' ? 'carton' : p.unit;
     if (type === 'buy_x_get_one') {
-        const word = p.dozen ? 'dozen' : `${unit}s`;
+        const word = p.units ?? `${unit}s`;
 
         return (
             <>
@@ -476,8 +493,15 @@ function Seen({ product: p, type, n }: { product: Target; type: OfferType; n: nu
         type === 'percent'
             ? Math.round(((p.price ?? 0) * (10000 - Math.round(n * 100))) / 10000) * lot
             : type === 'amount'
-              ? Math.max(0, (p.price ?? 0) - cents) * lot
+              ? before - cents
               : cents;
+    if (now <= 0) {
+        return (
+            <>
+                {p.name} costs {money(before)} a {unit}, so it would be free. Take off less.
+            </>
+        );
+    }
 
     return (
         <>

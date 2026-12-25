@@ -8,10 +8,12 @@ import { LazyImage } from '@/components/lazy-image';
 import { Link } from '@/components/link';
 import { Button, ButtonLink, Crumbs, Help, Note, Stepper, TextArea, TextField } from '@/components/lw/kit';
 import type { QuickOrderItem } from '@/features/cart/cartApi';
+import type { ApiError } from '@/lib/api-error';
 import { checkQuickOrder, quickOrder } from '@/features/cart/cartThunks';
 import { QUICK_ORDER_LIST } from '@/features/session/forgetDevice';
 import { useOrderLock } from '@/hooks/use-order-lock';
 import { money, plural } from '@/lib/money';
+import { upper } from '@/lib/store-text';
 
 const WAYS = [
     { id: 'type', label: 'Type one by one' },
@@ -26,6 +28,13 @@ const kept = (): string[] => {
         return JSON.parse(sessionStorage.getItem(KEEP) ?? '[]') as string[];
     } catch {
         return [];
+    }
+};
+const keep = (lines: string[]) => {
+    try {
+        sessionStorage.setItem(KEEP, JSON.stringify(lines));
+    } catch {
+        // Private windows may refuse storage; the list still works on this page.
     }
 };
 
@@ -79,7 +88,11 @@ function OrderList() {
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const [way, setWay] = useState<(typeof WAYS)[number]['id']>('type');
+    // Every line that was typed, also while the API still looks for it. `items` are its answers, in the same order.
+    const [lines, setLines] = useState(kept);
+    const newest = useRef(lines);
     const [items, setItems] = useState<QuickOrderItem[]>([]);
+    const [unread, setUnread] = useState(false);
     const [number, setNumber] = useState('');
     const [count, setCount] = useState('1');
     const [paste, setPaste] = useState('');
@@ -88,46 +101,73 @@ function OrderList() {
     const field = useRef<HTMLInputElement>(null);
     const last = useRef(0);
 
-    /** Reads the whole list again: the price of a line can change with its quantity. */
+    const write = useCallback((next: string[]) => {
+        newest.current = next;
+        setLines(next);
+        keep(next);
+    }, []);
+
+    /**
+     * Reads the whole list again: the price of a line can change with its quantity. `before` is the list to go back to
+     * when the API refuses this one, for example because it is too long.
+     */
     const read = useCallback(
-        async (body: { lines: string } | { file: File }, before: QuickOrderItem[] = []) => {
+        async (next: string[], before?: string[]) => {
             const turn = ++last.current;
+            write(next);
+            setUnread(false);
+            if (!next.length) {
+                setItems([]);
+                setBusy(false);
+                return;
+            }
             setBusy(true);
             try {
-                const answer = await dispatch(checkQuickOrder(body)).unwrap();
+                const answer = await dispatch(checkQuickOrder({ lines: next.join('\n') })).unwrap();
                 if (turn === last.current) {
-                    setItems([...before, ...answer.items]);
+                    setItems(answer.items);
+                    write(answer.items.map((i) => i.line));
+                    setBusy(false);
                 }
-            } catch {
-                // The toast says what went wrong; the list stays as it was.
-            } finally {
-                if (turn === last.current) {
+            } catch (error) {
+                // The toast says what went wrong.
+                if (turn !== last.current) {
+                    return;
+                }
+                if ((error as ApiError).status === 422 && before) {
+                    void read(before);
+                } else {
+                    setUnread(true);
                     setBusy(false);
                 }
             }
         },
-        [dispatch],
+        [dispatch, write],
     );
-    const readLines = (lines: string[]) =>
-        lines.length ? void read({ lines: lines.join('\n') }) : (last.current++, setItems([]), setBusy(false));
+    /** From the newest list: two numbers typed quickly are both in it, also before the first answer is here. */
+    const change = (edit: (list: string[]) => string[]) => void read(edit(newest.current), newest.current);
 
     useEffect(() => {
-        const lines = kept();
-        if (lines.length) {
-            void read({ lines: lines.join('\n') });
+        if (newest.current.length) {
+            void read(newest.current);
         }
     }, [read]);
-    useEffect(() => {
-        try {
-            sessionStorage.setItem(KEEP, JSON.stringify(items.map((i) => i.line)));
-        } catch {
-            // Private windows may refuse storage; the list still works on this page.
-        }
-    }, [items]);
 
-    const lines = items.map((i) => i.line);
-    const replace = (at: number, line: string) => readLines(lines.map((l, i) => (i === at ? line : l)));
-    const remove = (at: number) => readLines(lines.filter((_, i) => i !== at));
+    const readFile = async (picked: File) => {
+        setBusy(true);
+        try {
+            const { items: found } = await dispatch(checkQuickOrder({ file: picked })).unwrap();
+            change((list) => [...list, ...found.map((i) => i.line)]);
+        } catch {
+            setBusy(false);
+        }
+    };
+
+    const replace = (at: number, line: string) => change((list) => list.map((l, i) => (i === at ? line : l)));
+    const remove = (at: number) => {
+        setItems((shown) => shown.filter((_, i) => i !== at));
+        change((list) => list.filter((_, i) => i !== at));
+    };
 
     const good = items.filter((i) => i.ok);
     const total = good.reduce((sum, i) => sum + (i.product ? i.totalCents : 0), 0);
@@ -139,7 +179,8 @@ function OrderList() {
             field.current?.focus();
             return;
         }
-        readLines([...lines, `${number.trim()}, ${Math.max(1, Number(count) || 1)}`]);
+        const line = `${number.trim()}, ${Math.max(1, Number(count) || 1)}`;
+        change((list) => [...list, line]);
         setNumber('');
         setCount('1');
         field.current?.focus();
@@ -148,16 +189,27 @@ function OrderList() {
     const toCart = async () => {
         setBusy(true);
         try {
-            await dispatch(quickOrder({ lines: good.map((i) => i.line).join('\n') })).unwrap();
-            setItems(items.filter((i) => !i.ok));
-            if (!wrong) {
-                sessionStorage.removeItem(KEEP);
+            const { quickOrder: results = [] } = await dispatch(
+                quickOrder({ lines: good.map((i) => i.line).join('\n') }),
+            ).unwrap();
+            // The answers are in the order of the lines. What did not go into the cart stays here and says why.
+            const left = items.flatMap((i) => {
+                const result = i.ok ? results[good.indexOf(i)] : undefined;
+
+                return !i.ok ? [i] : result && !result.ok ? [{ ...i, ok: false, message: result.message }] : [];
+            });
+            setItems(left);
+            write(left.map((i) => i.line));
+            if (left.length === wrong) {
+                void navigate('/cart');
+            } else {
+                setBusy(false);
             }
-            void navigate('/cart');
         } catch {
             setBusy(false);
         }
     };
+    const pending = lines.slice(items.length);
 
     return (
         <div className="split mt-6">
@@ -202,7 +254,8 @@ function OrderList() {
                         className="card tinted stack items-start"
                         onSubmit={(e) => {
                             e.preventDefault();
-                            readLines([...lines, ...paste.split(/\r?\n/).filter((l) => l.trim())]);
+                            const pasted = paste.split(/\r?\n/).filter((l) => l.trim());
+                            change((list) => [...list, ...pasted]);
                             setPaste('');
                         }}
                     >
@@ -242,7 +295,7 @@ function OrderList() {
                                 const picked = e.target.files?.[0];
                                 e.target.value = '';
                                 if (picked) {
-                                    void read({ file: picked }, items);
+                                    void readFile(picked);
                                 }
                             }}
                         />
@@ -251,10 +304,19 @@ function OrderList() {
 
                 <section aria-label="Your list" aria-busy={busy}>
                     <h2>Your list</h2>
-                    {!items.length && (
+                    {!lines.length && (
                         <p className="mt-2 text-mute">
                             {busy ? 'Finding your products…' : 'Nothing here yet. The products you add show up here.'}
                         </p>
+                    )}
+                    {unread && (
+                        <Note tone="bad" className="mt-4" role="alert">
+                            <b>We could not look up your list</b>
+                            <p>Nothing is lost: every line you wrote is still here.</p>
+                            <Button kind="secondary" className="small mt-3" onClick={() => void read(newest.current)}>
+                                Try again
+                            </Button>
+                        </Note>
                     )}
                     <ul className="cart-lines mt-4">
                         {items.map((i, at) =>
@@ -266,13 +328,12 @@ function OrderList() {
                                         <p className="text-sm text-mute">Item {i.product.itemNumber}</p>
                                         {i.free > 0 && (
                                             <p className="text-sm font-bold text-ok">
-                                                {plural(i.free, i.word, i.word === 'dozen' ? 'dozen' : undefined)}{' '}
-                                                {i.free === 1 ? 'is' : 'are'} free
+                                                {plural(i.free, i.word, i.words)} {i.free === 1 ? 'is' : 'are'} free
                                             </p>
                                         )}
                                         {i.ok && i.colors.length > 0 && (
                                             <p className="text-sm">
-                                                {i.word === 'dozen' ? 'Dozens' : 'Amount'} of each color:{' '}
+                                                {i.word === 'dozen' ? 'Dozens' : upper(i.words)} of each color:{' '}
                                                 {i.colors.join(', ')}. You can change the colors in your cart.
                                             </p>
                                         )}
@@ -288,7 +349,7 @@ function OrderList() {
                                     </div>
                                     <Stepper
                                         value={i.quantity}
-                                        text={plural(i.quantity, i.word, i.word === 'dozen' ? 'dozen' : undefined)}
+                                        text={plural(i.quantity, i.word, i.words)}
                                         what={i.product.name}
                                         unit={i.word}
                                         min={i.min}
@@ -355,6 +416,24 @@ function OrderList() {
                                 </li>
                             ),
                         )}
+                        {pending.map((line, n) => (
+                            <li key={`new-${n}`} className="block! border-0! py-2!">
+                                <p className="row spread nowrap text-mute">
+                                    <span>
+                                        <b className="break-words">{line}</b>
+                                        {!unread && <span className="block text-sm">Finding the product…</span>}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="icon-btn"
+                                        aria-label={`Remove the line “${line}”`}
+                                        onClick={() => change((list) => list.filter((_, i) => i !== items.length + n))}
+                                    >
+                                        <X size={22} aria-hidden />
+                                    </button>
+                                </p>
+                            </li>
+                        ))}
                     </ul>
                 </section>
             </div>
@@ -379,7 +458,7 @@ function OrderList() {
                         full
                         icon={ShoppingCart}
                         className="mt-4"
-                        disabled={!good.length || busy}
+                        disabled={!good.length || busy || unread}
                         onClick={() => void toCart()}
                     >
                         Add the list to my cart

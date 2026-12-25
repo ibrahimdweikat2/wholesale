@@ -37,7 +37,7 @@ type Props = {
 
 const SOLD_BY: Record<string, string> = {
     single: 'The piece',
-    dozen: 'The dozen',
+    dozen: 'The dozen or box',
     display: 'The display box',
     carton: 'The carton',
 };

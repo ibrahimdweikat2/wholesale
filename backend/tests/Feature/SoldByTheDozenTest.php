@@ -6,9 +6,12 @@ use App\Enums\SellingUnitType;
 use App\Models\Category;
 use App\Models\Offer;
 use App\Models\Order;
+use App\Models\OrderLine;
+use App\Models\OrderLineItem;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CartService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\SeedsDemo;
 use Tests\TestCase;
@@ -187,6 +190,34 @@ class SoldByTheDozenTest extends TestCase
         $this->assertSame([29400, 3, 3], $line());
         $this->putJson("/api/admin/categories/{$perfume->category_id}", $body)->assertOk();
         $this->assertSame([2450, 36, 36], $line());
+    }
+
+    public function test_a_product_that_is_counted_in_dozens_is_not_made_into_a_dozen_again(): void
+    {
+        $perfume = $this->beads('AF-9PM-100');
+        $perfume->update(['base_unit' => 'dozen']);
+        $price = $perfume->unit(SellingUnitType::Single)->price_cents;
+
+        $this->actingAs(User::where('email', 'owner@lumiere.test')->first())
+            ->putJson("/api/admin/categories/{$perfume->category_id}", ['name' => 'Perfume', 'tile_color' => 'butter', 'show_on_home' => true, 'dozen_mode' => 'whole'])
+            ->assertJsonPath('errors.dozen_mode.0', fn (string $m) => str_starts_with($m, $perfume->name.' is counted in dozens already.'));
+
+        $this->assertSame($price, $perfume->unit(SellingUnitType::Single)->fresh()->price_cents);
+        $this->assertSame('off', Category::find($perfume->category_id)->dozen_mode->value);
+    }
+
+    public function test_the_packing_list_counts_every_color_in_dozens(): void
+    {
+        $beads = $this->beads();
+        app(CartService::class)->addLine($this->buyer, $beads, $beads->unit(SellingUnitType::Single), [$this->color($beads, 'Pink') => 24, $this->color($beads, 'Black') => 12]);
+        $line = new OrderLine(['kind' => 'single', 'product_name' => $beads->name, 'unit_label' => 'Pack', 'unit_type' => 'single', 'lot_qty' => 12, 'quantity' => 36, 'base_qty_per_unit' => 1]);
+        $line->setRelation('items', new Collection([new OrderLineItem(['variant_name' => 'Pink', 'quantity' => 24]), new OrderLineItem(['variant_name' => 'Black', 'quantity' => 12])]));
+        $order = Order::with('company')->firstOrFail()->setRelation('lines', new Collection([$line]));
+
+        $html = preg_replace('/\s+/', ' ', view('pdf.packing-slip', ['orders' => [$order]])->render());
+        $this->assertStringContainsString('Pink: 2 dozen', $html);
+        $this->assertStringContainsString('Black: 1 dozen', $html);
+        $this->assertStringContainsString('3 dozen', $html);
     }
 
     public function test_moving_a_product_to_another_category_keeps_open_carts_right(): void

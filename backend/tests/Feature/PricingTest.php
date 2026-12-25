@@ -20,6 +20,7 @@ use App\Models\Offer;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CartService;
+use App\Support\Settings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\SeedsDemo;
 use Tests\TestCase;
@@ -78,7 +79,7 @@ class PricingTest extends TestCase
         $this->assertSame(33204, $summary->subtotalCents + Shipping::cost(ShippingMethod::Express, $summary->subtotalCents));
         $this->assertSame(28704, $summary->subtotalCents + Shipping::cost(ShippingMethod::Pickup, $summary->subtotalCents));
         $this->assertTrue($summary->meetsMinimum());
-        $this->assertSame('Add $212.96 more for free shipping.', $summary->progress()['note']);
+        $this->assertFalse($summary->hasFreeShipping());
     }
 
     public function test_buy_five_get_one_lines_and_hints(): void
@@ -147,15 +148,156 @@ class PricingTest extends TestCase
         $this->assertNull($resolver->best($perfume, $perfume->unit(SellingUnitType::Carton), 1), 'ended offers no longer apply');
     }
 
+    /** @param array<string, mixed> $data */
+    private function offerFor(Product $product, array $data): Offer
+    {
+        $offer = Offer::create($data + ['name' => 'Buy more', 'type' => OfferType::Percent, 'value' => 1000, 'target_type' => OfferTarget::Products, 'unit_scope' => OfferUnitScope::Single, 'show_on_sales' => true, 'starts_at' => now()->subDay(), 'ends_at' => now()->setDate(now()->year, 12, 31)]);
+        $offer->targets()->create(['target_id' => $product->id]);
+        app(OfferResolver::class)->flush();
+
+        return $offer;
+    }
+
+    /** @return array<string, mixed> what the store sends about the unit a product is sold by */
+    private function shown(Product $product): array
+    {
+        app()->forgetInstance(OfferResolver::class);
+
+        return $this->actingAs($this->buyer)->getJson('/api/products/'.$product->slug)->assertOk()->json('product.units.0');
+    }
+
+    public function test_an_offer_with_a_minimum_shows_the_price_the_cart_charges(): void
+    {
+        $perfume = $this->product('AF-9PM-100');
+        $bottle = $perfume->unit(SellingUnitType::Single);
+        $bottle->update(['price_cents' => 2000]);
+        $this->offerFor($perfume, ['min_qty' => 10]);
+
+        $unit = $this->shown($perfume);
+        $this->assertSame([2000, 2000, '10% off from 10 bottles'], [$unit['price'], $unit['effective'], $unit['deal']]);
+        $this->assertSame([['from' => 10, 'price' => 1800]], $unit['later']);
+
+        $resolver = app(OfferResolver::class);
+        $bottle = $this->product('AF-9PM-100')->unit(SellingUnitType::Single);
+        foreach ([1 => 2000, 9 => 2000, 10 => 1800, 24 => 1800] as $qty => $each) {
+            $this->assertSame($qty * $each, $resolver->price($perfume, $bottle, $qty)->totalCents, "$qty bottles");
+        }
+    }
+
+    public function test_a_second_offer_without_a_minimum_is_the_price_until_the_better_one_starts(): void
+    {
+        $perfume = $this->product('AF-9PM-100');
+        $perfume->unit(SellingUnitType::Single)->update(['price_cents' => 2000]);
+        $this->offerFor($perfume, ['value' => 1000]);
+        $this->offerFor($perfume, ['value' => 2000, 'min_qty' => 10]);
+        $this->offerFor($perfume, ['value' => 500, 'min_qty' => 5]); // never the best one
+
+        $unit = $this->shown($perfume);
+        $this->assertSame([1800, '20% off from 10 bottles'], [$unit['effective'], $unit['deal']]);
+        $this->assertSame([['from' => 10, 'price' => 1600]], $unit['later']);
+        $this->assertCount(3, $unit['offers']);
+    }
+
+    public function test_a_minimum_of_hair_beads_is_shown_in_dozens(): void
+    {
+        Offer::query()->update(['paused_at' => now()]);
+        $beads = $this->product('321');
+        $offer = $this->offerFor($beads, ['min_qty' => 3]);
+
+        // The number of the offer counts dozens, as the store orders them. So do the prices.
+        $unit = $this->shown($beads);
+        $this->assertSame([1200, '10% off from 3 dozen'], [$unit['effective'], $unit['deal']]);
+        $this->assertSame([['from' => 3, 'price' => 1080]], $unit['later']);
+        $price = fn (int $packs) => app(OfferResolver::class)->price($beads, $beads->unit(SellingUnitType::Single), $packs)->totalCents;
+        $this->assertSame([2400, 3240], [$price(24), $price(36)]);
+
+        // One dozen is already enough: nothing to wait for.
+        $offer->update(['min_qty' => 1]);
+        $unit = $this->shown($beads);
+        $this->assertSame([1080, '10% off', []], [$unit['effective'], $unit['deal'], $unit['later']]);
+    }
+
+    public function test_dollars_off_hair_beads_are_off_the_dozen(): void
+    {
+        Offer::query()->update(['paused_at' => now()]);
+        $beads = $this->product('321');
+        $offer = $this->offerFor($beads, ['type' => OfferType::Amount, 'value' => 200]);
+
+        $this->assertSame(1000, $this->shown($beads)['effective'], '$12.00 a dozen, $2.00 off');
+        $price = fn (int $packs) => app(OfferResolver::class)->price($beads, $beads->unit(SellingUnitType::Single), $packs);
+        $this->assertSame([1000, 2000], [$price(12)->totalCents, $price(24)->totalCents]);
+
+        // $1.00 cannot be divided by 12 packs. The dozen is still exactly $1.00 less.
+        $offer->update(['value' => 100]);
+        app(OfferResolver::class)->flush();
+        $this->assertSame([1100, 3300], [$price(12)->totalCents, $price(36)->totalCents]);
+
+        // An older offer that takes off everything is left out. Nothing is ever free by mistake.
+        $offer->update(['value' => 1200]);
+        app(OfferResolver::class)->flush();
+        $this->assertSame([1200, null], [$price(12)->totalCents, $price(12)->offer]);
+    }
+
+    public function test_an_offer_that_makes_a_product_free_is_refused(): void
+    {
+        $beads = $this->product('321');
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'company_id' => null, 'company_role' => null]));
+        $save = fn (array $change) => $this->postJson('/api/admin/offers', $change + ['name' => 'Too much', 'type' => 'amount', 'value' => '12', 'target_type' => 'products', 'target_ids' => [$beads->id], 'unit_scope' => 'any']);
+
+        $save([])->assertJsonPath('errors.value.0', fn (string $m) => str_contains($m, 'costs $12.00 a dozen, so it would be free'));
+        $save(['type' => 'percent', 'value' => '100'])->assertJsonPath('errors.value.0', 'With 100% off it would be free. Write a smaller number.');
+        $this->assertSame(0, Offer::where('name', 'Too much')->count());
+
+        $save(['value' => '11.99'])->assertOk();
+        $this->assertSame(1199, Offer::where('name', 'Too much')->value('value'));
+    }
+
+    public function test_saved_offers_on_hair_beads_keep_their_price_when_they_count_dozens(): void
+    {
+        $beads = $this->product('321');
+        $perfume = $this->product('AF-9PM-100');
+        $dollar = $this->offerFor($beads, ['type' => OfferType::Amount, 'value' => 10, 'min_qty' => 30]);
+        $percent = $this->offerFor($beads, ['min_qty' => 24]);
+        $bottles = $this->offerFor($perfume, ['type' => OfferType::Amount, 'value' => 200, 'min_qty' => 6]);
+        $both = $this->offerFor($beads, ['type' => OfferType::Amount, 'value' => 10]);
+        $both->targets()->create(['target_id' => $perfume->id]);
+
+        $migration = require database_path('migrations/2026_12_25_000400_count_offers_by_the_dozen.php');
+        $now = fn () => array_map(fn (Offer $o) => [$o->fresh()->value, $o->fresh()->min_qty], [$dollar, $percent, $bottles, $both]);
+        $migration->up();
+        $this->assertSame([[120, 3], [1000, 2], [200, 6], [10, null]], $now(), '10 cents off a pack are $1.20 off a dozen');
+        $migration->down();
+        $this->assertSame([[10, 36], [1000, 24], [200, 6], [10, null]], $now());
+    }
+
+    public function test_the_minimum_is_named_where_the_offer_is_advertised(): void
+    {
+        Offer::query()->update(['paused_at' => now()]);
+        $perfume = $this->product('AF-9PM-100');
+        $perfume->unit(SellingUnitType::Single)->update(['price_cents' => 2000]);
+        $this->offerFor($perfume, ['min_qty' => 10]);
+
+        // Visitors see no price, but they read what the offer asks for.
+        $this->getJson('/api/products/'.$perfume->slug)->assertOk()
+            ->assertJsonPath('product.deal', '10% off from 10 bottles')
+            ->assertJsonPath('product.offerLink', '10% off from 10 bottles until December 31');
+        $this->getJson('/api/sales')->assertOk()->assertJsonPath('offers.0.detail', 'From 10 bottles, until December 31');
+        $this->getJson('/api/home')->assertOk()->assertJsonPath('posters.items.0.line', 'New price from 10 bottles, until December 31.');
+
+        $this->actingAs($this->buyer)->getJson('/api/home')->assertOk()
+            ->assertJsonPath('posters.items.0.line', '$18.00 a bottle when you buy 10 bottles or more, in place of $20.00, until December 31.');
+    }
+
     public function test_minimum_order_blocks_checkout(): void
     {
+        Settings::set('order_rules', ['minimum_enabled' => true]);
         $b321 = $this->product('321');
         app(CartService::class)->addLine($this->buyer, $b321, $b321->unit(SellingUnitType::Single), [$this->color($b321, 'Pink') => 60]);
         $summary = app(CartPricer::class)->price(app(CartService::class)->cartFor($this->buyer));
 
         $this->assertSame(4800, $summary->subtotalCents);
         $this->assertFalse($summary->meetsMinimum());
-        $this->assertSame('Add $202.00 more to check out.', $summary->progress()['note']);
+        $this->assertSame('Add $202.00 more to check out.', $summary->missingText());
     }
 
     public function test_free_shipping_starts_exactly_at_the_threshold(): void

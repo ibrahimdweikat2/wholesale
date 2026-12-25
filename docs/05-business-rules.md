@@ -52,32 +52,56 @@ Ties go to the offer that ends soonest. Free shipping still applies on top ("Off
 
 ### 3.3 Formulas
 
-Let `p` = regular unit price in cents, `q` = quantity in selling units. Unit prices are rounded **half-up to the cent
-before** multiplying.
+Let `p` = regular unit price in cents, `q` = quantity in selling units, `lot` = how many units a store orders at a time (12 for a pack of hair
+beads, 24 for a box of 24, otherwise 1). Unit prices are rounded **half-up to the cent before** multiplying.
+
+**Every number of an offer counts lots** ([ADR-041](10-decisions-and-open-questions.md)): "$2 off", "from 3" and "buy 5" mean $2 off a dozen, from 3 dozen and
+buy 5 dozen for hair beads, just like for a product that has one price for the whole dozen.
 
 | Type | `value` | Effective unit price | Line total | Auto badge |
 |---|---|---|---|---|
 | `percent` | bp | `round(p × (1 − value/10000))` | `q × unit` | "20% off" |
-| `amount` | cents | `max(0, p − value)` | `q × unit` | "$X off" |
-| `buy_x_get_one` (X) | X | `p` (shown as `p × X/(X+1)` on Sales cards) | `(q − ⌊q/(X+1)⌋) × p` | "Buy X, get 1 free" |
+| `amount` | cents | `(p × lot − value) / lot` | `round(q × (p × lot − value) / lot)` | "$X off" |
+| `buy_x_get_one` (X) | X | `p` (shown as `p × X/(X+1)` on Sales cards) | `(q − ⌊q/(lot × (X+1))⌋ × lot) × p` | "Buy X, get 1 free" |
 | `carton_price` | cents | `value` (carton unit only) | `q × value` | "Carton deal" |
 
+- **An offer never makes a product free.** An `amount` that is not smaller than the price of a lot does nothing for that product, and the offer form
+  refuses it, as it refuses 100% off.
 - The line's **saving** = `q × p − line total`. The order's `discount_cents` = Σ savings ("Offers −$41.76").
 - **Buy-X-get-1 hints** in the cart: if `q mod (X+1) = X`, show "add 1 more and it is free". Otherwise show
   "every (X+1)th {unit} is free", prefixed by "N {unit}s free ·" when N > 0.
 
+### 3.4 The price the store shows
+
+- Product cards and the product page show what the **smallest order** pays, the same amount the cart charges. An offer whose
+  `min_qty` is larger than that does not lower the price; its own line says when it starts: "$18.00 a bottle when you buy 10
+  bottles or more".
+- The minimum is part of the offer's words wherever it is advertised, also for visitors without prices: "10% off from 10 bottles"
+  on cards, "From 10 bottles, until December 31" on Sales, and in the ready text of the home page posters.
+- The amount is written the way buyers order: hair beads count in dozens, and so does `min_qty` (3 is "3 dozen"). A minimum that every order
+  meets is not mentioned.
+- "Lowest price first" and "Highest price first" in the catalog sort by the amount on the card (a dozen of beads), not by the price of one pack.
+- On the product page the price of one follows the chosen quantity: 9 bottles × $20.00, 10 bottles × $18.00.
+
 ## 4. Sold by the dozen: lip gloss, lip oil and hair beads
 
-These products are sold **by the dozen only**, with no displays or cartons. Only perfume is sold another way (by the bottle or the
+These products are sold **by the dozen (or by a box of another number) only**, with no displays or cartons. Only perfume is sold another way (by the bottle or the
 carton). There are two ways, set per **category** (`categories.dozen_mode`, Super admin → Categories → "How its products are
 sold"):
 
 | Mode | Categories | Price | + adds | Selling unit |
 |---|---|---|---|---|
-| `whole` "Dozen, one price for 12" | Lip gloss, Lip oil | for the whole dozen ($24.00 / dozen) | 1 dozen | `single`, `base_qty` 12, `order_step` 1 |
-| `each` "12 at a time, priced each" | Hair beads | per pack ($1.00 / pack) | 12 packs of a color | `single`, `base_qty` 1, `order_step` 12 |
+| `whole` "By the dozen or box, one price for all of it" | Lip gloss, Lip oil | for the whole dozen ($24.00 / dozen) | 1 dozen | `single`, `base_qty` 12, `order_step` 1 |
+| `each` "By the dozen or box of one color" | Hair beads | per pack ($1.00 / pack) | 12 packs of a color | `single`, `base_qty` 1, `order_step` 12 |
 | `off` "Any unit" | Perfume | per selling unit | 1 unit | as set on the product |
 
+- **How many are inside is set per product**: "How many pieces inside?" on the product form, from 2 to 10,000, 12 unless somebody changes it
+  (`selling_units.box_qty`, null = 12; [ADR-038](10-decisions-and-open-questions.md)). One product has one number. A dozen is always 12: any other
+  number is written out everywhere, "$30.00 a box of 24", "2 boxes of 24", so nobody expects 12 and gets 24. Everything below that says 12 or dozen
+  means the number of the product.
+- Changing the number: the price of the box is asked for again (`whole`; a price per pack stays), open carts go up to full boxes, the stock is
+  counted in the new boxes (240 pieces = 20 dozen = 10 boxes of 24), and orders keep the number they were sold with (`order_lines.lot_qty`,
+  `base_qty_per_unit`).
 - `App\Services\DozenRule` gives every product of the category, now or added later, that one selling unit and turns its display
   and carton units off.
 - **Stock is counted in dozens** for every product sold by the dozen: the product list, the product form (stock, reserved, low-stock
@@ -87,9 +111,12 @@ sold"):
 - Offers apply to the unit: 15% off $24.00 is $20.40 a dozen. **"Buy X, get 1 free" counts dozens** in both modes.
 - Hair beads: 6 Pink + 6 Black is refused, even though it adds up to 12 packs. A color with 18 left can be ordered once.
 - Changing the mode converts prices ($2.00 each ↔ $24.00 a dozen) and open carts (72 pieces ↔ 6 dozen, odd quantities round up).
-  It needs a single price on every product of the category. Choosing "Any unit" leaves the products as they are.
-- Reordering an older order adds the same number of pieces in today's unit.
+  It needs a single price on every product of the category. Choosing "Any unit" leaves the products as they are. A product that already counts in
+  dozens (`base_unit` = `dozen`) would become 12 dozen, so the change is refused and names the product.
+- Moving one product to a category that counts another way converts the price in the product form ($2.00 a piece ↔ $24.00 a dozen) and asks to look at it again.
+- Reordering an older order adds the same number of pieces in today's unit, up to full boxes. A note says when that is more than last time.
 - Quick order: `MX488, 2 dozen`, `MX488, 24 pieces` and `MX488, 2` all mean two dozen; `238, 4 dozen` and `238, 4` are both 48 packs, `238, 48 packs` too.
+  For a box of 24, `2`, `2 boxes`, `2 boxes of 24`, `4 dozen` and `48 pieces` are the same; `3 dozen` (36) and `2 boxes of 12` are refused with the reason.
 
 ## 5. Cart totals, minimum order and shipping
 
@@ -102,14 +129,23 @@ tax              = see §6
 total            = subtotal + shipping + tax
 ```
 
-- **Minimum order:** checkout is allowed only when `subtotal ≥ minimum` (`[$250]`). The cart shows "Add $X more to
-  check out" and a progress bar of `subtotal / minimum`.
-- After the minimum is met, the bar measures `subtotal / free_shipping` (`[$500]`). It shows "Add $X more for free
-  shipping", then "Free shipping unlocked".
+- **Two rules with a switch each** (Admin → Settings → Orders, [ADR-039](10-decisions-and-open-questions.md)): the smallest order, **off** unless the owner switches it on, and free
+  shipping, **on**. A rule that is off is not mentioned anywhere (cart, order bar, home, help, welcome email) and keeps its amount for later. Read both
+  through `App\Domain\Pricing\OrderRules`, never from the settings.
+- **Smallest order**, when on: checkout is allowed only when `subtotal ≥ minimum` (`[$250]`). The cart shows "Add $X more to
+  check out" and a progress bar of `subtotal / minimum`. The checkout page and `POST /checkout` refuse a smaller order too. When off, any cart that is not
+  empty can be ordered.
+- **Free shipping**, when on: once nothing is missing to the smallest order, the bar measures `subtotal / free_shipping` (`[$500]`) and shows "Add $X more
+  and shipping is free". When off, ground shipping costs the same on every order.
+- **Products with free shipping** (`products.ships_free`, "Free shipping" on the product form, [ADR-040](10-decisions-and-open-questions.md)): when **every** product in the cart has it, shipping is $0.00,
+  the order goes by ground and the checkout does not ask how to send it (no express, no pickup; whatever `shipping_method` is sent along is ignored). One
+  other product in the cart brings the normal prices and choices back for the whole order. It does not depend on the free shipping switch, and the
+  smallest order still counts.
+- The top message is the owner's own text. Settings shows a warning when it still promises a rule that is off.
 
 | Method | Price | Availability |
 |---|---|---|
-| Ground (3–5 business days) | `0` if `subtotal ≥ free_shipping`, else `ground` (`[$25.00]`) | Always |
+| Ground (3–5 business days) | `0` if every product ships free, or if free shipping is on and `subtotal ≥ free_shipping`, else `ground` (`[$25.00]`) | Always |
 | Express (1–2 business days) | `express` (`[$45.00]`), never free | Hidden if any line is `ground_only` (perfume) |
 | Pick up at the warehouse | `0`; ready next business day | Only if `pickup_enabled` |
 
@@ -136,7 +172,7 @@ total            = subtotal + shipping + tax
 | Zelle/check order placed | `hold_expires_at` = end of the business day `hold_business_days` (`5`) business days after placement, in the warehouse time zone |
 | Check marked deposited | The hold lasts at least 5 more business days, so the stock is still there when the check clears. If the hold had expired, the stock is reserved again first |
 | 1 business day before the hold ends | Once per hold (an extended hold gets a new warning): email the buyer ("Your stock is held until …") and the admins |
-| Hold expires unpaid | Release the reservations, set `hold_expired_at`, flag the order **Hold expired** in Admin → Orders. The order stays `awaiting_payment`; the admin can cancel it, or extend the hold (which re-reserves if stock allows) |
+| Hold expires unpaid | Release the reservations, set `hold_expired_at`, flag the order **Hold expired** in Admin → Orders. The order stays `awaiting_payment`; the admin can cancel it, or extend the hold (which re-reserves if stock allows). The store no longer reads "We are holding your products" and gets no payment steps: the home page, the order and the confirmation ask it to write to us before it pays |
 | Payment confirmed after the hold expired | Re-reserve before moving to `paid`. If stock is short, nothing changes (the payment stays "to confirm"), the admin is warned and must adjust the order or refund |
 | Order shipped (or picked up) | `stock_on_hand −= q`, `stock_reserved −= q`, reservations consumed, `stock_movements` reason `ship` |
 | Order cancelled | Release any active reservations |
@@ -171,7 +207,12 @@ stateDiagram-v2
 | `packing` → `shipped` | admin, packing-only | Requires carrier and tracking unless pickup; buyer email with tracking or "ready for pickup"; stock consumed |
 | `shipped` → `delivered` | admin, packing-only | `delivered_at` |
 | `awaiting_payment` → `cancelled` | a person of the store | Zelle and check orders only, until the store says it sent the money or the check is deposited. Stock released |
-| → `cancelled` | admin | Reason required; stock released; for paid card orders the admin records the Stripe refund (refunds are done in Stripe) |
+| → `cancelled` | admin | Reason required; stock released. The history says what is left to do with the money ("Refund the card in Stripe", "Send $X back to the store"). Refunds are done in Stripe |
+| `awaiting_payment`, `paid`, `packing` → `cancelled` | system (webhook) | The **whole** card payment was refunded in Stripe: stock released, nobody packs it. A part refund, or a refund after shipping, changes only the payment |
+
+- **Every cancelled order is emailed to the store**, whoever cancelled it, with the reason an admin wrote and what happens to its money.
+- **The total the buyer saw is the total of the order.** The checkout sends `expected_total`; when prices, offers, tax or shipping changed since the page was
+  opened, nothing is placed and the page shows the old and the new total.
 
 Labels for the store: `awaiting_payment` → *Waiting for payment*; `paid`/`packing` → *Packing*; `shipped` → *On the way* (or *Ready to pick up*);
 `delivered` → *Delivered* (or *Picked up*); `cancelled` → *Cancelled*. The back office tells `paid` (*To pack*) from `packing` (*Packing now*).
@@ -199,6 +240,8 @@ stateDiagram-v2
     }
 ```
 
+- **Zelle and check are offered only when Settings holds a real payee.** The sample text the store starts with (`[payments@…]`, in square brackets) counts as
+  empty: the method is not in the checkout, and Settings asks for the payee or to turn the method off. Older orders without a payee say to ask us.
 - Zelle *paid* and check *cleared* move the order to `paid`. Checks show "Photo received" / "Deposited" stage pills.
 - A check is paid with a **photo** (JPG, PNG or WebP, up to 10 MB), required at checkout. Nothing is mailed. The buyer can replace the
   photo until the check is marked deposited. Check orders placed before this rule can add one from the order page.
@@ -234,6 +277,7 @@ stateDiagram-v2
   *Certificate to review*, where they accept it (with its expiry date) or reject it with a reason. The store is emailed either way. Until it is
   accepted, the certificate on file counts. Accepting it does not lift a hold. An admin can ask a store for a new certificate by email, once a day at most.
 - **A certificate that ended** changes only the sales tax ([§6](#6-tax)). The store can still order.
+- **Invited again:** staff who are invited a second time get a new link and the older one stops working. An admin cannot replace an invitation that only a super admin may cancel.
 - **Team:** the owner can invite people once the store is approved and their own email is verified, at most 20 an hour. A pending invitation can be
   cancelled, which ends its link. The owner chooses what the person may do: order only, or the same as the owner. A removed member can be invited again and keeps the same account, if its email address was verified; otherwise a new
   account is made.
@@ -267,9 +311,11 @@ stateDiagram-v2
 - **New in the catalog:** products with `new_until ≥ today` (publish date + 30 days when "Show under New" is on).
 - **Reorder:** copy a past order's lines (with color splits) into the cart at **today's prices and offers**. Skip archived
   products and cap at available stock, listing what changed in a flash message.
+- **Category numbers:** a category shows the count and photos of its own products and of its sub-categories. A category with nothing to buy is not shown in the store.
+- **Packing slip:** amounts per color are written the way they are packed ("White 2 dozen"), not in packs.
 - **Quick order parser:** one line per item, `SKU[,| ] qty [unit]`. Item numbers may hold any character (`AB/12.5`); only a header line
   ("SKU, quantity") is skipped, and every other line is reported. Units (case-insensitive, singular or plural): `piece`, `pc`,
-  `pack`, `bottle` → single; `dozen`, `dz` → 12 singles; `display`, `box` → display; `carton`, `case` → carton. A number without a unit counts what the
+  `pack`, `bottle` → single; `dozen`, `dz` → 12 singles; `display`, `box` → display, or the box of a product sold by the box (`2 boxes of 24`); `carton`, `case` → carton. A number without a unit counts what the
   product is ordered by: dozens for everything sold by the dozen, bottles for perfume. Errors per line: unknown SKU, unit not sold, quantity not a multiple of the step, not enough stock. CSV takes the
   same three columns (`sku,quantity,unit`). Products with colors get an even split across in-stock colors, and the buyer can
   edit the split in the cart. The split goes in full steps (a dozen of each bead color) and skips colors without enough stock.
@@ -286,7 +332,7 @@ stateDiagram-v2
 | MX471 Flower strap moisturizing lip gloss | Dozen @ $24.00 | 4 | $96.00 | none | **$96.00** | $0.00 |
 
 - `regular_subtotal` = $328.80, `discount` = **$41.76**, `subtotal` = **$287.04**
-- Minimum `[$250]` met. Free shipping not reached (`$287.04 < [$500]`, "Add $212.96 more for free shipping").
+- Minimum `[$250]` met, when it is on. Free shipping not reached (`$287.04 < [$500]`, "Add $212.96 more for free shipping").
 - Ground `[$25.00]` → **total $312.04**. Express → $332.04. Pickup → $287.04.
 - Tax $0.00 (certificate on file).
 
@@ -315,7 +361,8 @@ every 6th dozen is free".
 
 ### 10.4 Minimum order
 
-A cart at $180.00 shows "Minimum order [$250]", progress 72%, "Add $70.00 more to check out", and checkout is disabled.
+Switched on, a cart at $180.00 shows "Add $70.00 more to check out", progress 72%, and checkout is disabled. Switched off, the same cart goes to
+checkout.
 
 ### 10.5 Admin overview, waiting on payment
 

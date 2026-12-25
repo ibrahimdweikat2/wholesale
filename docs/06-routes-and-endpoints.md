@@ -56,8 +56,8 @@ numbers exist. `EveryRouteTest` reads the list of routes itself: a new route wit
 |---|---|---|---|
 | GET | `/sanctum/csrf-cookie` | Sanctum | 204; sets the `XSRF-TOKEN` cookie. Called at start-up and after sign-in |
 | GET | `/session` | `SessionController` | Shared data of every screen (user, `can`, cart badge, top bar, theme, store rules). Also counts the visitor of the day |
-| POST | `/auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/email/verification-notification`, `/auth/user/confirm-password` | Fortify (headless) | Login answers `{"redirect"}` (`App\Http\Responses\LoginResponse`). The screens `/login`, `/forgot-password`, `/reset-password/{token}`, `/verify-email`, `/confirm-password` are React only. `forgot-password` answers the same for every address |
-| GET | `/auth/email/verify/{id}/{hash}` | Fortify | Signed link from the email (a browser visit); redirects to `FRONTEND_URL/account?verified=1` |
+| POST | `/auth/login`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/email/verification-notification`, `/auth/user/confirm-password` | Fortify (headless) | Login answers `{"redirect"}` (`App\Http\Responses\LoginResponse`); the app first opens the page the person asked for (`lib/navigation.ts`), if the account may see it. The screens `/login`, `/forgot-password`, `/reset-password/{token}`, `/verify-email`, `/confirm-password` are React only. `forgot-password` answers the same for every address |
+| GET | `/auth/email/verify/{id}/{hash}` | Fortify | Signed link from the email (a browser visit); redirects to `FRONTEND_URL/account?verified=1`. Signed out: to `/login`, and the link goes on after sign-in. A link that does not work goes to `/verify-email?link=`: `old` (older than an hour, changed, or for an earlier address), `other` (another account is signed in) or `wait` (more than 6 tries an hour). With `Accept: application/json` it stays a 403 or 429 |
 | GET | `/apply` | `Auth\ApplyController@create` | `auth/apply`; `guest-only:reapply`; `reapply` = the last details of a declined store |
 | POST | `/apply` | `Auth\ApplyController@store` | `guest-only:reapply`, `throttle:apply`; a declined store gets a new application on the same account; otherwise creates the company, owner user and application; logs the user in; `redirect: /account` |
 | GET | `/invitations/{token}` | `Auth\InvitationController@show` | Accept a team invite and set a password |
@@ -92,8 +92,8 @@ numbers exist. `EveryRouteTest` reads the list of routes itself: a new route wit
 | DELETE | `/cart/lines/{line}` | `Cart\CartLineController@destroy` | |
 | POST | `/cart/quick-order/check` | `Cart\QuickOrderController@check` | Body: `lines` (text) **or** `file` (CSV). Reads the list and puts nothing in the cart: product, amount, price, the problem in words and similar item numbers per line |
 | POST | `/cart/quick-order` | `Cart\QuickOrderController@store` | The same body; good lines go to the cart. Per-line results in `quickOrder` |
-| GET | `/checkout` | `Checkout\CheckoutController@show` | Redirects to `/cart` below the minimum |
-| POST | `/checkout` | `Checkout\CheckoutController@store` | Body: `address_id` or `new_address{}`, `shipping_method`, `payment_method`, `po_number`, `warehouse_note`, `check_photo` (image, required for checks). Zelle/check: `redirect` to the confirmation. Card: `redirect` to `/checkout/orders/{order}/pay`, whose JSON holds `clientSecret` |
+| GET | `/checkout` | `Checkout\CheckoutController@show` | Redirects to `/cart` when the cart is empty or below the minimum (when it is on) |
+| POST | `/checkout` | `Checkout\CheckoutController@store` | Body: `address_id` or `new_address{}`, `shipping_method`, `payment_method`, `po_number`, `warehouse_note`, `check_photo` (image, required for checks), `expected_total` (cents on the screen; another total → 422 `checkout`, nothing is placed). Zelle/check: `redirect` to the confirmation. Card: `redirect` to `/checkout/orders/{order}/pay`, whose JSON holds `clientSecret` |
 | POST | `/account/orders/{order}/check-photo` | `Account\OrderController@checkPhoto` | `check_photo` (image): add or replace it until the check is deposited |
 | GET | `/payments/{payment}/check-photo` | `CheckPhotoController` | Web route: the private photo, for full admins and the store that paid |
 | GET | `/checkout/orders/{order}/pay` | `Checkout\CardPaymentController` | `checkout/pay`: `clientSecret`, `publishableKey`, `returnUrl`, `payBy`, `declined` (why the last card failed), `error`. Same PaymentIntent after a reload; `redirect` when the order is already paid or cancelled |
@@ -134,7 +134,7 @@ numbers exist. `EveryRouteTest` reads the list of routes itself: a new route wit
 | Method | URI | Controller | Notes |
 |---|---|---|---|
 | GET/POST | `/admin/products`, `/admin/products/create` | `Admin\ProductController` | index / create / store (`status` = `active` or `draft`) |
-| GET/PUT/DELETE | `/admin/products/{product}[/edit]` | `Admin\ProductController` | DELETE = archive. Photos and stock are saved with the form (multipart) |
+| GET/PUT/DELETE | `/admin/products/{product}[/edit]` | `Admin\ProductController` | DELETE = archive. Photos and stock are saved with the form (multipart). `media_known[]` and `variants_known[]` are the photos and colors the form was opened with: only those can be taken out, so what a colleague added meanwhile stays |
 | GET/POST/PUT/DELETE | `/admin/categories[/{category}]` | `Admin\CategoryController` | |
 | POST | `/admin/categories/{category}/move` | `Admin\CategoryController@move` | body `by`: −1 up, 1 down, among categories with the same parent |
 | GET/POST/PUT/DELETE | `/admin/brands[/{brand}]` | `Admin\BrandController` | Logo upload |

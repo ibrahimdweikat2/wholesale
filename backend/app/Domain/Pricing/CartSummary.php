@@ -13,9 +13,13 @@ final readonly class CartSummary
         public int $regularCents,
         public int $discountCents,
         public int $subtotalCents,
+        /** 0: no minimum. */
         public int $minimumCents,
-        public int $freeShippingCents,
+        /** Null: shipping is never free. */
+        public ?int $freeShippingCents,
         public bool $groundOnly,
+        /** Only products with free shipping: ground, at no cost, and the buyer is not asked how to send it. */
+        public bool $shipsFree,
     ) {}
 
     public function isEmpty(): bool
@@ -30,42 +34,33 @@ final readonly class CartSummary
 
     public function hasFreeShipping(): bool
     {
-        return $this->subtotalCents >= $this->freeShippingCents;
+        return $this->freeShippingCents !== null && $this->subtotalCents >= $this->freeShippingCents;
     }
 
     /** Ground shipping shown in the cart (checkout may pick another method). */
     public function cartShippingCents(): int
     {
-        if ($this->isEmpty() || $this->hasFreeShipping()) {
-            return 0;
-        }
-
-        return Shipping::cost(ShippingMethod::Ground, $this->subtotalCents);
+        return $this->isEmpty() ? 0 : $this->shippingCents(ShippingMethod::Ground);
     }
 
-    /** @return array{title: string, pct: int, note: string, done: bool} */
-    public function progress(): array
+    public function shippingCents(ShippingMethod $method): int
     {
-        if (! $this->meetsMinimum()) {
-            $pct = $this->minimumCents > 0 ? (int) min(100, round($this->subtotalCents / $this->minimumCents * 100)) : 100;
+        return $this->shipsFree ? 0 : Shipping::cost($method, $this->subtotalCents);
+    }
 
-            return [
-                'title' => 'Minimum order '.Money::format($this->minimumCents),
-                'pct' => $pct,
-                'note' => 'Add '.Money::format($this->minimumCents - $this->subtotalCents).' more to check out.',
-                'done' => false,
-            ];
-        }
+    /**
+     * What the buyer can choose from at checkout. Empty when there is nothing to choose.
+     *
+     * @return list<array{id: string, name: string, sub: string, cents: int, price: string}>
+     */
+    public function deliveryOptions(): array
+    {
+        return $this->shipsFree ? [] : Shipping::options($this->subtotalCents, $this->groundOnly);
+    }
 
-        if ($this->hasFreeShipping()) {
-            return ['title' => 'Free shipping unlocked', 'pct' => 100, 'note' => 'Your order ships free.', 'done' => true];
-        }
-
-        return [
-            'title' => 'Minimum met · free shipping at '.Money::format($this->freeShippingCents),
-            'pct' => (int) round($this->subtotalCents / $this->freeShippingCents * 100),
-            'note' => 'Add '.Money::format($this->freeShippingCents - $this->subtotalCents).' more for free shipping.',
-            'done' => true,
-        ];
+    /** What a buyer reads when the order is still too small. */
+    public function missingText(): string
+    {
+        return 'Add '.Money::format($this->minimumCents - $this->subtotalCents).' more to check out.';
     }
 }

@@ -33,7 +33,7 @@ Conventions:
 | SignIn | `/login` | `auth/login` | guest | Sign in, forgot password, open an account |
 | ForgotPassword, ResetPassword | `/forgot-password`, `/reset-password/{token}` | `auth/forgot-password`, `auth/reset-password` | guest | |
 | Invitation | `/invitations/{token}` | `auth/invitation` | guest | Make a password and join a store or the team |
-| CheckEmail | `/verify-email` | `auth/verify-email` | signed in | Send the link again |
+| CheckEmail | `/verify-email` | `auth/verify-email` | signed in | Send the link again; also says why a link did not work (`?link=old`, `other`, `wait`) |
 | ConfirmPassword | `/confirm-password` | `auth/confirm-password` | signed in | "Is it still you?" before a protected change |
 | Pending | `/account` | `account/pending` | a store that is not approved | Where the application stands and what to do now; send a document that was asked for; apply again |
 | MyOrders | `/account/orders` | `account/orders/index` | buyer | Filter, open an order, see how to pay, put it in the cart again |
@@ -47,15 +47,16 @@ Conventions:
 
 | Screen in the design | Route | Page component | Access | What people do there |
 |---|---|---|---|---|
-| Cart | `/cart` | `cart/show` | can order | Change numbers and colors, remove, see how much is missing to the smallest order and to free shipping |
-| Checkout | `/checkout` | `checkout/show` | can order, cart at the minimum | Four numbered steps on one page: where, how, paying, notes. The total stays in view |
+| Cart | `/cart` | `cart/show` | can order | Change numbers and colors, remove, see how much is missing to the smallest order and to free shipping, when they are on |
+| Checkout | `/checkout` | `checkout/show` | can order, cart not empty and at the minimum when there is one | Four numbered steps on one page: where, how (left out when everything ships free), paying, notes. The total stays in view |
 | PayCard | `/checkout/orders/{order}/pay` | `checkout/pay` | same store | Stripe Payment Element |
 | OrderPlaced | `/orders/{order}/placed` | `checkout/confirmation` | same store | The next step for the chosen way to pay, then what happens |
 
 ## 4. Back office
 
 One layout (`layouts/admin-layout`) with a menu in groups. A badge counts what waits: orders, payments, new stores.
-"Warehouse lead" (`packing` scope) sees only Orders and Help. The parts marked *super admin* are hidden from admins.
+"Warehouse lead" (`packing` scope) sees only Orders. The parts marked *super admin* are hidden from admins, and so is every explanation
+("How do I…?" and the questions under a page).
 
 One order, store or customer opens through the address (`?selected=`), and the forms of categories, brands and offers through `?edit=new` or
 `?edit={id}`, so the back button of the browser closes them.
@@ -79,7 +80,7 @@ One order, store or customer opens through the address (`?selected=`), and the f
 | | AdminVisitors *(super admin)* | `/admin/visitors` | `admin/visitors` | People of the last 7 days, 30 days or this year beside the days before, and month by month |
 | | AdminServer *(super admin)* | `/admin/server` | `admin/server` | Is everything all right; then the numbers. Reloads every 5 s while the tab is in view |
 | | AdminBackups *(super admin)* | `/admin/backups` | `admin/backups` | Make a backup, download it after the password. Reloads every 3 s while one runs |
-| Help | AdminHelp | `/admin/help` | `admin/help` | How to do each job, step by step, only for the jobs this person has |
+| Help | AdminHelp *(super admin)* | `/admin/help` | `admin/help` | How to do each job, step by step. Others are sent to their first page |
 
 ## 5. Shared by every screen
 

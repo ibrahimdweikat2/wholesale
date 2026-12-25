@@ -5,6 +5,7 @@ import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { Button, ButtonLink } from '@/components/lw/kit';
 import { CatalogSkeleton } from '@/components/skeletons';
+import { loadAgain } from '@/lib/reload';
 import type { LazyPage } from './lazyPage';
 import type { ScreenThunk } from './screenThunks';
 
@@ -43,7 +44,7 @@ export function Screen<Data>({ thunk, component: Page, skeleton = <CatalogSkelet
 
     useEffect(() => {
         // The page's code downloads together with its data.
-        void (Page as Partial<LazyPage>).preload?.();
+        (Page as Partial<LazyPage>).preload?.().catch(() => undefined); // <PageError> shows it once the page is needed
         const visit = `${thunk.key}|${location.key}|${location.pathname}${location.search}`;
         const running = inflight.get(visit);
         // React mounts twice in development: the second mount reuses the request of the first.
@@ -113,7 +114,10 @@ export function Screen<Data>({ thunk, component: Page, skeleton = <CatalogSkelet
     }, [entry, Page]);
 
     const failed = entry?.status === 'failed' && entry.error?.status !== 401 && entry.error?.status !== 423;
-    if (failed) {
+    // Loading again did not work (no internet, a server error) while the page is open: it stays, with everything that
+    // was typed in it, and the toast says what happened (src/lib/http.ts). Without access, or when it is gone, it goes.
+    const passing = [0, 429].includes(entry?.error?.status ?? 0) || (entry?.error?.status ?? 0) >= 500;
+    if (failed && !(passing && current && page)) {
         return <ScreenError status={entry.error?.status ?? 0} message={entry.error?.message} />;
     }
 
@@ -134,7 +138,7 @@ export function Screen<Data>({ thunk, component: Page, skeleton = <CatalogSkelet
     );
 }
 
-function ProgressBar() {
+export function ProgressBar() {
     return (
         <div
             className="fixed inset-x-0 top-0 z-50 h-1 animate-pulse bg-accent"
@@ -161,9 +165,7 @@ export function ScreenError({ status, message }: { status: number; message?: str
                 <h1>{title}</h1>
                 <p>{text}</p>
                 <div className="row gap-3">
-                    {status !== 404 && status !== 403 && (
-                        <Button onClick={() => window.location.reload()}>Try again</Button>
-                    )}
+                    {status !== 404 && status !== 403 && <Button onClick={() => void loadAgain()}>Try again</Button>}
                     <ButtonLink href="/" kind={status === 404 || status === 403 ? 'main' : 'secondary'}>
                         Go to the home page
                     </ButtonLink>

@@ -82,6 +82,9 @@ export const createProduct = createApiThunk('admin/createProduct', adminApi.crea
 /** Starts the form over: new colors now have an id, new photos are saved and the stock may have moved. */
 export const updateProduct = adminChange('admin/updateProduct', adminApi.updateProduct, { fresh: true });
 export const archiveProduct = createApiThunk('admin/archiveProduct', adminApi.archiveProduct);
+/** What is typed in the product form stays: only its list of colors is new. */
+export const saveColor = adminChange('admin/saveColor', adminApi.saveColor);
+export const deleteColor = adminChange('admin/deleteColor', adminApi.deleteColor);
 export const saveCategory = adminChange('admin/saveCategory', adminApi.saveCategory, { menu: true });
 export const moveCategory = adminChange('admin/moveCategory', adminApi.moveCategory, { menu: true });
 export const deleteCategory = adminChange('admin/deleteCategory', adminApi.deleteCategory, { menu: true });

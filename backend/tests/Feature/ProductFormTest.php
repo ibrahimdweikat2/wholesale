@@ -9,6 +9,7 @@ use App\Models\ProductVariant;
 use App\Services\Stock;
 use App\Support\BusinessCalendar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Concerns\SeedsDemo;
@@ -90,6 +91,36 @@ class ProductFormTest extends TestCase
         $this->assertSame(24, $wood->variants()->where('name', 'Walnut')->value('stock_on_hand'));
     }
 
+    public function test_a_form_that_is_older_does_not_take_out_what_a_colleague_added(): void
+    {
+        $beads = $this->product('321');
+        $old = $this->form($beads);
+        $photo = $beads->media()->create(['path' => 'products/new.webp', 'alt' => 'New', 'sort' => 9]);
+        $color = $beads->variants()->create(['name' => 'Added meanwhile', 'hex' => '#00CED1', 'stock_on_hand' => 0]);
+        Storage::disk('public')->put('products/new.webp', 'photo');
+
+        $this->putJson("/api/admin/products/{$beads->id}", $old)->assertOk();
+        $this->assertNotNull($photo->fresh());
+        $this->assertTrue((bool) $color->fresh()->is_active);
+        Storage::disk('public')->assertExists('products/new.webp');
+
+        // Taken out on purpose, in a form that shows both.
+        $new = $this->form($beads);
+        $new['media_order'] = array_values(array_diff($new['media_order'], [$photo->id]));
+        $new['variants'] = array_values(array_filter($new['variants'], fn (array $v) => $v['id'] !== $color->id));
+        $this->putJson("/api/admin/products/{$beads->id}", $new)->assertOk();
+        $this->assertNull($photo->fresh());
+        $this->assertFalse((bool) $color->fresh()->is_active);
+        Storage::disk('public')->assertMissing('products/new.webp');
+    }
+
+    public function test_a_new_product_is_counted_in_pieces(): void
+    {
+        $page = $this->getJson('/api/admin/products/create')->assertOk()->json();
+
+        $this->assertSame('Piece', collect($page['units'])->firstWhere('type', 'single')['label']);
+    }
+
     public function test_the_low_stock_filter_counts_and_pages_only_low_products(): void
     {
         $low = fn () => $this->getJson('/api/admin/products?status=low')->assertOk();
@@ -146,6 +177,16 @@ class ProductFormTest extends TestCase
         $skus = fn (string $url) => array_column($this->getJson($url)->assertOk()->json('products.data'), 'itemNumber');
         $this->assertNotSame($skus('/api/catalog'), $skus('/api/catalog?sort=price'));
 
+        // By the price on the card: a dozen of beads at $1.00 a pack comes after a perfume of $5.00.
+        $this->product('AF-9PM-100')->unit(SellingUnitType::Single)->update(['price_cents' => 500]);
+        $cards = $this->getJson('/api/catalog?sort=price&show=1000')->json('products.data');
+        $shown = array_map(fn (array $p) => collect($p['units'])->firstWhere('id', $p['defaultUnitId'])['effective'], $cards);
+        $sorted = $shown;
+        sort($sorted);
+        $this->assertSame($sorted, $shown);
+        $order = array_column($cards, 'itemNumber');
+        $this->assertLessThan(array_search('321', $order, true), array_search('AF-9PM-100', $order, true));
+
         $this->app['auth']->forgetGuards();
         $this->flushSession();
         $this->assertSame($skus('/api/catalog'), $skus('/api/catalog?sort=price'));
@@ -190,10 +231,12 @@ class ProductFormTest extends TestCase
         $p = $page['product'];
 
         return [
-            ...collect($p)->only(['name', 'item_number', 'brand_id', 'category_id', 'description', 'base_unit', 'status', 'ground_only', 'show_new', 'low_stock_threshold', 'variant_label', 'specs', 'packaging'])->all(),
+            ...collect($p)->only(['name', 'item_number', 'brand_id', 'category_id', 'description', 'base_unit', 'status', 'ground_only', 'ships_free', 'show_new', 'low_stock_threshold', 'variant_label', 'specs', 'packaging'])->all(),
             'units' => $page['units'],
             'variants' => array_map(fn (array $v) => $v + ['stock_was' => $v['stock']], $p['variants']),
             'media_order' => array_column($p['media'], 'id'),
+            'media_known' => array_column($p['media'], 'id'),
+            'variants_known' => array_column($p['variants'], 'id'),
         ];
     }
 

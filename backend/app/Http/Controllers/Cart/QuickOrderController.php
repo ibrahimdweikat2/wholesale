@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
 use App\Services\CartService;
+use App\Support\Words;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -41,6 +42,7 @@ class QuickOrderController extends Controller
                 // Counted the way it is ordered: 48 packs of beads are 4 dozen.
                 'quantity' => intdiv($row['quantity'], $lot),
                 'word' => $unit->soldBy($product),
+                'words' => Words::plural($unit->soldBy($product)),
                 'min' => max(1, (int) ceil(max($unit->min_qty, $unit->order_step) / $lot)),
                 'totalCents' => $price->totalCents,
                 'regularCents' => $price->regularCents,

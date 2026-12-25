@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Domain\Pricing\OrderRules;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\ShippingMethod;
 use App\Models\Concerns\OwnedByCompany;
+use App\Support\BusinessCalendar;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -106,6 +108,12 @@ class Order extends Model
         };
     }
 
+    /** "Tuesday, December 22": the last day its products are kept. Null when nothing is kept any more. */
+    public function heldUntil(): ?string
+    {
+        return $this->hold_expires_at === null || $this->hold_expired_at !== null ? null : BusinessCalendar::local($this->hold_expires_at)->format('l, F j');
+    }
+
     /** Only while no money is on its way: a Zelle payment that was not sent, or a check that was not deposited. */
     public function buyerMayCancel(): bool
     {
@@ -166,9 +174,12 @@ class Order extends Model
 
     public function shippingDescription(): string
     {
+        $free = OrderRules::freeShippingCents();
+
         return match ($this->shipping_method) {
+            // The amount only when it is the reason: small orders ship free because of their products.
             ShippingMethod::Ground => $this->shipping_cents === 0
-                ? 'Ground · free over '.Money::format((int) settings('order_rules.free_shipping_cents'))
+                ? 'Ground · free'.($free > 0 && $this->subtotal_cents >= $free ? ' over '.Money::format($free) : '')
                 : 'Ground, 3–5 business days',
             ShippingMethod::Express => 'Express, 1–2 business days',
             ShippingMethod::Pickup => 'Pickup at the warehouse',

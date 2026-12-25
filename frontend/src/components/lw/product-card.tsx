@@ -1,4 +1,4 @@
-import { Lock, Plus } from 'lucide-react';
+import { Lock, Plus, Truck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
@@ -8,24 +8,26 @@ import { Button, ButtonLink, Deal, Stepper } from '@/components/lw/kit';
 import { adjustCartLine } from '@/features/cart/cartThunks';
 import { useOrderLock } from '@/hooks/use-order-lock';
 import { useSession } from '@/hooks/use-session';
-import { lotOf, money, plural } from '@/lib/money';
+import { money, plural } from '@/lib/money';
 import type { ProductCardData, UnitInfo } from '@/types';
 
-/** The price of what is ordered at a time: a dozen of beads, not one pack. Null for people who may not see prices. */
+/**
+ * The price of what is ordered at a time (a dozen of beads, not one pack), as the smallest order pays it: an offer that
+ * starts at 10 bottles is in <LaterPrices>. Null for people who may not see prices.
+ */
 export function priceOf(unit: UnitInfo): { now: number; was: number | null } | null {
     if (unit.price === undefined) {
         return null;
     }
-    const lot = lotOf(unit);
-    // "Buy 5, get 1 free" does not change the price of one dozen.
-    const lower = unit.offer && unit.offer.type !== 'buy_x_get_one' && (unit.effective ?? unit.price) < unit.price;
+    const usual = unit.price * unit.lot;
+    const now = unit.effective ?? usual;
 
-    return lower ? { now: unit.effective! * lot, was: unit.price * lot } : { now: unit.price * lot, was: null };
+    return { now, was: now < usual ? usual : null };
 }
 
 /** "12 packs · $0.80 each", for units that hold more than one. */
 export function insideOf(unit: UnitInfo, pieces: string): string | null {
-    const count = unit.baseQty * lotOf(unit);
+    const count = unit.baseQty * unit.lot;
     const price = priceOf(unit);
 
     return count > 1 ? `${count} ${pieces}${price ? ` · ${money(Math.round(price.now / count))} each` : ''}` : null;
@@ -52,6 +54,27 @@ export function PriceText({ unit, className }: { unit: UnitInfo; className?: str
     );
 }
 
+/** "$18.00 a bottle when you buy 10 bottles or more", for offers with a minimum. */
+export const laterPrices = (unit: UnitInfo): string[] =>
+    (unit.later ?? []).map(
+        (l) =>
+            `${money(l.price)} a ${unit.soldBy} when you buy ${plural(l.from, unit.soldBy, unit.soldByPlural)} or more`,
+    );
+
+export const LaterPrices = ({ unit }: { unit: UnitInfo }) =>
+    laterPrices(unit).map((text) => (
+        <p key={text} className="font-bold text-ok tabular-nums">
+            {text}
+        </p>
+    ));
+
+/** The mark of a product that ships free, the same on the cards, in the cart and in the product form. */
+export const FreeShipping = () => (
+    <p className="flex items-center gap-1.5 text-sm font-bold text-ok">
+        <Truck size={17} aria-hidden /> Free shipping
+    </p>
+);
+
 /** In place of a price, with the reason. */
 export function Locked() {
     const { auth } = useSession();
@@ -70,7 +93,7 @@ export function CardOrderControl({ product, unit }: { product: ProductCardData; 
     const lock = useOrderLock();
     const dispatch = useAppDispatch();
     const [busy, setBusy] = useState(false);
-    const lot = lotOf(unit);
+    const lot = unit.lot;
     const inCart = Math.round((cartQty[`${product.id}:${unit.id}`] ?? 0) / lot);
 
     if (lock) {
@@ -91,7 +114,7 @@ export function CardOrderControl({ product, unit }: { product: ProductCardData; 
     if (product.hasColors) {
         return (
             <ButtonLink href={`/products/${product.slug}`} kind="secondary" full>
-                {inCart ? `${plural(inCart, unit.soldBy, many(unit))} in your cart` : 'Choose colors'}
+                {inCart ? `${plural(inCart, unit.soldBy, unit.soldByPlural)} in your cart` : 'Choose colors'}
             </ButtonLink>
         );
     }
@@ -112,21 +135,17 @@ export function CardOrderControl({ product, unit }: { product: ProductCardData; 
             value={inCart}
             what={product.name}
             unit={unit.soldBy}
-            text={plural(inCart, unit.soldBy, many(unit))}
+            text={plural(inCart, unit.soldBy, unit.soldByPlural)}
             disabled={busy}
             onLess={() => change(inCart - step < first ? -inCart : -step)}
             onMore={() => change(step)}
         />
     ) : (
         <Button full icon={Plus} disabled={busy} onClick={() => change(first)}>
-            Add {plural(first, unit.soldBy, many(unit))}
+            Add {plural(first, unit.soldBy, unit.soldByPlural)}
         </Button>
     );
 }
-
-/** "dozen" stays "dozen": 6 dozen, 3 bottles. */
-export const many = (unit: Pick<UnitInfo, 'soldBy' | 'wordPlural'>): string =>
-    unit.soldBy === 'dozen' ? 'dozen' : unit.wordPlural;
 
 /** A product in the lists of the store. On phones the photo is on the left. */
 export function ProductCard({
@@ -147,7 +166,7 @@ export function ProductCard({
     const { can } = useSession();
     const unit = product.units.find((u) => u.id === (unitId ?? product.defaultUnitId)) ?? product.units[0];
     const href = `/products/${product.slug}`;
-    const deal = can.seePrices ? (unit?.offer?.badge ?? null) : product.deal;
+    const deal = can.seePrices ? (unit?.deal ?? null) : product.deal;
     const inside = unit && can.seePrices ? insideOf(unit, product.pieces) : null;
 
     return (
@@ -170,6 +189,8 @@ export function ProductCard({
                     {deal ? <Deal>{deal}</Deal> : tag && <Deal plain>{tag}</Deal>}
                     {unit && <PriceText unit={unit} />}
                     {inside && <p className="text-sm text-mute tabular-nums">{inside}</p>}
+                    {unit && <LaterPrices unit={unit} />}
+                    {product.shipsFree && <FreeShipping />}
                 </div>
                 {unit && <CardOrderControl product={product} unit={unit} />}
             </div>

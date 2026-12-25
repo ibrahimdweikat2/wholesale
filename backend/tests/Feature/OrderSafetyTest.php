@@ -19,6 +19,7 @@ use App\Services\CartService;
 use App\Services\OrderWorkflow;
 use App\Services\PlaceOrder;
 use App\Support\BusinessCalendar;
+use App\Support\Money;
 use App\Support\Settings;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -275,6 +276,82 @@ class OrderSafetyTest extends TestCase
 
         $this->assertSame([], array_filter(PlaceOrder::enabledMethods(), fn (PaymentMethod $m) => $m->isOffline()));
         $this->checkout()->assertJsonPath('errors.checkout.0', 'That payment method is not available.');
+    }
+
+    public function test_the_sample_payee_is_never_shown_to_a_store(): void
+    {
+        Settings::set('payments', ['zelle_handle' => '[payments@amana.example]', 'zelle_name' => '[Company legal name]', 'check_payable_to' => '[Company legal name]']);
+
+        $this->checkout()->assertJsonPath('errors.checkout.0', 'That payment method is not available.');
+        $page = $this->actingAs($this->buyer)->getJson('/api/checkout')->assertOk();
+        $this->assertSame([], array_values(array_intersect(array_column($page->json('payments'), 'id'), ['zelle', 'check'])));
+        $page->assertJsonPath('payee.zelle', null)->assertJsonPath('payee.checkPayable', null);
+
+        // An order from before, when the sample was still offered.
+        $order = Order::where('company_id', $this->buyer->company_id)->where('payment_method', 'zelle')->firstOrFail();
+        $order->update(['status' => OrderStatus::AwaitingPayment]);
+        $this->assertStringNotContainsString('amana.example', $this->getJson('/api/account/orders/'.$order->number)->assertOk()->content());
+
+        $this->flushSession();
+        $this->actingAs($this->admin);
+        $settings = $this->getJson('/api/admin/settings')->assertOk()->json('settings');
+        $this->putJson('/api/admin/settings', $settings)->assertJsonPath('errors', fn (array $e) => $e['payments.zelle_handle'][0] === 'Add the Zelle email or phone, or turn Zelle off.');
+    }
+
+    public function test_an_order_is_not_placed_for_another_total_than_the_one_on_the_screen(): void
+    {
+        $line = $this->buyer->cart->lines()->with('sellingUnit')->firstOrFail();
+        $seen = $this->actingAs($this->buyer)->getJson('/api/checkout')->assertOk();
+        $ship = collect($seen->json('delivery'))->firstWhere('id', 'ground');
+        $total = $seen->json('totals.subtotal') + $ship['cents'] + $seen->json('totals.tax.'.$this->input()['address_id']);
+        $orders = Order::count();
+
+        // The price goes up while the buyer looks at the screen.
+        $line->sellingUnit->increment('price_cents', 100);
+        app()->forgetInstance(OfferResolver::class);
+        $this->postJson('/api/checkout', ['expected_total' => $total] + $this->input())
+            ->assertJsonPath('errors.checkout.0', fn (string $m) => str_starts_with($m, 'The total has changed from '.Money::format($total).' to '));
+        $this->assertSame($orders, Order::count());
+
+        $line->sellingUnit->decrement('price_cents', 100);
+        app()->forgetInstance(OfferResolver::class);
+        $this->postJson('/api/checkout', ['expected_total' => $total] + $this->input())->assertOk();
+        $this->assertSame($total, Order::latest('id')->value('total_cents'));
+    }
+
+    public function test_the_store_hears_when_its_products_are_not_held_any_more(): void
+    {
+        $order = $this->order('LW-10474');
+        $owner = User::where('company_id', $order->company_id)->where('company_role', 'owner')->firstOrFail();
+        $this->actingAs($owner)->getJson('/api/account/orders/LW-10474')->assertJsonPath('pay.holdExpired', false)
+            ->assertJsonPath('pay.holdUntil', fn ($day) => is_string($day));
+
+        $this->expireHold('LW-10474');
+        $this->getJson('/api/account/orders/LW-10474')->assertJsonPath('pay.holdExpired', true)->assertJsonPath('pay.holdUntil', null);
+        $this->getJson('/api/orders/LW-10474/placed')->assertJsonPath('order.holdExpired', true)->assertJsonPath('order.holdUntil', null);
+    }
+
+    public function test_the_store_gets_an_email_when_its_order_is_cancelled(): void
+    {
+        $order = $this->order('LW-10474');
+        $owner = User::where('company_id', $order->company_id)->where('company_role', 'owner')->firstOrFail();
+        $mail = fn (string $words) => Notification::assertSentTo($owner, Notice::class, fn (Notice $n) => $n->subject === 'Order '.$order->number.' was cancelled' && str_contains(implode(' ', $n->lines), $words));
+
+        $order->payment->update(['buyer_sent_at' => now()]);
+        $this->actingAs($this->admin)->postJson('/api/admin/orders/LW-10474/cancel', ['reason' => 'Not in stock'])->assertOk()
+            ->assertJsonPath('toast.message', fn (string $m) => str_contains($m, 'the store gets an email') && str_contains($m, 'If it arrives, send it back.'));
+        $mail('Reason: Not in stock.');
+        $mail('If you already sent the money');
+    }
+
+    public function test_a_check_at_the_bank_stays_on_the_list_when_its_order_is_cancelled(): void
+    {
+        $order = $this->order('LW-10479');
+        $this->actingAs($this->admin)->postJson("/api/admin/payments/{$order->payment->id}/advance", ['expected_status' => 'waiting', 'reference' => '1042'])->assertJsonPath('toast.type', 'success');
+        $this->postJson('/api/admin/orders/LW-10479/cancel', ['reason' => 'Store asked'])->assertOk()
+            ->assertJsonPath('toast.message', fn (string $m) => str_contains($m, 'The check is at the bank. When it clears, send'));
+
+        $this->assertSame([OrderStatus::Cancelled, PaymentStatus::Received], [$order->fresh()->status, $order->payment->fresh()->status]);
     }
 
     // --- Cart ---------------------------------------------------------------------

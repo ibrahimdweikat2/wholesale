@@ -7,6 +7,7 @@ import { Link } from '@/components/link';
 import { CheckPhotoField } from '@/components/lw/check-photo-field';
 import { Confirm } from '@/components/lw/confirm';
 import { useContact } from '@/components/lw/contact';
+import { HoldEnded } from '@/components/lw/hold-ended';
 import { Button, ButtonLink, DataTable, HowSteps, Note, Tracker } from '@/components/lw/kit';
 import { OrderStatus } from '@/components/lw/order-status';
 import { CopyButton, OrderTotals } from '@/components/lw/order-summary';
@@ -17,15 +18,18 @@ import type { OrderDetail } from '@/types';
 type Pay = {
     method: 'zelle' | 'check';
     total: string;
-    zelleTo: string;
-    zelleName: string;
-    checkTo: string;
+    /** Null while the owner has not filled it in. */
+    zelleTo: string | null;
+    zelleName: string | null;
+    checkTo: string | null;
     checkPhoto: string | null;
     canUploadCheck: boolean;
     canSaySent: boolean;
     /** "Tuesday, December 22" */
     sentOn: string | null;
     holdUntil: string | null;
+    /** Not paid in time: the products are back on sale. */
+    holdExpired: boolean;
 };
 type Props = {
     order: OrderDetail;
@@ -264,6 +268,32 @@ function PayCard({
         </p>
     );
 
+    const sent = pay.canSaySent && (
+        <Button
+            icon={Check}
+            full="phone"
+            className="mt-6"
+            disabled={busy}
+            onClick={() => run(dispatch(sayMoneySent(order.number)))}
+        >
+            I sent the money
+        </Button>
+    );
+
+    if (pay.holdExpired && !pay.sentOn && !pay.checkPhoto) {
+        return (
+            <section className="card important">
+                <HoldEnded />
+                {sent && (
+                    <>
+                        <p className="mt-6">Did you send {pay.total} already? Then tell us, and we look for it.</p>
+                        {sent}
+                    </>
+                )}
+            </section>
+        );
+    }
+
     if (pay.method === 'zelle') {
         return pay.sentOn ? (
             <section className="card important">
@@ -280,12 +310,17 @@ function PayCard({
                 <div className="mt-4">
                     <HowSteps
                         steps={[
-                            <>
-                                In your bank app, send <b>{pay.total}</b> to{' '}
-                                <b className="break-words">{pay.zelleTo}</b> ({pay.zelleName}).
-                                <br />
-                                <CopyButton text={pay.zelleTo}>Copy the address</CopyButton>
-                            </>,
+                            pay.zelleTo ? (
+                                <>
+                                    In your bank app, send <b>{pay.total}</b> to{' '}
+                                    <b className="break-words">{pay.zelleTo}</b>
+                                    {pay.zelleName && ` (${pay.zelleName})`}.
+                                    <br />
+                                    <CopyButton text={pay.zelleTo}>Copy the address</CopyButton>
+                                </>
+                            ) : (
+                                `Ask us where to send the ${pay.total}. We cannot show it here right now.`
+                            ),
                             <>
                                 Write <b>{order.number}</b> in the memo.
                                 <br />
@@ -295,17 +330,7 @@ function PayCard({
                         ]}
                     />
                 </div>
-                {pay.canSaySent && (
-                    <Button
-                        icon={Check}
-                        full="phone"
-                        className="mt-6"
-                        disabled={busy}
-                        onClick={() => run(dispatch(sayMoneySent(order.number)))}
-                    >
-                        I sent the money
-                    </Button>
-                )}
+                {sent}
             </section>
         );
     }
@@ -316,7 +341,7 @@ function PayCard({
             <p className="mt-2">
                 {pay.checkPhoto
                     ? `You have nothing more to do, and nothing to mail. We ship when the check for ${pay.total} clears, usually after 3 to 5 business days.`
-                    : `Write a check for ${pay.total} to ${pay.checkTo} and take a photo of the front. You do not mail it.`}
+                    : `Write a check for ${pay.total}${pay.checkTo ? ` to ${pay.checkTo}` : ''} and take a photo of the front. You do not mail it.`}
             </p>
             {!pay.checkPhoto && hold}
             {pay.canUploadCheck && (

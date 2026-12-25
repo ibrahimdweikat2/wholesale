@@ -2,7 +2,9 @@
 
 namespace App\Notifications;
 
+use App\Domain\Pricing\OrderRules;
 use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Models\AccountApplication;
 use App\Models\Company;
 use App\Models\Order;
@@ -50,12 +52,19 @@ final class Mailer
 
     public static function applicationApproved(Company $company): void
     {
+        $minimum = OrderRules::minimumCents();
+        $free = OrderRules::freeShippingCents();
+        $rules = array_values(array_filter([
+            $minimum > 0 ? 'minimum order '.Money::format($minimum) : null,
+            $free > 0 ? 'free shipping over '.Money::format($free) : null,
+        ]));
+
         self::toCompany($company, new Notice(
             'Your wholesale account is approved',
-            [
+            array_filter([
                 'Welcome to '.Settings::get('store.site_name').'. Your account is approved and wholesale prices are now visible.',
-                'Minimum order '.Money::format((int) Settings::get('order_rules.minimum_cents')).' · free shipping over '.Money::format((int) Settings::get('order_rules.free_shipping_cents')).'.',
-            ],
+                $rules === [] ? null : ucfirst(implode(' · ', $rules)).'.',
+            ]),
             'Start ordering', frontend_url('/catalog'),
         ));
     }
@@ -157,17 +166,42 @@ final class Mailer
         }
     }
 
+    /** Whoever cancelled it: an admin, somebody of the store ($actor), the clock or a refund in Stripe (null). */
+    public static function orderCancelled(Order $order, ?User $actor): void
+    {
+        $total = Money::format($order->total_cents);
+        $payment = $order->payment;
+        $own = $actor !== null && $actor->company_id === $order->company_id;
+
+        self::toCompany($order->company, new Notice(
+            'Order '.$order->number.' was cancelled',
+            array_values(array_filter([
+                $own ? $actor->name.' cancelled order '.$order->number.' for '.$total.'.' : 'We cancelled order '.$order->number.' for '.$total.'.',
+                $own || blank($order->cancel_reason) ? null : 'Reason: '.rtrim((string) $order->cancel_reason, '. ').'.',
+                match (true) {
+                    $payment?->status === PaymentStatus::Refunded => 'We sent '.Money::format($payment->refunded_cents).' back to your card. Your bank shows it in 5 to 10 days.',
+                    (bool) $payment?->status->isSettled() => 'You already paid this order. We will write to you about your money.',
+                    $payment?->status === PaymentStatus::Received => 'Your check is already at the bank. We will write to you about your money.',
+                    $payment?->buyer_sent_at !== null => 'If you already sent the money, reply to this email and we send it back.',
+                    default => 'You do not have to pay it.',
+                },
+            ])),
+            'See the order', frontend_url('/account/orders/'.$order->number),
+        ));
+    }
+
     /** An admin looked and did not find the money ("money") or cannot read the check ("photo"). */
     public static function paymentReminder(Order $order, string $about): void
     {
         $total = Money::format($order->total_cents);
+        $payee = Settings::filled('payments.zelle_handle');
         $lines = match (true) {
             $about === 'photo' => ['We cannot read the photo of your check for '.$order->number.'.', 'Please take a new photo in good light, with all four corners of the check in it, and add it to your order.'],
-            $order->payment_method === PaymentMethod::Zelle => ['We looked, but your payment of '.$total.' for '.$order->number.' is not here yet.', 'Please send it with Zelle to '.Settings::get('payments.zelle_handle').' and put '.$order->number.' in the memo. If you sent it already, reply to this email.'],
+            $order->payment_method === PaymentMethod::Zelle => ['We looked, but your payment of '.$total.' for '.$order->number.' is not here yet.', 'Please send it with Zelle'.($payee ? ' to '.$payee : '').' and put '.$order->number.' in the memo. If you sent it already, reply to this email.'],
             default => ['We are waiting for your check of '.$total.' for '.$order->number.'.', 'Please add a photo of the front of the check to your order. You do not mail it.'],
         };
-        if ($order->hold_expires_at?->isFuture()) {
-            $lines[] = 'We are holding your products until '.$order->hold_expires_at->setTimezone(BusinessCalendar::timezone())->format('l, F j').'.';
+        if ($order->heldUntil() && $order->hold_expires_at?->isFuture()) {
+            $lines[] = 'We are holding your products until '.$order->heldUntil().'.';
         }
 
         self::toCompany($order->company, new Notice(

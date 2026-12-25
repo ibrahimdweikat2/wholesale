@@ -5,7 +5,8 @@ import { screensCleared } from '@/features/screens/screensSlice';
 import { forgetDevice } from '@/features/session/forgetDevice';
 import { fetchSession } from '@/features/session/sessionThunks';
 import { toApiError } from '@/lib/api-error';
-import { navigateTo } from '@/lib/navigation';
+import { API_URL } from '@/lib/http';
+import { afterSignIn, navigateTo } from '@/lib/navigation';
 import { authApi } from './authApi';
 
 export const fetchApply = createScreenThunk('apply', () => authApi.getApply());
@@ -18,12 +19,20 @@ export const fetchInvitation = createScreenThunk('invitation', (arg) => authApi.
  */
 function startSession<Arg>(type: string, call: (arg: Arg) => Promise<{ redirect?: string | null }>) {
     return createAppAsyncThunk(type, async (arg: Arg, { dispatch, rejectWithValue }) => {
+        // Read now: once the session is known, the router leaves this page.
+        const wanted = new URLSearchParams(window.location.search).get('return');
         try {
             const result = await call(arg);
+            // They came from the link in "Verify your email". It is an address of the API, which brings them back here.
+            if (result.redirect?.startsWith(API_URL + '/')) {
+                window.location.replace(result.redirect);
+
+                return result;
+            }
             dispatch(screensCleared());
             await dispatch(fetchSession());
             // In place of the form: Back leads to the page before it.
-            navigateTo(result.redirect ?? '/', { replace: true });
+            navigateTo(afterSignIn(wanted, result.redirect ?? '/'), { replace: true });
 
             return result;
         } catch (error) {

@@ -60,7 +60,6 @@ class OrderController extends Controller
     {
         abort_unless($order->company_id === $request->user()->company_id, 404);
         $order->load(['lines.items', 'payment', 'placedBy']);
-        $payments = Settings::group('payments');
 
         return $this->page([
             'order' => self::presentDetail($order),
@@ -71,12 +70,13 @@ class OrderController extends Controller
                 'checkPhoto' => $order->payment?->checkPhotoUrl(),
                 'canUploadCheck' => (bool) $order->payment?->acceptsCheckPhoto(),
                 'total' => Money::format($order->total_cents),
-                'zelleTo' => $payments['zelle_handle'],
-                'zelleName' => $payments['zelle_name'],
-                'checkTo' => $payments['check_payable_to'],
+                'zelleTo' => Settings::filled('payments.zelle_handle'),
+                'zelleName' => Settings::filled('payments.zelle_name'),
+                'checkTo' => Settings::filled('payments.check_payable_to'),
                 'canSaySent' => (bool) $order->payment?->acceptsSentNote(),
                 'sentOn' => $order->payment?->buyer_sent_at ? BusinessCalendar::local($order->payment->buyer_sent_at)->format('l, F j') : null,
-                'holdUntil' => $order->hold_expires_at?->setTimezone(BusinessCalendar::timezone())->format('l, F j'),
+                'holdUntil' => $order->heldUntil(),
+                'holdExpired' => $order->hold_expired_at !== null,
             ] : null,
             'canPayCard' => $order->status === OrderStatus::AwaitingPayment && $order->payment_method->value === 'card',
         ]);

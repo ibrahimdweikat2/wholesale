@@ -2,6 +2,7 @@ import type { Done } from '@/features/api';
 import type { ScreenArg } from '@/features/screens/screensSlice';
 import { apiPath } from '@/features/screens/screenThunks';
 import { get, send } from '@/lib/http';
+import type { ListColor } from '@/types';
 
 type Body = Record<string, unknown>;
 type Screen = Record<string, unknown>;
@@ -56,6 +57,10 @@ export const adminApi = {
     updateProduct: ({ id, ...body }: Body & { id: number }) =>
         send<Done>('put', `/api/admin/products/${id}`, body, { quiet: true }),
     archiveProduct: (id: number) => send<Done>('delete', `/api/admin/products/${id}`),
+    /** The list of colors in the product form. */
+    saveColor: (body: { name: string; hex: string; code: string }) =>
+        send<Done<{ color: ListColor }>>('post', '/api/admin/colors', body, { quiet: true }),
+    deleteColor: (id: number) => send<Done>('delete', `/api/admin/colors/${id}`),
     saveCategory: ({ id, ...body }: Body & { id?: number | null }) =>
         send<Done>(id ? 'put' : 'post', id ? `/api/admin/categories/${id}` : '/api/admin/categories', body, {
             quiet: true,
@@ -74,7 +79,7 @@ export const adminApi = {
     /** Order, on and off, pictures and movement together: nothing shows in the store before this. */
     saveHomePage: (body: Body) => send<Done>('put', '/api/admin/home-page', body, { quiet: true }),
     uploadHomePicture: (body: { picture: File; size: 'computer' | 'phone' | 'look' }) =>
-        send<Done<{ path: string; url: string }>>('post', '/api/admin/home-page/pictures', body, { quiet: true }),
+        send<Done<{ path: string; url: string }>>('post', '/api/admin/home-page/pictures', body, { silent: true }),
     getPoster: (arg: ScreenArg) =>
         get<Screen>(`/api/admin/home-page/poster${arg.params.poster ? `/${arg.params.poster}` : ''}`),
     savePoster: ({ id, ...body }: Body & { id?: number | null }) =>

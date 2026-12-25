@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Checkout;
 
 use App\Domain\Pricing\CartPricer;
-use App\Domain\Pricing\Shipping;
 use App\Domain\Pricing\Tax;
 use App\Enums\PaymentMethod;
 use App\Exceptions\BusinessRuleViolation;
@@ -38,7 +37,7 @@ class CheckoutController extends Controller
             return $this->goTo('/cart');
         }
         if (! $summary->meetsMinimum()) {
-            $this->toast($summary->isEmpty() ? 'Your cart is empty.' : $summary->progress()['note'], 'info');
+            $this->toast($summary->isEmpty() ? 'Your cart is empty.' : $summary->missingText(), 'info');
 
             return $this->goTo('/cart');
         }
@@ -54,14 +53,13 @@ class CheckoutController extends Controller
                 $taxMissing[(string) $key] = Tax::missingText($quote['missing']);
             }
         }
-        $payments = Settings::group('payments');
 
         return $this->page([
             'addresses' => $addresses->map(fn (Address $a) => [
                 'id' => $a->id, 'name' => $a->label ?: $company->display_name, 'recipient' => $a->recipient,
                 'l1' => $a->line1.($a->line2 ? ', '.$a->line2 : ''), 'l2' => $a->city.', '.$a->state.' '.$a->zip,
             ]),
-            'delivery' => Shipping::options($summary->subtotalCents, $summary->groundOnly),
+            'delivery' => $summary->deliveryOptions(),
             'payments' => array_map(fn (PaymentMethod $m) => [
                 'id' => $m->value,
                 'name' => $m->label(),
@@ -72,11 +70,12 @@ class CheckoutController extends Controller
                 },
             ], PlaceOrder::enabledMethods()),
             'payee' => [
-                'zelle' => $payments['zelle_handle'],
-                'zelleName' => $payments['zelle_name'],
-                'checkPayable' => $payments['check_payable_to'],
+                'zelle' => Settings::filled('payments.zelle_handle'),
+                'zelleName' => Settings::filled('payments.zelle_name'),
+                'checkPayable' => Settings::filled('payments.check_payable_to'),
                 'holdDays' => (int) Settings::get('order_rules.hold_business_days'),
             ],
+            'shippingNote' => CartController::shippingNote($summary),
             'review' => array_map(fn ($l) => CartController::presentLine($l), $summary->lines),
             'totals' => [
                 'subtotal' => $summary->subtotalCents,
@@ -100,6 +99,8 @@ class CheckoutController extends Controller
             'po_number' => ['nullable', 'string', 'max:60'],
             'warehouse_note' => ['nullable', 'string', 'max:500'],
             'check_photo' => ['nullable', 'required_if:payment_method,check', ...CheckPhotos::RULES],
+            // The total on the buyer's screen, in cents.
+            'expected_total' => ['nullable', 'integer', 'min:0', 'max:10000000000'],
         ], CheckPhotos::MESSAGES);
 
         /** @var User $user */
@@ -113,6 +114,7 @@ class CheckoutController extends Controller
                 'po_number' => $data['po_number'] ?? null,
                 'warehouse_note' => $data['warehouse_note'] ?? null,
                 'check_photo' => $request->file('check_photo'),
+                'expected_total' => isset($data['expected_total']) ? (int) $data['expected_total'] : null,
             ]);
         } catch (BusinessRuleViolation $e) {
             throw ValidationException::withMessages(['checkout' => $e->getMessage()]);

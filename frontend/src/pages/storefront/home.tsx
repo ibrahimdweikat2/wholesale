@@ -41,7 +41,14 @@ type Props = {
     brands: BrandTile[];
     /** The admin's own picture of all products; null for the ready one. */
     lookPicture: string | null;
-    waiting: { number: string; total: string; method: string; sent: boolean; holdUntil: string | null } | null;
+    waiting: {
+        number: string;
+        total: string;
+        method: string;
+        sent: boolean;
+        holdUntil: string | null;
+        holdExpired: boolean;
+    } | null;
     recentOrders: RecentOrder[];
 };
 
@@ -357,9 +364,12 @@ function StoreHome({ posters, pictures, bestSellers, newProducts, brands, waitin
                             {waiting.total}.
                         </b>
                         {waiting.holdUntil && <p>We are holding your products until {waiting.holdUntil}.</p>}
+                        {waiting.holdExpired && (
+                            <p>We are not holding your products any more. Please ask us before you pay.</p>
+                        )}
                         <p className="mt-2">
                             <Link href={`/account/orders/${waiting.number}`} className="font-bold text-link underline">
-                                See how to pay
+                                {waiting.holdExpired ? 'See the order' : 'See how to pay'}
                             </Link>
                         </p>
                     </Note>

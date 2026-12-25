@@ -152,7 +152,7 @@ class OrderController extends Controller
             } else {
                 $workflow->cancel($order, $request->user(), $data['reason']);
             }
-            $this->toast($order->number.' was cancelled. Stock was released.'.($order->payment_method->value === 'card' && $order->paid_at ? ' Refund the card in Stripe.' : ''));
+            $this->toast(rtrim($order->number.' was cancelled and the store gets an email. Stock was released. '.$order->payment()->first()?->returnStep()));
         } catch (BusinessRuleViolation $e) {
             $this->toast($e->getMessage(), 'error');
         } catch (ApiErrorException $e) {

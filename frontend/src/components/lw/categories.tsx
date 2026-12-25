@@ -17,7 +17,7 @@ function TilePhoto({ images }: { images: string[] }) {
                     ))}
                 </div>
             ) : (
-                <LazyImage src={images[0]} alt="" />
+                images[0] && <LazyImage src={images[0]} alt="" />
             )}
         </div>
     );

@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Services\CartService;
 use App\Services\OrderWorkflow;
 use App\Services\PlaceOrder;
+use App\Support\Settings;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Seeder;
@@ -48,6 +49,11 @@ class DemoAccountsSeeder extends Seeder
         }
 
         Notification::fake();
+
+        // The demo stores pay by Zelle and check, which are offered only when the store says where the money goes.
+        if (Settings::filled('payments.zelle_handle') === null) {
+            Settings::set('payments', ['zelle_handle' => 'payments@lumiere.test', 'zelle_name' => 'Demo Wholesale LLC', 'check_payable_to' => 'Demo Wholesale LLC']);
+        }
 
         $staff = [
             ['Owner', 'owner@lumiere.test', Role::SuperAdmin, null],

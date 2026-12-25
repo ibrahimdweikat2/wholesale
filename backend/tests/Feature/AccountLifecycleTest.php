@@ -191,6 +191,25 @@ class AccountLifecycleTest extends TestCase
         $this->getJson('/api/invitations/token')->assertNotFound();
     }
 
+    public function test_inviting_somebody_again_ends_the_older_link(): void
+    {
+        $this->invitation(['email' => 'sam@example.com', 'role' => 'admin', 'company_role' => null], 'old');
+        $invite = fn (string $email, string $role) => $this->postJson('/api/admin/team/invitations', ['name' => 'Sam', 'email' => $email, 'role' => $role]);
+
+        $this->as($this->admin);
+        $invite('Sam@example.com', 'packing')->assertOk();
+        $this->assertSame([['admin', 'packing']], TeamInvitation::where('email', 'sam@example.com')->get()->map(fn (TeamInvitation $i) => [$i->role->value, $i->admin_scope?->value])->all());
+
+        // An admin cannot replace what a super admin sent. An invitation of a store is another matter.
+        $this->invitation(['email' => 'boss@example.com', 'role' => 'super_admin', 'company_role' => null], 'boss');
+        $invite('boss@example.com', 'packing')->assertJsonValidationErrorFor('email');
+        $this->assertSame(1, TeamInvitation::where('email', 'boss@example.com')->count());
+
+        $this->signOut();
+        $this->getJson('/api/invitations/old')->assertNotFound();
+        $this->getJson('/api/invitations/boss')->assertOk();
+    }
+
     // --- Settings and sign-in -----------------------------------------------------
 
     public function test_settings_save_tax_rates_and_refuse_zelle_without_a_payee(): void
@@ -201,7 +220,7 @@ class AccountLifecycleTest extends TestCase
 
         $save(['payments' => ['zelle_handle' => '']])->assertJsonPath('errors', fn (array $e) => $e['payments.zelle_handle'][0] === 'Add the Zelle email or phone, or turn Zelle off.');
         $save(['payments' => ['zelle_handle' => '', 'zelle_enabled' => false]])->assertOk();
-        $save(['order_rules' => ['minimum_cents' => null]])->assertJsonPath('errors', fn (array $e) => $e['order_rules.minimum_cents'][0] === 'Write an amount, for example 250.00.');
+        $save(['order_rules' => ['minimum_enabled' => true, 'minimum_cents' => null]])->assertJsonPath('errors', fn (array $e) => $e['order_rules.minimum_cents'][0] === 'Write an amount, for example 250.00.');
         $save(['tax_rates' => ['WA' => '25']])->assertJsonPath('errors', fn (array $e) => $e['tax_rates.WA'][0] === 'Write the rate in percent, between 0 and 20.');
         $save(['tax_rates' => ['ZZ' => '5']])->assertJsonValidationErrorFor('tax_rates');
 

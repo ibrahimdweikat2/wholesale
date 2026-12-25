@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import { toast } from 'sonner';
-import { navigateTo } from '@/lib/navigation';
+import { navigateTo, signInPath } from '@/lib/navigation';
 import type { FlashToast } from '@/types';
 
 /**
@@ -40,8 +40,10 @@ export const http = axios.create({
 type AppRequestConfig = InternalAxiosRequestConfig & {
     /** Let the caller handle a "redirect" in the response (sign-in, apply). */
     skipRedirect?: boolean;
-    /** Do not toast errors: the caller shows them (form fields). */
+    /** A form that shows the errors of its fields (422). Every other problem has no field, so it is still a toast. */
     quiet?: boolean;
+    /** No toast at all: the caller shows every problem itself, or nobody waits for the answer. */
+    silent?: boolean;
     _retried?: boolean;
 };
 
@@ -61,6 +63,21 @@ function showToast(t: FlashToast | undefined | null): void {
     if (t?.message) {
         toast[t.type](t.message);
     }
+}
+
+/** What went wrong, for problems that no field of a form can explain. */
+function problem(status: number, message?: string): string {
+    if (status === 0) {
+        return 'We could not reach the server. Check your internet connection and try again.';
+    }
+    if (status === 404) {
+        return 'This is not here any more. Load the page again.';
+    }
+    if (status === 413) {
+        return 'This is too big to send. Choose smaller photos or files.';
+    }
+
+    return (status < 500 && message) || 'Something went wrong. Please try again.';
 }
 
 http.interceptors.response.use(
@@ -98,7 +115,7 @@ http.interceptors.response.use(
         if (status === 401) {
             handlers.onUnauthenticated();
             if (!config.skipRedirect && !window.location.pathname.startsWith('/login')) {
-                navigateTo('/login');
+                navigateTo(signInPath(window.location));
             }
 
             return Promise.reject(error);
@@ -116,12 +133,13 @@ http.interceptors.response.use(
         } else if (status === 429) {
             // Also for quiet calls: no field of a form explains that the limit is reached.
             toast.error('Too many attempts. Wait a little and try again.');
-        } else if (!config.quiet && !data?.redirect && status !== 422 && status !== 404) {
-            toast.error(
-                data?.message ||
-                    (status === 0 ? 'We could not reach the server.' : 'Something went wrong. Please try again.'),
-            );
-        } else if (!config.quiet && status === 422) {
+        } else if (status !== 422) {
+            // A screen that is not found says so itself.
+            const unseen = status === 404 && READS.includes((config.method ?? 'get').toLowerCase());
+            if (!config.silent && !data?.redirect && !unseen) {
+                toast.error(problem(status, data?.message));
+            }
+        } else if (!config.quiet && !config.silent) {
             // Screens that do not show field errors get the first one as a toast.
             const first = Object.values((data?.errors ?? {}) as Record<string, string[] | string>)[0];
             toast.error((Array.isArray(first) ? first[0] : first) || data?.message || 'Please check the form.');

@@ -20,17 +20,25 @@ export function OrderBar() {
                     <span className="text-sm text-mute">{plural(cartCount, 'product')} in cart</span>
                 </p>
                 <div className="bar-text min-w-0 flex-1">
-                    <p className="text-sm">
-                        <b className={cart.reached ? 'text-ok' : undefined}>{cart.minimumText}</b>
-                        {cart.reached && cart.freeText && ` ${cart.freeText}`}
-                    </p>
-                    <Progress className="mt-2" part={cart.part} label={cart.barLabel} ok={cart.reached} />
+                    {cart.hasGoal && (
+                        <>
+                            <p className="text-sm">
+                                <b className={cart.done ? 'text-ok' : undefined}>{cart.minimumText ?? cart.freeText}</b>
+                                {cart.minimumText && cart.reached && cart.freeText && ` ${cart.freeText}`}
+                            </p>
+                            <Progress className="mt-2" part={cart.part} label={cart.barLabel} ok={cart.done} />
+                        </>
+                    )}
                 </div>
                 <p className="flex-1 text-sm leading-tight font-bold desk:hidden">
-                    {cart.reached ? (
-                        <span className="text-ok">Minimum reached</span>
-                    ) : (
+                    {!cart.reached ? (
                         `${money(cart.missing)} to the minimum`
+                    ) : cart.minimumText ? (
+                        <span className="text-ok">Minimum reached</span>
+                    ) : cart.toFree ? (
+                        `${money(cart.toFree)} to free shipping`
+                    ) : (
+                        cart.toFree === 0 && <span className="text-ok">Free shipping</span>
                     )}
                 </p>
                 <ButtonLink href="/cart">View cart</ButtonLink>

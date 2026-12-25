@@ -3,11 +3,13 @@ import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
+import { Link } from '@/components/link';
 import { AdminTitle, TwoLines } from '@/components/lw/admin';
 import { focusFirstError, FormProblem } from '@/components/lw/admin-forms';
 import { Confirm } from '@/components/lw/confirm';
 import { Button, DataTable, ErrorText, Note, SelectField, SwitchRow, TextField } from '@/components/lw/kit';
 import { cancelStaffInvitation, inviteStaff, saveSettings, updateStaff } from '@/features/admin/adminThunks';
+import { useSession } from '@/hooks/use-session';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import { parseMoney } from '@/lib/money';
 
@@ -26,7 +28,9 @@ type Settings = {
         approval_sla: string;
     };
     order_rules: {
+        minimum_enabled: boolean;
         minimum_cents: number;
+        free_shipping_enabled: boolean;
         free_shipping_cents: number;
         ground_cents: number;
         express_cents: number;
@@ -90,7 +94,9 @@ export default function SettingsPage({
     const form = useThunkForm({
         store: settings.store,
         order_rules: {
+            minimum_enabled: rules.minimum_enabled,
             minimum: dollars(rules.minimum_cents),
+            free_shipping_enabled: rules.free_shipping_enabled,
             free: dollars(rules.free_shipping_cents),
             ground: dollars(rules.ground_cents),
             express: dollars(rules.express_cents),
@@ -184,9 +190,45 @@ export default function SettingsPage({
             >
                 <div className="flow-2 settings">
                     <Part title="Orders" all>
-                        <div className="form-grid mt-4">
-                            {amount('minimum', 'Smallest order, in dollars', 'Under this, the checkout stays closed')}
-                            {amount('free', 'Free shipping from, in dollars', 'Orders this big pay no shipping')}
+                        <div className="checks-2">
+                            <div>
+                                <SwitchRow
+                                    label="Smallest order"
+                                    hint={
+                                        d.order_rules.minimum_enabled
+                                            ? 'Under this amount the checkout stays closed'
+                                            : 'Stores can order for any amount'
+                                    }
+                                    checked={d.order_rules.minimum_enabled}
+                                    onChange={(on) => set('order_rules', { minimum_enabled: on })}
+                                />
+                                {d.order_rules.minimum_enabled && (
+                                    <div className="pb-4">{amount('minimum', 'Smallest order, in dollars')}</div>
+                                )}
+                                {!d.order_rules.minimum_enabled && (
+                                    <StillSays words={/minimum|min\.|smallest order/i} />
+                                )}
+                            </div>
+                            <div>
+                                <SwitchRow
+                                    label="Free shipping for big orders"
+                                    hint={
+                                        d.order_rules.free_shipping_enabled
+                                            ? 'From this amount on, ground shipping is free'
+                                            : 'Every order pays for its shipping'
+                                    }
+                                    checked={d.order_rules.free_shipping_enabled}
+                                    onChange={(on) => set('order_rules', { free_shipping_enabled: on })}
+                                />
+                                {d.order_rules.free_shipping_enabled && (
+                                    <div className="pb-4">{amount('free', 'Free shipping from, in dollars')}</div>
+                                )}
+                                {!d.order_rules.free_shipping_enabled && (
+                                    <StillSays words={/free shipping|ships? free/i} />
+                                )}
+                            </div>
+                        </div>
+                        <div className="form-grid mt-4 border-t border-line pt-4">
                             <TextField
                                 label="Hold unpaid products for how many business days?"
                                 hint="Then they go back on sale"
@@ -411,6 +453,24 @@ export default function SettingsPage({
             <Staff team={team} invites={invites} canGrantSuperAdmin={canGrantSuperAdmin} />
         </>
     );
+}
+
+/** The top message is the owner's own text: a switch cannot change it, so say when it promises what is off. */
+function StillSays({ words }: { words: RegExp }) {
+    const { topBar } = useSession();
+    const text = [topBar?.text, topBar?.mobile].find((t) => t && words.test(t));
+
+    return text ? (
+        <Note tone="wait">
+            <b>Your top message still says it</b>
+            <p>
+                “{text}”.{' '}
+                <Link className="font-bold text-link underline" href="/admin/top-bar">
+                    Change the top message
+                </Link>
+            </p>
+        </Note>
+    ) : null;
 }
 
 const Part = ({ title, all, children }: { title: string; all?: boolean; children: ReactNode }) => (

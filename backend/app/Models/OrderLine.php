@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderLineKind;
+use App\Support\Words;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $detail
  * @property int $quantity
  * @property int $base_qty_per_unit
+ * @property int|null $lot_qty
  * @property int $unit_price_cents
  * @property int $free_units
  * @property int $line_regular_cents
@@ -65,17 +67,24 @@ class OrderLine extends Model
         return $this->image_path ? Storage::disk('public')->url($this->image_path) : null;
     }
 
-    /** Hair beads are priced per pack and ordered 12 packs at a time, so buyers count them in dozens. */
+    /**
+     * Hair beads are priced per pack and ordered a dozen or a box at a time, so buyers count them that way. The number is
+     * saved with the order; older orders were always by 12.
+     */
     public function lot(): int
     {
+        if ($this->lot_qty !== null) {
+            return max(1, $this->lot_qty);
+        }
+
         return $this->unit_label === 'Pack' && $this->quantity % SellingUnit::DOZEN === 0
             && $this->items->every(fn (OrderLineItem $i) => $i->quantity % SellingUnit::DOZEN === 0) ? SellingUnit::DOZEN : 1;
     }
 
-    /** One of what was ordered: dozen, bottle, carton. */
+    /** One of what was ordered: dozen, box of 24, bottle, carton. */
     public function word(): string
     {
-        return $this->lot() > 1 ? 'dozen' : match ($this->unit_type) {
+        return $this->lot() > 1 ? SellingUnit::boxWord($this->lot()) : match ($this->unit_type) {
             'display', 'carton' => $this->unit_type,
             // Older orders have the offer in the name of the unit: "Dozen · 1 free".
             default => mb_strtolower(trim(explode('·', $this->unit_label)[0])),
@@ -85,13 +94,7 @@ class OrderLine extends Model
     /** "6 dozen", "3 bottles". */
     public function amount(): string
     {
-        return self::count(intdiv($this->quantity, $this->lot()), $this->word());
-    }
-
-    /** "1 bottle", "3 bottles", "3 dozen". */
-    public static function count(int $count, string $word): string
-    {
-        return $count.' '.($count === 1 || str_starts_with($word, 'dozen') ? $word : $word.'s');
+        return Words::count(intdiv($this->quantity, $this->lot()), $this->word());
     }
 
     /** What one of them costs before offers like "buy 5, get 1 free". */

@@ -12,9 +12,10 @@ final class Shipping
     public static function cost(ShippingMethod $method, int $subtotalCents): int
     {
         $rules = Settings::group('order_rules');
+        $free = OrderRules::freeShippingCents();
 
         return match ($method) {
-            ShippingMethod::Ground => $subtotalCents >= (int) $rules['free_shipping_cents'] ? 0 : (int) $rules['ground_cents'],
+            ShippingMethod::Ground => $free !== null && $subtotalCents >= $free ? 0 : (int) $rules['ground_cents'],
             ShippingMethod::Express => (int) $rules['express_cents'],
             ShippingMethod::Pickup => 0,
         };

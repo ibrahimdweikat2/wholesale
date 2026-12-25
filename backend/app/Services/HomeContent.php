@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
 use App\Support\Settings;
+use App\Support\Words;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -236,14 +237,21 @@ class HomeContent
     {
         $end = $offer->ends_at ? BusinessCalendar::local($offer->ends_at)->format('F j') : null;
         $until = $end ? ', until '.$end.'.' : '.';
+        $first = $products->first();
+        // "10 bottles" when smaller orders pay the normal price.
+        $from = $first ? $this->presenter->startsAtText($first, $offer) : null;
 
         if ($offer->type === OfferType::BuyXGetOne) {
-            $unit = $products->first()?->enabledUnits()->first();
+            $unit = $first?->enabledUnits()->first();
 
-            return 'Order '.($offer->value + 1).($unit?->isDozen() ? ' dozen' : '').' and pay for '.$offer->value.$until;
+            return 'Order '.($unit?->isDozen() ? Words::count($offer->value + 1, $unit->soldBy($first)) : $offer->value + 1).' and pay for '.$offer->value.($from ? ', from '.$from : '').$until;
         }
 
         if (! $priced) {
+            if ($from) {
+                return 'New price from '.$from.$until;
+            }
+
             return $end ? 'New price until '.$end.'.' : 'New price now.';
         }
 
@@ -252,8 +260,10 @@ class HomeContent
             return $end ? 'Until '.$end.'.' : 'New price now.';
         }
 
+        $enough = $prices[0]['from'] ? ' when you buy '.$prices[0]['from'].' or more' : '';
+
         return $prices->count() === 1
-            ? Money::format($prices[0]['now']).' a '.$prices[0]['word'].' in place of '.Money::format($prices[0]['was']).$until
-            : 'From '.Money::format($prices[0]['now']).' a '.$prices[0]['word'].$until;
+            ? Money::format($prices[0]['now']).' a '.$prices[0]['word'].($enough ? $enough.',' : '').' in place of '.Money::format($prices[0]['was']).$until
+            : 'From '.Money::format($prices[0]['now']).' a '.$prices[0]['word'].$enough.$until;
     }
 }

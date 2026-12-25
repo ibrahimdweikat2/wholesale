@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\BaseUnit;
 use App\Enums\DozenMode;
 use App\Enums\SellingUnitType;
 use App\Http\Controllers\Controller;
@@ -14,7 +15,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -118,6 +118,11 @@ class CategoryController extends Controller
             if ($unpriced) {
                 throw ValidationException::withMessages(['dozen_mode' => 'Give '.$unpriced.' a price for one piece first. We make the price of a dozen from it.']);
             }
+            // Its price is for 12 already: made into a dozen again, it would cost 12 times as much.
+            $counted = $category->products()->where('base_unit', BaseUnit::Dozen)->orderBy('name')->value('name');
+            if ($counted) {
+                throw ValidationException::withMessages(['dozen_mode' => $counted.' is counted in dozens already. Open it first, choose piece, pack or bottle under “What do you call one of it?”, and write the price of one.']);
+            }
         }
 
         $category->fill([
@@ -129,12 +134,10 @@ class CategoryController extends Controller
             $category->slug = Str::slug($data['name']).(Category::where('slug', Str::slug($data['name']))->exists() ? '-'.Str::random(4) : '');
             $category->sort = max(0, (int) Category::max('sort')) + 1;
         }
+        $photos = app(CatalogPhotos::class);
+        $before = $category->cover_path;
         if ($request->hasFile('cover')) {
-            $photo = app(CatalogPhotos::class)->convert($request->file('cover'), 'cover');
-            if ($category->cover_path) {
-                Storage::disk('public')->delete($category->cover_path);
-            }
-            $category->cover_path = app(CatalogPhotos::class)->save($photo, 'categories');
+            $category->cover_path = $photos->save($photos->convert($request->file('cover'), 'cover'), 'categories');
         }
         DB::transaction(function () use ($category, $changed, $mode) {
             $category->save();
@@ -142,5 +145,8 @@ class CategoryController extends Controller
                 $category->products->each(fn (Product $p) => app(DozenRule::class)->apply($p, $mode));
             }
         });
+        if ($category->cover_path !== $before) {
+            $photos->forget([$before]);
+        }
     }
 }

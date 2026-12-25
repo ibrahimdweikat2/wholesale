@@ -46,7 +46,7 @@ final class OfferResolver
         $bestSaving = 0;
 
         foreach ($this->candidates($product, $unit->type) as $offer) {
-            if ($offer->min_qty !== null && $qty < $offer->min_qty) {
+            if ($offer->min_qty !== null && $qty < $offer->min_qty * $unit->lot()) {
                 continue;
             }
             $saving = OfferMath::apply($offer, $unit->price_cents, $qty, $unit->type, $unit->lot())->savingCents();

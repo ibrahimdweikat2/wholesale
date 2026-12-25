@@ -59,14 +59,13 @@ final class CardPayments
             $intent = $this->read($order, $payment);
 
             if ($order->status !== OrderStatus::AwaitingPayment) {
-                return false;
+                // Cancelled just now when the charge was given back in Stripe.
+                return $order->status === OrderStatus::Cancelled;
             }
             if ($intent && in_array($intent->status, [PaymentIntent::STATUS_SUCCEEDED, PaymentIntent::STATUS_PROCESSING], true)) {
-                // Still unpaid although the charge went through: only possible when it was refunded.
-                if ($payment->status !== PaymentStatus::Refunded) {
-                    return false;
-                }
-            } elseif ($intent && $intent->status !== PaymentIntent::STATUS_CANCELED) {
+                return false;
+            }
+            if ($intent && $intent->status !== PaymentIntent::STATUS_CANCELED) {
                 Cashier::stripe()->paymentIntents->cancel($intent->id, ['cancellation_reason' => 'abandoned']);
             }
 
@@ -141,8 +140,12 @@ final class CardPayments
         if ($payment->status === PaymentStatus::Paid) {
             $this->workflow->markPaid($order, null, 'Card charged · Stripe');
         }
-        if ($firstTime && $order->status === OrderStatus::Cancelled) {
+        if ($firstTime && $order->status === OrderStatus::Cancelled && $payment->status === PaymentStatus::Paid) {
             $this->workflow->event($order, OrderStatus::Cancelled, OrderStatus::Cancelled, null, 'Card charged after the order was cancelled. Refund it in Stripe.');
+        }
+        // All of the money went back before the boxes left: nobody packs this order any more.
+        if ($payment->status === PaymentStatus::Refunded && in_array($order->status, [OrderStatus::AwaitingPayment, OrderStatus::Paid, OrderStatus::Packing], true)) {
+            $this->workflow->cancel($order, null, 'The card payment was refunded');
         }
     }
 

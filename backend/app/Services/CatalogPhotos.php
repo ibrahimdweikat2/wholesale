@@ -4,6 +4,7 @@ namespace App\Services;
 
 use GdImage;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +20,13 @@ class CatalogPhotos
     public const PHOTO = 1600;
 
     public const LOGO = 800;
+
+    /** Every column that names a picture of the public disk. */
+    private const SHOWN_IN = [
+        ['product_media', 'path'], ['order_lines', 'image_path'], ['categories', 'cover_path'], ['brands', 'logo_path'],
+        ['home_pictures', 'image_path'], ['home_pictures', 'image_phone_path'],
+        ['home_posters', 'image_path'], ['home_posters', 'image_phone_path'],
+    ];
 
     private const QUALITY = 80;
 
@@ -64,6 +72,34 @@ class CatalogPhotos
         }
 
         return $path;
+    }
+
+    /**
+     * Deletes pictures once the change is saved, but none that something still shows: an old order keeps the photo of
+     * what was bought, and a category may have the photo of one of its products.
+     *
+     * @param  list<string|null>  $paths
+     */
+    public function forget(array $paths): void
+    {
+        DB::afterCommit(function () use ($paths) {
+            foreach (array_unique(array_filter($paths)) as $path) {
+                if (! $this->isShown($path)) {
+                    Storage::disk('public')->delete($path);
+                }
+            }
+        });
+    }
+
+    private function isShown(string $path): bool
+    {
+        foreach (self::SHOWN_IN as [$table, $column]) {
+            if (DB::table($table)->where($column, $path)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function fit(GdImage $image, int $side): GdImage

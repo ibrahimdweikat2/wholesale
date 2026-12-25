@@ -4,11 +4,19 @@ import { useAppDispatch } from '@/app/hooks';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
 import { Button, ButtonLink, Choice, Crumbs, Deal, Help, Note, Pack, Status, Stepper } from '@/components/lw/kit';
-import { insideOf, Locked, many, priceOf, PriceText, ProductCard } from '@/components/lw/product-card';
+import {
+    insideOf,
+    LaterPrices,
+    laterPrices,
+    Locked,
+    priceOf,
+    PriceText,
+    ProductCard,
+} from '@/components/lw/product-card';
 import { saveProductLine } from '@/features/cart/cartThunks';
 import { useOrderLock } from '@/hooks/use-order-lock';
 import { useSession } from '@/hooks/use-session';
-import { lineTotal, lotOf, money, plural } from '@/lib/money';
+import { lineTotal, money, plural } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { ProductCardData, UnitInfo } from '@/types';
 
@@ -125,13 +133,16 @@ function Photos({ photos, name }: { photos: Detail['gallery']; name: string }) {
 
 /** What the cart holds of one unit; a product without colors starts at the smallest amount. */
 function startOf(product: Detail, unit: UnitInfo | undefined, inCart: Props['inCart']): Record<number, number> {
-    const kept = Object.entries(inCart[String(unit?.id)] ?? {});
+    // A color that is not sold any more has no row to change it, so it does not go along.
+    const kept = Object.entries(inCart[String(unit?.id)] ?? {}).filter(([id]) => isSold(product, id));
     if (kept.length || product.hasColors || !unit || !product.defaultVariantId) {
         return Object.fromEntries(kept);
     }
 
     return { [product.defaultVariantId]: Math.max(unit.min, unit.step) };
 }
+
+const isSold = (product: Detail, variantId: string) => product.variants.some((v) => v.id === Number(variantId));
 
 function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] }) {
     const { can } = useSession();
@@ -153,14 +164,15 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
         );
     }
 
-    const lot = lotOf(unit);
-    const words = many(unit);
+    const lot = unit.lot;
+    const words = unit.soldByPlural;
     const total = Object.values(qty).reduce((a, b) => a + b, 0);
     const count = total / lot;
     const kinds = Object.values(qty).filter((n) => n > 0).length;
     const price = lineTotal(unit, total);
     const kept = Object.values(inCart[String(unit.id)] ?? {}).reduce((a, b) => a + b, 0);
     const saved = price ? price.regular - price.total : 0;
+    const gone = Object.keys(inCart[String(unit.id)] ?? {}).filter((id) => !isSold(product, id)).length;
 
     // The most a buyer can order of a color: whole steps only (18 packs in stock is one dozen).
     const most = (v: Variant) =>
@@ -189,6 +201,8 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
     const only = product.variants.find((v) => v.id === product.defaultVariantId);
     const inside = insideOf(unit, product.pieces);
     const several = product.units.length > 1;
+    // Pieces in one dozen or box, for products that are sold that way.
+    const boxed = /^(dozen|box of)/.test(unit.soldBy) ? unit.baseQty * lot : 1;
     const orderable = !lock && product.inStock;
 
     const send = (
@@ -202,6 +216,14 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                 <p className="mt-2 font-bold text-danger">
                     The smallest amount is {plural(unit.min / lot, unit.soldBy, words)}.
                 </p>
+            )}
+            {gone > 0 && (
+                <Note tone="wait" className="mt-4">
+                    <b>
+                        {gone === 1 ? 'A color in your cart is' : `${gone} colors in your cart are`} not sold any more
+                    </b>
+                    <p>It is not counted here. Press the button to take it out of your cart.</p>
+                </Note>
             )}
             {!total && !kept ? (
                 <Button big full disabled className="mt-4" icon={ShoppingCart}>
@@ -243,6 +265,7 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                         <p className="text-[1.3125rem] font-bold">Sold by the {unit.soldBy}</p>
                     )}
                     <p className="text-mute tabular-nums">{inside ?? unit.sub}</p>
+                    <LaterPrices unit={unit} />
                 </div>
             )}
             <div className="row gap-2 empty:hidden">
@@ -254,6 +277,11 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                 {(!product.hasColors || !product.inStock) && (
                     <Status tone={product.inStock ? 'ok' : 'bad'}>
                         {product.inStock ? 'In stock' : 'Out of stock'}
+                    </Status>
+                )}
+                {product.shipsFree && (
+                    <Status tone="ok" icon={Truck}>
+                        Free shipping
                     </Status>
                 )}
                 {product.groundOnly && (
@@ -300,9 +328,7 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                 <section className="card overflow-hidden p-0!">
                     <div className="row spread bg-surface p-4">
                         <h2 className="text-[1.3125rem]">
-                            {orderable
-                                ? `How many ${unit.soldBy === 'dozen' ? 'dozen' : words} of each color?`
-                                : (product.variantsText ?? 'Colors')}
+                            {orderable ? `How many ${words} of each color?` : (product.variantsText ?? 'Colors')}
                         </h2>
                         {orderable && product.variants.length > 2 && (
                             <Button kind="secondary" className="small" onClick={oneOfEach}>
@@ -385,7 +411,8 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                         <p className="text-right">
                             {!product.hasColors && (
                                 <span className="block text-mute tabular-nums">
-                                    {plural(count, unit.soldBy, words)} × {money(priceOf(unit)?.now)}
+                                    {plural(count, unit.soldBy, words)} ×{' '}
+                                    {money(total ? price.each : priceOf(unit)?.now)}
                                 </span>
                             )}
                             <b className="text-[1.8125rem] tabular-nums">{money(price.total)}</b>
@@ -396,16 +423,24 @@ function BuyBox({ product, inCart }: { product: Detail; inCart: Props['inCart'] 
                 </section>
             )}
 
-            {unit.soldBy === 'dozen' && (
-                <Help title="What does “by the dozen” mean?" open={!lock}>
+            {boxed > 1 && (
+                <Help title={`What does “by the ${unit.soldBy}” mean?`} open={!lock}>
                     <div className="row top nowrap gap-5">
-                        <Pack kind="dozen" />
+                        <Pack kind="dozen" count={boxed} />
                         <p>
-                            1 dozen is 12 {product.pieces}
-                            {product.hasColors ? ' of the same color' : ', at one price'}. Press + once and you get 12{' '}
-                            {product.pieces}.{product.hasColors && ' You can order as many colors as you want.'}
+                            1 {boxed === 12 ? 'dozen' : 'box'} is {boxed} {product.pieces}
+                            {product.hasColors ? ' of the same color' : ', at one price'}. Press + once and you get{' '}
+                            {boxed} {product.pieces}.{product.hasColors && ' You can order as many colors as you want.'}
                         </p>
                     </div>
+                </Help>
+            )}
+            {product.shipsFree && (
+                <Help title="When do I get free shipping?">
+                    <p>
+                        When every product in your cart has free shipping, you pay nothing for delivery, in 3 to 5
+                        business days. With other products in the cart, the order pays normal shipping.
+                    </p>
                 </Help>
             )}
             {product.groundOnly && (
@@ -448,8 +483,8 @@ function UnitChoice({
 }) {
     const price = priceOf(unit);
     const alone = single && priceOf(single);
-    const count = unit.baseQty * lotOf(unit);
-    const singles = single ? single.baseQty * lotOf(single) : 1;
+    const count = unit.baseQty * unit.lot;
+    const singles = single ? single.baseQty * single.lot : 1;
     const saves = price && alone && unit.id !== single?.id ? Math.round((alone.now / singles) * count) - price.now : 0;
 
     return (
@@ -463,6 +498,11 @@ function UnitChoice({
                     {count > 1 ? `${count} ${pieces}` : `1 ${piece}`}
                     {price && count > 1 && `, ${money(Math.round(price.now / count))} each`}
                     {saves > 0 && `. You save ${money(saves)}`}
+                    {laterPrices(unit).map((text) => (
+                        <span key={text} className="block font-bold text-ok">
+                            {text}
+                        </span>
+                    ))}
                 </>
             }
             right={

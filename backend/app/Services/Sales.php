@@ -8,6 +8,7 @@ use App\Models\OrderLine;
 use App\Models\Payment;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
+use App\Support\Words;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -86,7 +87,7 @@ final class Sales
             $best[] = [
                 'name' => $line->product_name,
                 'image' => $line->imageUrl(),
-                'amount' => OrderLine::count((int) $lines->sum(fn (OrderLine $l) => intdiv($l->quantity, $l->lot())), $line->word()),
+                'amount' => Words::count((int) $lines->sum(fn (OrderLine $l) => intdiv($l->quantity, $l->lot())), $line->word()),
             ];
         }
 

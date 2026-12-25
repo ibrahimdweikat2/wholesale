@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { Head } from '@/components/head';
 import { useContact } from '@/components/lw/contact';
+import { HoldEnded } from '@/components/lw/hold-ended';
 import { ButtonLink, HowSteps, Note, Tracker } from '@/components/lw/kit';
 import { CopyButton } from '@/components/lw/order-summary';
 import { useSession } from '@/hooks/use-session';
@@ -15,8 +16,10 @@ type Props = {
         /** "Today" or "December 19" */
         placedOn: string;
         holdUntil: string | null;
+        /** Not paid in time: the products are back on sale. */
+        holdExpired: boolean;
     };
-    pay: { zelleTo: string; zelleName: string; holdDays: number };
+    pay: { zelleTo: string | null; zelleName: string | null; holdDays: number };
     pickup: boolean;
     express: boolean;
 };
@@ -46,7 +49,9 @@ export default function Confirmation({ order, pay, pickup, express }: Props) {
 
             <div className="split even mt-6">
                 <section className="card important">
-                    {zelle && !order.paid ? (
+                    {order.holdExpired && !order.paid ? (
+                        <HoldEnded />
+                    ) : zelle && !order.paid && pay.zelleTo ? (
                         <>
                             <h2>Now send {order.total} with Zelle</h2>
                             <div className="mt-4">
@@ -54,8 +59,8 @@ export default function Confirmation({ order, pay, pickup, express }: Props) {
                                     steps={[
                                         'Open the Zelle page in your bank app.',
                                         <>
-                                            Send the money to <b className="break-words">{pay.zelleTo}</b> (
-                                            {pay.zelleName}).
+                                            Send the money to <b className="break-words">{pay.zelleTo}</b>
+                                            {pay.zelleName && ` (${pay.zelleName})`}.
                                             <br />
                                             <CopyButton text={pay.zelleTo}>Copy the address</CopyButton>
                                         </>,
@@ -79,6 +84,11 @@ export default function Confirmation({ order, pay, pickup, express }: Props) {
                                     </p>
                                 </Note>
                             )}
+                        </>
+                    ) : zelle && !order.paid ? (
+                        <>
+                            <h2>Ask us how to pay {order.total}</h2>
+                            <p className="mt-4">We cannot show you where to send the money right now.</p>
                         </>
                     ) : check && !order.paid ? (
                         <>

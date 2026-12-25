@@ -3,7 +3,7 @@ import { get, send } from '@/lib/http';
 
 /** Every cart change answers with the new cart badge and per-product quantities. */
 export type CartDone<Extra = object> = Done<
-    { cartCount: number; cartQty: Record<string, number>; cartTotal: number | null } & Extra
+    { cartCount: number; cartQty: Record<string, number>; cartTotal: number | null; cartShipsFree: boolean } & Extra
 >;
 
 export type AddLineBody = {
@@ -31,7 +31,9 @@ export type QuickOrderItem = {
           product: { name: string; slug: string; image: string | null; itemNumber: string };
           /** Counted the way it is ordered: 4 (dozen). */
           quantity: number;
+          /** "dozen", "box of 24", and more than one of them. */
           word: string;
+          words: string;
           min: number;
           totalCents: number;
           regularCents: number;

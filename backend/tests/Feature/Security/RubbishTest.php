@@ -123,7 +123,7 @@ class RubbishTest extends TestCase
         $product = Product::whereHas('category', fn ($q) => $q->where('dozen_mode', DozenMode::Off))->whereHas('variants', fn ($q) => $q->where('name', '!=', 'Default'))->firstOrFail();
         $page = $this->getJson("/api/admin/products/{$product->id}/edit")->assertOk()->json();
         $good = [
-            ...collect($page['product'])->only(['name', 'item_number', 'brand_id', 'category_id', 'description', 'base_unit', 'status', 'ground_only', 'show_new', 'low_stock_threshold', 'variant_label', 'specs', 'packaging'])->all(),
+            ...collect($page['product'])->only(['name', 'item_number', 'brand_id', 'category_id', 'description', 'base_unit', 'status', 'ground_only', 'ships_free', 'show_new', 'low_stock_threshold', 'variant_label', 'specs', 'packaging'])->all(),
             'units' => $page['units'],
             'variants' => array_map(fn (array $v) => $v + ['stock_was' => $v['stock']], $page['product']['variants']),
             'media_order' => array_column($page['product']['media'], 'id'),

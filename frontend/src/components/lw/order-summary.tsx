@@ -34,6 +34,7 @@ export function Totals({
     savings,
     shipping,
     shippingLabel = 'Shipping',
+    shippingNote,
     tax,
     taxNote,
     total,
@@ -44,6 +45,7 @@ export function Totals({
     savings: string | null;
     shipping: string;
     shippingLabel?: string;
+    shippingNote?: string | null;
     tax: ReactNode;
     taxNote?: string;
     total: string;
@@ -63,7 +65,10 @@ export function Totals({
                     </div>
                 )}
                 <div>
-                    <span>{shippingLabel}</span>
+                    <span>
+                        {shippingLabel}
+                        {shippingNote && <span className="block text-sm text-mute">{shippingNote}</span>}
+                    </span>
                     <span>{shipping}</span>
                 </div>
                 <div>

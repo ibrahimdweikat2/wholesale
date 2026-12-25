@@ -6,6 +6,7 @@ use App\Enums\BaseUnit;
 use App\Enums\DozenMode;
 use App\Enums\ProductStatus;
 use App\Enums\SellingUnitType;
+use App\Support\Words;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Storage;
  * @property BaseUnit $base_unit
  * @property ProductStatus $status
  * @property bool $ground_only
+ * @property bool $ships_free
  * @property CarbonImmutable|null $new_until
  * @property int $low_stock_threshold
  * @property string|null $variant_label
@@ -48,6 +50,7 @@ class Product extends Model
             'base_unit' => BaseUnit::class,
             'status' => ProductStatus::class,
             'ground_only' => 'boolean',
+            'ships_free' => 'boolean',
             'new_until' => 'date',
             'specs' => 'array',
             'packaging' => 'array',
@@ -164,21 +167,27 @@ class Product extends Model
         return $this->sellingUnits->where('is_enabled', true)->values();
     }
 
-    /** What one unit of stock is: a dozen in categories sold by the dozen, else one piece, pack or bottle (docs/05 §4). */
+    /** What one unit of stock is: a dozen or box in categories sold that way, else one piece, pack or bottle (docs/05 §4). */
     public function stockLot(): int
     {
-        return $this->category->dozen_mode === DozenMode::Off ? 1 : SellingUnit::DOZEN;
+        if ($this->category->dozen_mode === DozenMode::Off) {
+            return 1;
+        }
+
+        return $this->sellingUnits->first(fn (SellingUnit $u) => $u->type === SellingUnitType::Single)?->box() ?? SellingUnit::DOZEN;
     }
 
-    /** Pieces as stock: 2880 → "240 dozen", or "240 bottles". Pass each color on its own: only full dozens count. */
+    /** Pieces as stock: 2880 → "240 dozen", "120 boxes of 24" or "2,880 bottles". Pass each color on its own: only full boxes count. */
     public function stockText(int ...$pieces): string
     {
-        $n = array_sum(array_map(fn (int $q) => intdiv($q, $this->stockLot()), $pieces));
+        $lot = $this->stockLot();
+        $n = array_sum(array_map(fn (int $q) => intdiv($q, $lot), $pieces));
+        $word = $lot > 1 ? SellingUnit::boxWord($lot) : $this->base_unit->value;
 
-        return number_format($n).' '.($this->stockLot() > 1 ? 'dozen' : $this->base_unit->plural($n));
+        return number_format($n).' '.($n === 1 ? $word : Words::plural($word));
     }
 
-    /** Stock buyers can take, in stock units (full dozens of each color). */
+    /** Stock buyers can take, in stock units (full boxes of each color). */
     public function availableStock(): int
     {
         return (int) $this->activeVariants()->sum(fn (ProductVariant $v) => intdiv($v->available(), $this->stockLot()));

@@ -90,6 +90,10 @@ export default function HelpPage() {
                                     </p>
                                 </div>
                             </div>
+                            <p className="mt-4">
+                                Some products come in boxes of another number, for example <b>a box of 24</b>. You see
+                                the number next to the price.
+                            </p>
                         </Help>
                         <MinimumHelp white />
                         <Help title="How do I order the same things again?" white>

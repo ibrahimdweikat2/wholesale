@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\Concerns\OwnedThrough;
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -68,6 +69,20 @@ class Payment extends Model
     {
         return $this->method === PaymentMethod::Zelle && $this->status === PaymentStatus::Waiting
             && $this->buyer_sent_at === null && $this->order->status === OrderStatus::AwaitingPayment;
+    }
+
+    /** What is left for the back office to do with the money when the order is cancelled, or null. */
+    public function returnStep(): ?string
+    {
+        $amount = Money::format($this->amount_cents);
+
+        return match (true) {
+            $this->status === PaymentStatus::Refunded => null,
+            $this->status->isSettled() => $this->method === PaymentMethod::Card ? 'Refund the card in Stripe.' : 'Send '.$amount.' back to the store.',
+            $this->status === PaymentStatus::Received => 'The check is at the bank. When it clears, send '.$amount.' back to the store.',
+            $this->buyer_sent_at !== null => 'The store says it sent '.$amount.' with Zelle. If it arrives, send it back.',
+            default => null,
+        };
     }
 
     /** @return BelongsTo<Order, $this> */

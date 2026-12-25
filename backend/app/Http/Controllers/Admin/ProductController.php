@@ -9,6 +9,7 @@ use App\Enums\SellingUnitType;
 use App\Http\Controllers\Controller;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Color;
 use App\Models\Product;
 use App\Models\ProductMedia;
 use App\Models\ProductVariant;
@@ -21,7 +22,6 @@ use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -109,7 +109,8 @@ class ProductController extends Controller
                 'name' => $type->label(),
                 'enabled' => $u->is_enabled ?? ($type !== SellingUnitType::Display && $product === null),
                 'label' => $u->label ?? match ($type) {
-                    SellingUnitType::Single => 'Pack', SellingUnitType::Display => 'Display of 12', SellingUnitType::Carton => 'Carton'
+                    // The word a new product starts with ("What do you call one of it?").
+                    SellingUnitType::Single => ucfirst($product?->base_unit->value ?? BaseUnit::Piece->value), SellingUnitType::Display => 'Display of 12', SellingUnitType::Carton => 'Carton'
                 },
                 'base_qty' => $u->base_qty ?? match ($type) {
                     SellingUnitType::Single => 1, SellingUnitType::Display => 12, SellingUnitType::Carton => 100
@@ -132,6 +133,7 @@ class ProductController extends Controller
                 'base_unit' => $product->base_unit->value,
                 'status' => $product->status->value,
                 'ground_only' => $product->ground_only,
+                'ships_free' => $product->ships_free,
                 'show_new' => $product->isNew(),
                 'low_stock_threshold' => $product->low_stock_threshold,
                 'variant_label' => $product->variant_label,
@@ -141,6 +143,9 @@ class ProductController extends Controller
                 'variants' => $product->variants->map(fn (ProductVariant $v) => ['id' => $v->id, 'name' => $v->name, 'hex' => $v->hex, 'stock' => $v->stock_on_hand, 'reserved' => $v->stock_reserved, 'active' => $v->is_active])->values(),
             ] : null,
             'units' => $units,
+            // Pieces in one dozen or box, for categories that are sold that way.
+            'boxQty' => $product?->sellingUnits->firstWhere('type', SellingUnitType::Single)->box_qty ?? SellingUnit::DOZEN,
+            'colors' => Color::orderBy('id')->get(['id', 'name', 'hex', 'code']),
             'brands' => Brand::orderBy('name')->get(['id', 'name']),
             'categories' => Category::orderBy('name')->get()->map(fn (Category $c) => ['id' => $c->id, 'name' => $c->name, 'dozenMode' => $c->dozen_mode->value]),
             'baseUnits' => array_map(fn (BaseUnit $u) => $u->value, BaseUnit::cases()),
@@ -189,6 +194,7 @@ class ProductController extends Controller
             'base_unit' => ['required', Rule::enum(BaseUnit::class)],
             'status' => ['required', Rule::in(['active', 'draft'])],
             'ground_only' => ['boolean'],
+            'ships_free' => ['boolean'],
             'show_new' => ['boolean'],
             'low_stock_threshold' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'variant_label' => ['nullable', 'string', 'max:80'],
@@ -198,6 +204,7 @@ class ProductController extends Controller
             'packaging' => ['array', 'max:50'],
             'packaging.*.k' => ['nullable', 'string', 'max:60'],
             'packaging.*.v' => ['nullable', 'string', 'max:200'],
+            'box_qty' => ['nullable', 'integer', 'min:2', 'max:10000'],
             'units' => ['required', 'array', 'max:10'],
             'units.*.type' => ['required', Rule::enum(SellingUnitType::class)],
             'units.*.enabled' => ['boolean'],
@@ -217,19 +224,29 @@ class ProductController extends Controller
             'variants.*.active' => ['boolean'],
             'media_order' => ['array'],
             'media_order.*' => ['integer'],
+            // What the product had when the form opened. Only those can be taken out here: a color or photo that somebody
+            // else added since is not on this form.
+            'variants_known' => ['array'],
+            'variants_known.*' => ['integer'],
+            'media_known' => ['array'],
+            'media_known.*' => ['integer'],
             'photos' => ['array', 'max:12'],
             'photos.*' => ['image', 'max:8192'],
-        ], ['variants.*.name.distinct' => 'Two colors have the same name.']);
+        ], [
+            'variants.*.name.distinct' => 'Two colors have the same name.',
+            'box_qty.*' => 'Write a whole number from 2 to 10,000.',
+        ]);
 
         $mode = Category::query()->whereKey($data['category_id'])->firstOrFail()->dozen_mode;
         /** @var array<int, array<string, mixed>> $units */
         $units = $data['units'];
         $single = collect($units)->firstWhere('type', SellingUnitType::Single->value);
+        $box = (int) ($data['box_qty'] ?? $product->sellingUnits()->where('type', SellingUnitType::Single)->value('box_qty') ?? SellingUnit::DOZEN);
         if ($mode !== DozenMode::Off && $data['base_unit'] === BaseUnit::Dozen->value) {
             throw ValidationException::withMessages(['base_unit' => 'This category is already sold by the dozen. Choose what one dozen is made of: pieces, packs or bottles.']);
         }
         if ($mode !== DozenMode::Off && Money::parse($single['price'] ?? 0) <= 0) {
-            throw ValidationException::withMessages(['units' => 'This category is sold by the dozen. Set the price of one '.($mode === DozenMode::Whole ? 'dozen' : $data['base_unit']).'.']);
+            throw ValidationException::withMessages(['units' => 'This category is sold by the dozen. Set the price of one '.($mode === DozenMode::Whole ? SellingUnit::boxWord($box) : $data['base_unit']).'.']);
         }
         if ($mode === DozenMode::Off && ! collect($units)->contains(fn ($u) => ! empty($u['enabled']))) {
             throw ValidationException::withMessages(['units' => 'Turn on at least one way to sell this product.']);
@@ -243,7 +260,7 @@ class ProductController extends Controller
             $photos[] = app(CatalogPhotos::class)->convert($file, 'photos.'.$i);
         }
 
-        DB::transaction(function () use ($data, $units, $single, $product, $request, $stock, $mode, $photos, &$moved) {
+        DB::transaction(function () use ($data, $units, $single, $product, $request, $stock, $mode, $box, $photos, &$moved) {
             $isNew = ! $product->exists;
             $pairs = fn (array $rows) => collect($rows)->filter(fn ($r) => filled($r['k'] ?? null) && filled($r['v'] ?? null))
                 ->mapWithKeys(fn ($r) => [Str::snake((string) $r['k']) => $r['v']])->all();
@@ -257,6 +274,7 @@ class ProductController extends Controller
                 'base_unit' => $data['base_unit'],
                 'status' => $data['status'],
                 'ground_only' => (bool) ($data['ground_only'] ?? false),
+                'ships_free' => (bool) ($data['ships_free'] ?? false),
                 'low_stock_threshold' => (int) ($data['low_stock_threshold'] ?? 0),
                 'variant_label' => $data['variant_label'] ?? null,
                 'specs' => $pairs($data['specs'] ?? []),
@@ -286,14 +304,16 @@ class ProductController extends Controller
             if ($mode !== DozenMode::Off) {
                 // One unit only; DozenRule shapes it and moves open carts to it.
                 $price = Money::parse($single['price'] ?? 0);
-                $product->sellingUnits()->updateOrCreate(['type' => SellingUnitType::Single], ['label' => ($single['label'] ?? null) ?: ucfirst($data['base_unit'])] + ($isNew ? ['base_qty' => $mode->baseQty(), 'price_cents' => $price] : []));
-                app(DozenRule::class)->apply($product, $mode, $price);
+                $product->sellingUnits()->updateOrCreate(['type' => SellingUnitType::Single], ['label' => ($single['label'] ?? null) ?: ucfirst($data['base_unit'])] + ($isNew ? ['base_qty' => $mode->baseQty($box), 'price_cents' => $price] : []));
+                app(DozenRule::class)->apply($product, $mode, $price, $box);
             }
 
             $variants = $data['variants'] ?? [];
             if ($variants === []) {
                 $variants = [['id' => $product->variants()->value('id'), 'name' => 'Default', 'hex' => null, 'stock' => null, 'active' => true]];
             }
+            // validate() puts the rows that have an id first: back to the order of the form.
+            ksort($variants);
             // Free the names first, so two colors can swap theirs (a name is unique within the product).
             $existing = ProductVariant::where('product_id', $product->id)->get()->keyBy('id');
             foreach ($variants as $v) {
@@ -311,24 +331,29 @@ class ProductController extends Controller
                 if (isset($v['stock']) && (int) $v['stock'] !== $was) {
                     $now = $stock->adjust($variant, (int) $v['stock'] - $was, 'adjust', $request->user(), 'Changed in product form');
                     if ($now !== (int) $v['stock']) {
-                        $moved[] = $v['name'].' '.$product->fresh(['category'])?->stockText($now);
+                        $moved[] = $v['name'].' '.$product->fresh(['category', 'sellingUnits'])?->stockText($now);
                     }
                 }
                 $keep[] = $variant->id;
             }
-            ProductVariant::where('product_id', $product->id)->whereNotIn('id', $keep)->update(['is_active' => false]);
+            $others = ProductVariant::where('product_id', $product->id)->whereNotIn('id', $keep);
+            (clone $others)->whereIn('id', $data['variants_known'] ?? [])->update(['is_active' => false]);
+            foreach ((clone $others)->whereNotIn('id', $data['variants_known'] ?? [])->orderBy('sort')->orderBy('id')->pluck('id') as $i => $id) {
+                ProductVariant::whereKey($id)->update(['sort' => count($keep) + $i]);
+            }
 
             $order = array_map('intval', $data['media_order'] ?? []);
-            foreach (ProductMedia::where('product_id', $product->id)->get() as $m) {
+            $known = array_map('intval', $data['media_known'] ?? []);
+            $next = count($order);
+            foreach (ProductMedia::where('product_id', $product->id)->orderBy('sort')->orderBy('id')->get() as $m) {
                 $pos = array_search($m->id, $order, true);
-                if ($pos === false) {
-                    Storage::disk('public')->delete($m->path);
+                if ($pos === false && in_array($m->id, $known, true)) {
+                    app(CatalogPhotos::class)->forget([$m->path]);
                     $m->delete();
                 } else {
-                    $m->update(['sort' => $pos]);
+                    $m->update(['sort' => $pos === false ? $next++ : $pos]);
                 }
             }
-            $next = count($order);
             foreach ($photos as $photo) {
                 ProductMedia::create([
                     'product_id' => $product->id,

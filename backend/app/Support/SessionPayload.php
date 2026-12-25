@@ -3,9 +3,11 @@
 namespace App\Support;
 
 use App\Domain\Pricing\CartPricer;
+use App\Domain\Pricing\OrderRules;
 use App\Enums\ApplicationStatus;
 use App\Enums\CompanyStatus;
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Models\AccountApplication;
 use App\Models\CartLine;
@@ -17,6 +19,7 @@ use App\Models\Product;
 use App\Models\TopBarMessage;
 use App\Models\User;
 use App\Services\CartService;
+use App\Services\PlaceOrder;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 
@@ -49,8 +52,9 @@ final class SessionPayload
             'topBar' => $this->topBar(),
             'theme' => ['key' => Theme::currentKey(), 'vars' => Theme::cssVariables()],
             'store' => [
-                'minimum' => (int) Settings::get('order_rules.minimum_cents'),
-                'freeShipping' => (int) Settings::get('order_rules.free_shipping_cents'),
+                // 0 when the owner has switched the rule off: the app leaves the sentence out.
+                'minimum' => OrderRules::minimumCents(),
+                'freeShipping' => OrderRules::freeShippingCents() ?? 0,
                 'approvalSla' => Settings::get('store.approval_sla'),
                 'siteName' => Settings::get('store.site_name'),
                 // Null until the owner fills them in: the app leaves the sentence out.
@@ -62,11 +66,8 @@ final class SessionPayload
                 'pickup' => (bool) Settings::get('order_rules.pickup_enabled'),
                 'handling' => Settings::get('order_rules.handling_text'),
                 'holdDays' => (int) Settings::get('order_rules.hold_business_days'),
-                'payBy' => array_keys(array_filter([
-                    'card' => Settings::get('payments.card_enabled'),
-                    'zelle' => Settings::get('payments.zelle_enabled'),
-                    'check' => Settings::get('payments.check_enabled'),
-                ])),
+                // What the checkout offers today, so the help page promises nothing else.
+                'payBy' => array_map(fn (PaymentMethod $m) => $m->value, PlaceOrder::enabledMethods()),
             ],
             'categories' => $this->categories(),
             'productCount' => Product::active()->count(),
@@ -82,17 +83,18 @@ final class SessionPayload
      */
     private function categories(): array
     {
-        $rows = Category::query()->where('is_active', true)->whereNull('parent_id')->orderBy('sort')->orderBy('name')
-            ->withCount(['products' => fn ($q) => $q->active()])->get();
+        $rows = Category::selling();
         $bare = $rows->whereNull('cover_path')->pluck('id');
-        $covers = $bare->isEmpty() ? collect() : Product::active()->whereIn('category_id', $bare)->has('media')->with('media')
+        // Also the photos of the groups inside a category.
+        $inside = Category::query()->whereIn('parent_id', $bare)->pluck('parent_id', 'id');
+        $covers = $bare->isEmpty() ? collect() : Product::active()->whereIn('category_id', $bare->merge($inside->keys()))->has('media')->with('media')
             ->orderByRaw('CASE WHEN best_seller_sort IS NULL THEN 1 ELSE 0 END')->orderBy('best_seller_sort')->orderBy('id')
-            ->get()->groupBy('category_id');
+            ->get()->groupBy(fn (Product $p): int => (int) ($inside[$p->category_id] ?? $p->category_id));
 
         return array_values($rows->map(fn (Category $c) => [
             'name' => $c->name,
             'slug' => $c->slug,
-            'count' => (int) $c->products_count,
+            'count' => (int) $c->getAttribute('products_count'),
             'images' => $c->cover_path
                 ? [Storage::disk('public')->url($c->cover_path)]
                 : array_values($covers->get($c->id, collect())->take(4)->map(fn (Product $p) => $p->coverUrl())->all()),
@@ -105,22 +107,25 @@ final class SessionPayload
      *
      * The total is a wholesale price, so it is null for everybody who may not order.
      *
-     * @return array{cartCount: int, cartQty: array<string, int>|object, cartTotal: int|null}
+     * @return array{cartCount: int, cartQty: array<string, int>|object, cartTotal: int|null, cartShipsFree: bool}
      */
     public function cart(?User $user): array
     {
         if (! $user?->isBuyer() || ! $user->company_id) {
-            return ['cartCount' => 0, 'cartQty' => (object) [], 'cartTotal' => null];
+            return ['cartCount' => 0, 'cartQty' => (object) [], 'cartTotal' => null, 'cartShipsFree' => false];
         }
 
         $qty = CartLine::query()->whereHas('cart', fn ($q) => $q->where('user_id', $user->id))
             ->get(['product_id', 'selling_unit_id', 'quantity'])
             ->mapWithKeys(fn ($l) => [$l->product_id.':'.$l->selling_unit_id => $l->quantity]);
 
+        $summary = $user->canOrder() ? $this->pricer->price($this->carts->cartFor($user)) : null;
+
         return [
             'cartCount' => $this->carts->count($user),
             'cartQty' => $qty->isEmpty() ? (object) [] : $qty->all(),
-            'cartTotal' => $user->canOrder() ? $this->pricer->price($this->carts->cartFor($user))->subtotalCents : null,
+            'cartTotal' => $summary?->subtotalCents,
+            'cartShipsFree' => $summary !== null && $summary->shipsFree,
         ];
     }
 

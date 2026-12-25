@@ -28,10 +28,16 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 | Offers do not combine: 20% category + $0.10 product offer on a $1.00 pack | the best one (20%) only |
 | Unit scope mismatch (display offer on a pack line) | no discount |
 | `min_qty` not met | no discount |
+| $2 off, from 3, buy 5 on hair beads sold by the dozen | $2 off a **dozen**, from 3 dozen, 5 dozen paid of 6; card, Sales, cart and order agree |
+| $2 off a product of $1.50; 100% off | no discount in the cart; both refused in the offer form |
+| Offer with `min_qty` 10 on a $20.00 bottle | the store shows $20.00 and "$18.00 … 10 bottles or more"; the cart charges the same |
 | Scheduled / paused / ended offer | no discount; status computed correctly |
 | Dozens: 12 + 24 of two colors; 6 + 6; a carton; quick order "4 dozen" | accepted; refused; refused; 48 packs (`SoldByTheDozenTest`) |
-| Minimum order: subtotal 18000 vs 25000 | checkout blocked; "Add $70.00 more" |
+| A box of 24: price, stock, cart, quick order, free boxes, an old order after the number changed | all count by 24; the order keeps its own number (`BoxSizeTest`) |
+| Minimum order on: subtotal 18000 vs 25000 | checkout blocked; "Add $70.00 more" |
+| Minimum order off; free shipping off | a $48.00 order goes through; ground is paid at any amount; neither is named in the welcome email (`OrderRulesTest`) |
 | Free shipping at exactly 50000 | ground = 0 |
+| Only free shipping products; with one other product; express sent along anyway | $0.00 and no choice; $25.00 and all choices; still ground at $0.00 (`FreeShippingProductTest`) |
 | Tax: certificate current → 0; expired + setting on + 8.25% state rate on 28704 | 0; **2368** |
 
 ## 3. Access and leakage (feature)
@@ -68,9 +74,11 @@ Every example in [05 §10](05-business-rules.md#10-worked-examples-use-as-test-f
 - `RefreshBestSellers`: seeded orders produce the expected ranking and ties.
 - Notifications: `Notification::fake()` asserts each email in [01 §4](01-product-requirements.md#4-notifications-email).
 
-- `OrderSafetyTest`: double clicks, two people at once, late payments, holds, checkout of a cart that changed, order numbers, missing tax rates.
-- `ProductFormTest`: prices, stock edited while orders ship, color names, low-stock paging, offer dates at the store, guests and price sorting.
-- `AccountLifecycleTest`: renewed, rejected and expired certificates, applying again, invitations, settings.
+- `OrderSafetyTest`: double clicks, two people at once, late payments, holds, checkout of a cart or total that changed, a payee that is only sample text, the email
+  about a cancelled order, order numbers, missing tax rates.
+- `ProductFormTest`: prices, stock edited while orders ship, two people in one product form, color names, low-stock paging, offer dates at the store, guests and price sorting.
+- `CatalogPhotosTest`: size of saved photos, and that a photo still used somewhere is not deleted.
+- `AccountLifecycleTest`: renewed, rejected and expired certificates, applying again, invitations (also a second one), settings.
 - `AbuseTest`: squatting an email address, old sessions after a new password, links in emails, guessing, flooding, data for the wrong people, headers.
 - `AdminDailyWorkTest`: Today, orders to pack, packing lists, reminders, customers. `AdminStoreFrontTest`: top message, category order, posters of offers, product tabs, color sets.
 - `HomeContentTest`: posters and category pictures of the home page, who sees prices on them, own pictures.

@@ -31,7 +31,7 @@ class SalesController extends Controller
                 if ($card === []) {
                     continue; // none of the product's units can use this offer
                 }
-                $advertised[$offer->id] ??= $this->words($offer, $home->draft($offer, $products)['name'], $card['saleBadge'], $product->coverUrl());
+                $advertised[$offer->id] ??= $this->words($offer, $home->draft($offer, $products)['name'], $card['saleBadge'], $card['saleFrom'], $product->coverUrl());
                 $key = $product->id.'-'.$offer->type->value;
                 if (! isset($seen[$key])) {
                     $seen[$key] = true;
@@ -56,13 +56,13 @@ class SalesController extends Controller
     }
 
     /**
-     * "20% off all hair beads", "Until December 31".
+     * "20% off all hair beads", "Until December 31", or "From 10 bottles, until December 31".
      *
      * @return array{title: string, detail: string, image: string|null}
      */
-    private function words(Offer $offer, string $name, string $badge, ?string $image): array
+    private function words(Offer $offer, string $name, string $badge, ?string $from, ?string $image): array
     {
-        $until = $offer->ends_at ? 'until '.BusinessCalendar::local($offer->ends_at)->format('F j') : 'no end date';
+        $until = ($from ? 'from '.$from.', ' : '').($offer->ends_at ? 'until '.BusinessCalendar::local($offer->ends_at)->format('F j') : 'no end date');
         $percent = in_array($offer->type, [OfferType::Percent, OfferType::Amount], true);
 
         return [

@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Head } from '@/components/head';
 import { AdminTitle, HowTo } from '@/components/lw/admin';
 import { Link } from '@/components/link';
-import { useSession } from '@/hooks/use-session';
 
 const go = (href: string, name: string) => (
     <Link href={href} className="font-bold text-link underline">
@@ -10,19 +9,7 @@ const go = (href: string, name: string) => (
     </Link>
 );
 
-const PACK: [string, ReactNode[]] = [
-    'Send an order',
-    [
-        <>
-            Open {go('/admin/orders', 'Orders')} and press <b>Start packing</b>.
-        </>,
-        'Tick each product while you put it in the box.',
-        <>
-            Type the tracking number and press <b>Mark as sent and email the store</b>.
-        </>,
-    ],
-];
-const DAILY: [string, ReactNode[]][] = [
+const STEPS: [string, ReactNode[]][] = [
     [
         'Confirm a Zelle payment',
         [
@@ -33,7 +20,18 @@ const DAILY: [string, ReactNode[]][] = [
             </>,
         ],
     ],
-    PACK,
+    [
+        'Send an order',
+        [
+            <>
+                Open {go('/admin/orders', 'Orders')} and press <b>Start packing</b>.
+            </>,
+            'Tick each product while you put it in the box.',
+            <>
+                Type the tracking number and press <b>Mark as sent and email the store</b>.
+            </>,
+        ],
+    ],
     [
         'Approve a new store',
         [
@@ -105,23 +103,20 @@ const DAILY: [string, ReactNode[]][] = [
         'Give money back',
         [
             'Card: open the payment in Stripe and refund it there. The store gets it in 5 to 10 days.',
-            'Zelle or check: send the money yourself from your bank.',
-            'Write a message to the store, so it knows the money is coming.',
+            'If you give back all of it before the boxes left, the order cancels itself. We email the store, and you can sell the products again.',
+            'Zelle or check: send the money yourself from your bank. Then open the order and cancel it, and write to the store that the money is coming.',
         ],
     ],
 ];
 
-/** Short steps for the team. Who only packs orders sees only that. */
+/** Short steps for every job in the back office. Super admin only. */
 export default function AdminHelp() {
-    const { can } = useSession();
-    const items = can.admin ? DAILY : [PACK];
-
     return (
         <>
             <Head title="How do I…?" />
             <AdminTitle title="How do I…?" sub="Short steps for the things you do most." />
             <div className="flow-2 align-top">
-                {items.map(([title, steps], i) => (
+                {STEPS.map(([title, steps], i) => (
                     <HowTo key={title} title={title} steps={steps} open={i < 2} />
                 ))}
             </div>

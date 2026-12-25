@@ -5,32 +5,49 @@ namespace App\Domain\Pricing;
 use App\Enums\OfferType;
 use App\Enums\SellingUnitType;
 use App\Models\Offer;
+use App\Support\Words;
 
-/** Pure offer formulas from docs/05 §3.3. Unit prices are rounded half-up before multiplying. */
+/**
+ * Pure offer formulas from docs/05 §3.3. Unit prices are rounded half-up before multiplying.
+ *
+ * Every number of an offer (dollars off, minimum, "buy 5") counts what stores order at a time: a dozen or box of hair
+ * beads, not one pack of it.
+ */
 final class OfferMath
 {
-    /** @param int $lot what counts as "one" in "buy X, get 1": 12 when the unit is sold by the dozen */
+    /** @param int $lot how many units a store orders at a time: 12 for packs that are sold by the dozen */
     public static function apply(?Offer $offer, int $unitCents, int $qty, SellingUnitType $unitType, int $lot = 1): LinePrice
     {
-        $regular = $unitCents * $qty;
-
-        if ($offer === null) {
-            return new LinePrice($qty, $unitCents, $unitCents, $regular, $regular);
-        }
-
-        return match ($offer->type) {
-            OfferType::Percent => self::flat($offer, $unitCents, $qty, (int) round($unitCents * (10000 - min(10000, $offer->value)) / 10000)),
-            OfferType::Amount => self::flat($offer, $unitCents, $qty, max(0, $unitCents - $offer->value)),
+        return match ($offer?->type) {
+            OfferType::Percent => self::flat($offer, $unitCents, $qty, (int) round($unitCents * (10000 - min(10000, $offer->value)) / 10000), $lot),
+            OfferType::Amount => self::amount($offer, $unitCents, $qty, $lot),
             OfferType::BuyXGetOne => self::buyXGetOne($offer, $unitCents, $qty, $lot),
             OfferType::CartonPrice => $unitType === SellingUnitType::Carton
-                ? self::flat($offer, $unitCents, $qty, $offer->value)
-                : new LinePrice($qty, $unitCents, $unitCents, $regular, $regular),
+                ? self::flat($offer, $unitCents, $qty, $offer->value, $lot)
+                : self::regular($unitCents, $qty, $lot),
+            null => self::regular($unitCents, $qty, $lot),
         };
     }
 
-    private static function flat(Offer $offer, int $unitCents, int $qty, int $effective): LinePrice
+    private static function regular(int $unitCents, int $qty, int $lot): LinePrice
     {
-        return new LinePrice($qty, $unitCents, $effective, $unitCents * $qty, $effective * $qty, 0, $offer);
+        return new LinePrice($qty, $unitCents, $unitCents, $unitCents * $lot, $unitCents * $qty, $unitCents * $qty);
+    }
+
+    private static function flat(Offer $offer, int $unitCents, int $qty, int $effective, int $lot): LinePrice
+    {
+        return new LinePrice($qty, $unitCents, $effective, $effective * $lot, $unitCents * $qty, $effective * $qty, 0, $offer);
+    }
+
+    /** "$2 off" is $2 off a dozen. It never makes a product free, for example one that got cheaper after the offer began. */
+    private static function amount(Offer $offer, int $unitCents, int $qty, int $lot): LinePrice
+    {
+        $now = $unitCents * $lot - $offer->value;
+        if ($now <= 0) {
+            return self::regular($unitCents, $qty, $lot);
+        }
+
+        return new LinePrice($qty, $unitCents, (int) round($now / $lot), $now, $unitCents * $qty, (int) round($qty * $now / $lot), 0, $offer);
     }
 
     private static function buyXGetOne(Offer $offer, int $unitCents, int $qty, int $lot): LinePrice
@@ -39,16 +56,16 @@ final class OfferMath
         $free = intdiv($qty, $lot * ($x + 1)) * $lot;
         $effective = (int) round($unitCents * $x / ($x + 1));
 
-        return new LinePrice($qty, $unitCents, $effective, $unitCents * $qty, ($qty - $free) * $unitCents, $free, $offer);
+        return new LinePrice($qty, $unitCents, $effective, $effective * $lot, $unitCents * $qty, ($qty - $free) * $unitCents, $free, $offer);
     }
 
     /** The smallest quantity at which the offer pays off: what cards and the Sales page price it at. */
     public static function unlockQty(Offer $offer, int $lot = 1): int
     {
-        return max(1, $offer->min_qty ?? 1, $offer->type === OfferType::BuyXGetOne ? ($offer->value + 1) * $lot : 1);
+        return $lot * max(1, $offer->min_qty ?? 1, $offer->type === OfferType::BuyXGetOne ? $offer->value + 1 : 1);
     }
 
-    /** The cart hint for buy-X-get-1 lines (docs/05 §3.3). $word is "dozen" for units sold by the dozen. */
+    /** The cart hint for buy-X-get-1 lines (docs/05 §3.3). $word is what buyers count: "dozen", "box of 24", "display". */
     public static function hint(LinePrice $price, string $word, int $lot = 1): ?string
     {
         $offer = $price->offer;
@@ -62,7 +79,7 @@ final class OfferMath
         }
         $free = intdiv($price->freeUnits, $lot);
         if ($free > 0) {
-            return $free.' '.$word.($free === 1 || $word === 'dozen' ? '' : 's').' free · '.$base;
+            return Words::count($free, $word).' free · '.$base;
         }
 
         return $base;

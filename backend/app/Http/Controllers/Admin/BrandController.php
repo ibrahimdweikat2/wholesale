@@ -8,7 +8,6 @@ use App\Services\CatalogPhotos;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class BrandController extends Controller
@@ -71,13 +70,14 @@ class BrandController extends Controller
         if (! $brand->exists) {
             $brand->slug = Str::slug($data['name']).(Brand::where('slug', Str::slug($data['name']))->exists() ? '-'.Str::random(4) : '');
         }
+        $photos = app(CatalogPhotos::class);
+        $before = $brand->logo_path;
         if ($request->hasFile('logo')) {
-            $photo = app(CatalogPhotos::class)->convert($request->file('logo'), 'logo', CatalogPhotos::LOGO);
-            if ($brand->logo_path) {
-                Storage::disk('public')->delete($brand->logo_path);
-            }
-            $brand->logo_path = app(CatalogPhotos::class)->save($photo, 'brands');
+            $brand->logo_path = $photos->save($photos->convert($request->file('logo'), 'logo', CatalogPhotos::LOGO), 'brands');
         }
         $brand->save();
+        if ($brand->logo_path !== $before) {
+            $photos->forget([$before]);
+        }
     }
 }

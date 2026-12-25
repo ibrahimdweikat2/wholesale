@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureGuest;
 use App\Http\Middleware\EnsureStaff;
 use App\Http\Middleware\SecurityHeaders;
 use App\Support\Suspicious;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,6 +17,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
 use Laravel\Cashier\Http\Controllers\WebhookController;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -61,6 +63,28 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // The link in "Verify your email", opened by somebody who is not signed in: the sign-in page, which goes on with
+        // the link afterwards (LoginResponse), and not the JSON that the rest of the API answers.
+        $exceptions->render(function (AuthenticationException $e, Request $request) {
+            return $request->is('api/auth/email/verify/*') && ! $request->expectsJson() ? redirect()->guest(frontend_url('/login')) : null;
+        });
+
+        // The same link when it does not work: the page that sends a new one, and says why.
+        $exceptions->render(function (HttpException $e, Request $request) {
+            if (! $request->is('api/auth/email/verify/*') || $request->expectsJson()) {
+                return null;
+            }
+            $why = match (true) {
+                $e->getStatusCode() === 429 => 'wait',
+                $e->getStatusCode() !== 403 => null,
+                (string) $request->user()?->id !== (string) $request->route('id') => 'other',
+                // Older than an hour, changed on the way, or sent to an address the person had before.
+                default => 'old',
+            };
+
+            return $why ? redirect(frontend_url('/verify-email?link='.$why)) : null;
+        });
 
         $exceptions->respond(function (Response $response, Throwable $e, Request $request) {
             Suspicious::notice($e, $request);

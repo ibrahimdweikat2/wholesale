@@ -18,13 +18,19 @@ const guest: SessionData = {
     cartCount: 0,
     cartQty: {},
     cartTotal: null,
+    cartShipsFree: false,
     ...rememberedShell(),
     passwordRules: '',
 };
 
 const initialState: SessionState = { status: 'idle', data: guest, adminCounts: null };
 
-type CartPayload = { cartCount: number; cartQty: Record<string, number> | object; cartTotal: number | null };
+type CartPayload = {
+    cartCount: number;
+    cartQty: Record<string, number> | object;
+    cartTotal: number | null;
+    cartShipsFree?: boolean;
+};
 
 /** Cart changes answer with the new badge and quantities (backend Controller::cartDone()). */
 function carriesCart(action: UnknownAction): action is UnknownAction & { payload: CartPayload } {
@@ -53,6 +59,7 @@ const sessionSlice = createSlice({
                 cartCount: 0,
                 cartQty: {},
                 cartTotal: null,
+                cartShipsFree: false,
             };
             state.adminCounts = null;
         },
@@ -83,6 +90,7 @@ const sessionSlice = createSlice({
             .addMatcher(carriesCart, (state, action) => {
                 state.data.cartCount = action.payload.cartCount;
                 state.data.cartTotal = action.payload.cartTotal ?? null;
+                state.data.cartShipsFree = action.payload.cartShipsFree ?? false;
                 state.data.cartQty = Array.isArray(action.payload.cartQty)
                     ? {}
                     : (action.payload.cartQty as Record<string, number>);

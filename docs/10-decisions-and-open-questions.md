@@ -332,6 +332,7 @@ gets the status *Superseded by ADR-xxx*.
   - One font made for easy reading (Atkinson Hyperlegible Next), 17 px text and nothing under 15 px, targets of 44 px, wide pages with a clear space on both sides (docs/07 §3).
   - Royal purple and gold is the default color set. Gold is only for offers and for numbers that wait. Store and back office share the same tokens (docs/07).
   - Plain words, numbered steps, one main button per part, and an explanation beside everything that is hard. New pages Help, Brands, Quick order, and "How do I…?" for the team.
+    Since 24 December 2026 only the super admin sees "How do I…?" and the other explanations of the back office (chosen by the project owner).
   - The home page shows offer posters and pictures in swipers with circles, chosen by the admin (docs/05 §11). They have no pause button: the owner had it removed on
     24 December 2026. WCAG 2.2.2 asks for a way to stop them, so this is a known gap.
   - The back office starts with a list of what to do now, and its menu follows the work: every day, what you sell, how the store looks, settings.
@@ -379,6 +380,48 @@ gets the status *Superseded by ADR-xxx*.
 - **Not done:** no two-factor sign-in (ADR-026). One database user for the site and its migrations: it only reaches the database `amana`, over the socket of the server.
 - **Consequences:** A new model with rows of a store needs `OwnedByCompany` or `OwnedThrough`. After an update of `deploy/server` run `bash deploy/here.sh setup`.
 
+### ADR-038 — A dozen may hold another number, and the owner keeps the list of colors
+
+- **Status:** Accepted (25 December 2026, asked for by the project owner).
+- **Why:** 12 was written into the code, but some boxes hold 24. The product form had 15 fixed colors and "Add a color" took the next one of that
+  list: to add Pink, the colors before it had to be added and renamed.
+- **Decision:** The number of pieces is set per product, one number for each, and lives on its selling unit (`box_qty`, null = 12). The word "dozen" is kept for
+  12; other numbers are named ("box of 24"). Units are written by `SellingUnit::boxWord()` and `App\Support\Words`, and the API sends the words and the `lot`
+  to the store, which no longer knows the number 12. Colors are a table of the owner's own (`colors`), started with the 15 old ones, the two wood
+  colors and every color that products already had. Each has a short code for item numbers (`AW-JELLY-PNK`).
+- **Not done:** One product in two box sizes: make two products. Item numbers do not use the color codes by themselves yet.
+- **Consequences:** Nothing changes for products, carts and orders until somebody writes another number: null means 12 in all of them. Two
+  migrations. A color that leaves the list stays on the products that have it.
+
+### ADR-039 — The smallest order and free shipping have a switch, and there is no smallest order now
+
+- **Status:** Accepted (25 December 2026, asked for by the project owner).
+- **Why:** The owner does not want a smallest order of $250 any more, but wants to be able to bring it back, and to do the same with free shipping.
+- **Decision:** Two settings, `minimum_enabled` (off by default) and `free_shipping_enabled` (on by default), beside the amounts, which stay when a rule is
+  off. `OrderRules` is the only place that reads them. The API sends 0 for a rule that is off, and the store then leaves out every sentence about it.
+- **Consequences:** No migration: the site has no smallest order from the moment this is deployed, whatever amount was saved. Free shipping goes on as before.
+  Orders that were placed keep their shipping price. The top message and other texts the owner wrote do not change by themselves.
+
+### ADR-040 — Free shipping can belong to a product
+
+- **Status:** Accepted (25 December 2026, asked for by the project owner).
+- **Why:** The owner wants to mark some products as free shipping. A store that buys only those pays no shipping and is not asked how to send the order.
+- **Decision:** A switch on the product (`ships_free`). `CartSummary` decides for the whole cart: all products ship free, or normal shipping for the order. Such an
+  order goes by ground. `PlaceOrder` decides again from the cart, so the choice that a browser sends does not matter.
+- **Not done:** Shipping is one price for each order, not for each product, so a mixed cart pays the full normal price. The cart then says "For the products without free
+  shipping". Pickup is not offered for an order that ships free.
+- **Consequences:** One migration. Orders keep the shipping they were placed with when the switch of a product changes.
+
+### ADR-041 — The numbers of an offer count what stores order at a time
+
+- **Status:** Accepted (25 December 2026, approved by the project owner after a review of the code).
+- **Why:** Hair beads have a price per pack but are ordered by the dozen. "$2 off" took $2 off every pack, $24 a dozen, and could make a product free, while the
+  store and the offer form spoke of a dozen. "Buy 5, get 1 free" already counted dozens.
+- **Decision:** Dollars off, the minimum and "buy X" all count one lot: a dozen or box, a bottle, a carton. An offer never makes a product free.
+- **Consequences:** One migration converts saved offers whose products all have the same lot, so their prices stay the same: $1 off a pack becomes $12 off a dozen,
+  from 36 becomes from 3. An offer that covers beads and other products at once is left alone, because one number cannot be right for both; look at those by hand.
+- **Decided with it:** A card payment that is refunded in full before shipping cancels the order (Q-27), and the store gets an email about every cancelled order.
+
 ## Part B — Open questions
 
 Placeholders from the design are kept **as is** in the docs and seed data until answered. "Assumed" is what the plan does
@@ -388,7 +431,7 @@ until the owner decides.
 
 | ID | Question | Where it appears | Assumed for now |
 |---|---|---|---|
-| Q-01 | Minimum order amount | Top bar, hero, cart, product chips: `[$250]` | $250 |
+| Q-01 | Minimum order amount (answered: none for now, with a switch, see ADR-039) | Settings, cart: `[$250]` | $250 when it is switched on |
 | Q-02 | Free shipping threshold | Top bar, cart, checkout: `[$500]` | $500 |
 | Q-03 | Ground and Express rates | Checkout, settings: `[$25.00]`, `[$45.00]` | $25 / $45 |
 | Q-04 | Approval time promise | Home, apply: `[1 business day]` | 1 business day |
@@ -417,7 +460,7 @@ until the owner decides.
 | Q-24 | Can staff place orders on behalf of a store (phone orders)? | Not in v1 |
 | Q-25 | Perfume shipping: any states excluded, or hazmat surcharges? | Ground only, no surcharge |
 | Q-26 | Returns policy text ("Damaged items replaced within 14 days"; perfume "Sealed boxes only") | Use the design text; legal pages to be written by the business |
-| Q-27 | Cancelling a paid card order: refund in Stripe manually, or from the admin? | Manually in Stripe (as the design states); the admin records it |
+| Q-27 | Cancelling a paid card order: refund in Stripe manually, or from the admin? | Manually in Stripe. A full refund cancels an order that has not left the warehouse, see ADR-041 |
 
 ### B3. Infrastructure and vendors
 

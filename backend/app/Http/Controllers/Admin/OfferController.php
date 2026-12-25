@@ -17,6 +17,8 @@ use App\Support\Audit;
 use App\Support\BusinessCalendar;
 use App\Support\Money;
 use App\Support\Settings;
+use App\Support\Words;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -61,7 +63,7 @@ class OfferController extends Controller
                     'price' => $p->enabledUnits()->first()->price_cents ?? 0, 'lot' => $p->enabledUnits()->first()?->lot() ?? 1,
                     'unit' => $p->enabledUnits()->first()?->soldBy($p) ?? 'piece',
                     'categoryId' => $p->category_id, 'brandId' => $p->brand_id,
-                    'dozen' => $p->enabledUnits()->first()?->isDozen() ?? false,
+                    'units' => Words::plural($p->enabledUnits()->first()?->soldBy($p) ?? 'piece'),
                     'cartonPrice' => $p->unit(SellingUnitType::Carton)?->price_cents,
                 ]),
                 'category' => $categories->map(fn (Category $c) => ['id' => $c->id, 'name' => $c->name, 'img' => $c->coverUrl()]),
@@ -162,18 +164,26 @@ class OfferController extends Controller
             OfferType::BuyXGetOne => max(1, (int) $data['value']),
             default => Money::parse((string) $data['value']),
         };
-        if ($type === OfferType::Percent && $value > 10000) {
-            throw ValidationException::withMessages(['value' => 'It cannot be more than 100%.']);
+        if ($type === OfferType::Percent && $value >= 10000) {
+            throw ValidationException::withMessages(['value' => 'With 100% off it would be free. Write a smaller number.']);
+        }
+
+        if ($type === OfferType::CartonPrice && $value <= 0) {
+            throw ValidationException::withMessages(['value' => 'Write a price above $0.']);
         }
 
         $ids = array_unique(array_map('intval', $data['target_ids']));
-        $found = match (OfferTarget::from($data['target_type'])) {
+        $target = OfferTarget::from($data['target_type']);
+        $found = match ($target) {
             OfferTarget::Category => Category::whereKey($ids),
             OfferTarget::Brand => Brand::whereKey($ids),
             OfferTarget::Products => Product::whereKey($ids),
         };
         if ($found->count() !== count($ids)) {
             throw ValidationException::withMessages(['target_ids' => 'One of these does not exist any more. Open the page again.']);
+        }
+        if ($type === OfferType::Amount) {
+            $this->leavesAPrice($value, Product::active()->whereIn($target->productColumn(), $ids), OfferUnitScope::from($data['unit_scope']));
         }
 
         DB::transaction(function () use ($offer, $data, $ids, $type, $value) {
@@ -197,6 +207,23 @@ class OfferController extends Controller
         });
 
         return $offer->refresh();
+    }
+
+    /**
+     * "$2 off" counts for a dozen, a box or a bottle, and has to leave something to pay on every product.
+     *
+     * @param  Builder<Product>  $products
+     */
+    private function leavesAPrice(int $cents, Builder $products, OfferUnitScope $scope): void
+    {
+        foreach ($products->with('sellingUnits')->orderBy('name')->get() as $product) {
+            foreach ($product->enabledUnits() as $unit) {
+                $price = $unit->price_cents * $unit->lot();
+                if ($scope->matches($unit->type) && $price > 0 && $cents >= $price) {
+                    throw ValidationException::withMessages(['value' => $product->name.' costs '.Money::format($price).' a '.$unit->soldBy($product).', so it would be free. Take off less, or choose other products.']);
+                }
+            }
+        }
     }
 
     /**

@@ -62,7 +62,7 @@ class AccessTest extends TestCase
 
         $this->assertTrue($this->containsPrice($data));
         $this->assertSame(100, $data['product']['units'][0]['price']);
-        $this->assertSame(80, $data['product']['units'][0]['effective']);
+        $this->assertSame(960, $data['product']['units'][0]['effective'], 'of one dozen');
     }
 
     public function test_the_session_describes_the_signed_in_user(): void

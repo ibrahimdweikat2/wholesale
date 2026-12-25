@@ -19,6 +19,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SettingsController extends Controller
 {
@@ -64,8 +65,11 @@ class SettingsController extends Controller
             'store.warehouse_state' => ['required', 'string', 'size:2', 'alpha:ascii'],
             'store.timezone' => ['required', 'timezone'],
             'store.approval_sla' => ['required', 'string', 'max:60'],
-            'order_rules.minimum_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
-            'order_rules.free_shipping_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
+            // The amount of a rule that is off is not asked for: the saved one stays for when it goes on again.
+            'order_rules.minimum_enabled' => ['required', 'boolean'],
+            'order_rules.minimum_cents' => ['exclude_if:order_rules.minimum_enabled,false', 'required', 'integer', 'min:1', 'max:100000000'],
+            'order_rules.free_shipping_enabled' => ['required', 'boolean'],
+            'order_rules.free_shipping_cents' => ['exclude_if:order_rules.free_shipping_enabled,false', 'required', 'integer', 'min:0', 'max:100000000'],
             'order_rules.ground_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
             'order_rules.express_cents' => ['required', 'integer', 'min:0', 'max:100000000'],
             'order_rules.hold_business_days' => ['required', 'integer', 'min:1', 'max:30'],
@@ -74,10 +78,11 @@ class SettingsController extends Controller
             'payments.card_enabled' => ['required', 'boolean'],
             'payments.payout_account' => ['nullable', 'string', 'max:120'],
             'payments.zelle_enabled' => ['required', 'boolean'],
-            'payments.zelle_handle' => ['nullable', 'required_if_accepted:payments.zelle_enabled', 'string', 'max:160'],
-            'payments.zelle_name' => ['nullable', 'required_if_accepted:payments.zelle_enabled', 'string', 'max:160'],
+            // "[payments@amana.example]" is the sample text the store starts with, not a payee.
+            'payments.zelle_handle' => ['exclude_if:payments.zelle_enabled,false', 'required', 'string', 'max:160', 'not_regex:/^\s*\[/'],
+            'payments.zelle_name' => ['exclude_if:payments.zelle_enabled,false', 'required', 'string', 'max:160', 'not_regex:/^\s*\[/'],
             'payments.check_enabled' => ['required', 'boolean'],
-            'payments.check_payable_to' => ['nullable', 'required_if_accepted:payments.check_enabled', 'string', 'max:160'],
+            'payments.check_payable_to' => ['exclude_if:payments.check_enabled,false', 'required', 'string', 'max:160', 'not_regex:/^\s*\[/'],
             'tax.require_certificate_to_approve' => ['required', 'boolean'],
             'tax.charge_tax_without_certificate' => ['required', 'boolean'],
             'alerts.new_order' => ['required', 'boolean'],
@@ -87,9 +92,11 @@ class SettingsController extends Controller
             'tax_rates' => ['sometimes', 'array:'.implode(',', CheckoutController::states())],
             'tax_rates.*' => ['nullable', 'numeric', 'min:0', 'max:20'],
         ], [
-            'payments.zelle_handle.required_if_accepted' => 'Add the Zelle email or phone, or turn Zelle off.',
-            'payments.zelle_name.required_if_accepted' => 'Add the name buyers will see in Zelle, or turn Zelle off.',
-            'payments.check_payable_to.required_if_accepted' => 'Add who checks are payable to, or turn checks off.',
+            ...collect([
+                'zelle_handle' => 'Add the Zelle email or phone, or turn Zelle off.',
+                'zelle_name' => 'Add the name buyers will see in Zelle, or turn Zelle off.',
+                'check_payable_to' => 'Add who checks are payable to, or turn checks off.',
+            ])->flatMap(fn (string $text, string $k) => ["payments.$k.required" => $text, "payments.$k.not_regex" => $text])->all(),
             ...collect(['minimum_cents', 'free_shipping_cents', 'ground_cents', 'express_cents'])
                 ->flatMap(fn (string $k) => ["order_rules.$k.required" => self::AMOUNT, "order_rules.$k.integer" => self::AMOUNT, "order_rules.$k.min" => self::AMOUNT, "order_rules.$k.max" => self::AMOUNT])->all(),
             'tax_rates.*.numeric' => self::RATE,
@@ -122,6 +129,13 @@ class SettingsController extends Controller
             'email' => ['required', 'string', 'email', 'max:190', TeamInvitation::freeEmail()],
             'role' => ['required', Rule::in($this->grantableRoles($request->user()))],
         ]);
+
+        // Sent again, maybe with another role: only the newest link works.
+        $older = TeamInvitation::whereNull('company_id')->whereNull('accepted_at')->where('email', Str::lower($data['email']))->get();
+        if ($older->contains(fn (TeamInvitation $i) => $i->expires_at->isFuture() && ! $this->canCancel($request->user(), $i))) {
+            throw ValidationException::withMessages(['email' => 'A super admin already invited this person. Ask them to cancel that invitation first.']);
+        }
+        $older->each->delete();
 
         $token = TeamInvitation::issue([
             'email' => Str::lower($data['email']),

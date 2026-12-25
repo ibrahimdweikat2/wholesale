@@ -128,12 +128,14 @@ final class OrderWorkflow
             $from = $order->status;
             $this->stock->release($order, 'released (order cancelled)');
             $order->update(['status' => OrderStatus::Cancelled, 'cancelled_at' => now(), 'cancel_reason' => $reason]);
+            // A check that is at the bank stays "Deposited": its money can still arrive.
             $order->payments()->whereIn('status', [PaymentStatus::Processing, PaymentStatus::Waiting])
                 ->update(['status' => PaymentStatus::Failed]);
-            $this->event($order, $from, OrderStatus::Cancelled, $actor, $reason);
+            $this->event($order, $from, OrderStatus::Cancelled, $actor, implode(' · ', array_filter([$reason, $order->payment()->first()?->returnStep()])));
             if ($actor) {
                 Audit::log('order.cancelled', $order, ['reason' => $reason]);
             }
+            DB::afterCommit(fn () => Mailer::orderCancelled(Order::with(['company', 'payment'])->findOrFail($order->id), $actor));
         });
     }
 

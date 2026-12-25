@@ -70,7 +70,7 @@ The code stays in the standard Laravel folders, grouped by module inside them. B
 | **Payments** | Zelle/check confirmation, Stripe webhook handling | `OrderWorkflow::advanceOfflinePayment`, `CardPayments`, `HandleStripeEvent` |
 | **Fulfilment** | Order status transitions, tracking, packing slip | `TransitionOrder`, `PackingSlipPdf` |
 | **Content** | Offer posters and category pictures of the home page, top message, best sellers, theme | `HomeContent`, `Admin\HomePageController`, `Admin\ContentController`, `RefreshBestSellers`, `Theme` |
-| **Settings** | Typed settings with cache | `Settings` service (`settings()->orderRules()->minimumCents`) |
+| **Settings** | Typed settings with cache | `Settings` service (`Settings::get('order_rules.ground_cents')`; the two rules with a switch through `OrderRules`) |
 | **Audit** | Append-only log of staff actions | `AuditLogger` |
 
 ## 4. Folder layout
@@ -120,7 +120,10 @@ frontend/                    # React app
    `rejectWithValue`, which `useThunkForm` shows next to the fields.
 4. Answers that carry `cartCount`/`cartQty` update the header badge (`session` slice); a `toast` is shown and a
    `redirect` opens that screen (`lib/http.ts`).
-```
+
+**A page that cannot be shown** (`features/screens/PageError.tsx`, on every layout in `router.tsx`): the header and menu stay, and the page says what to do, never the text
+of the error. The code of each page is a file of one release. When that file is gone because newer releases are online, the site loads itself again, at most once a minute.
+Without a connection it says so, and "Try again" loads the page only when the site answers.
 
 ## 5. Authentication and authorization
 
@@ -214,7 +217,7 @@ sequenceDiagram
 | Job | Trigger | Purpose |
 |---|---|---|
 | `SendNotification*` | queued from actions | All emails |
-| `CatalogPhotos` (in the request, not queued) | product/brand/category photo upload | One WebP file, longest side 1600 px (logos 800), quality 80, turned upright. Photos above 40 megapixels are refused. The original is not kept. Check photos and certificates are never changed |
+| `CatalogPhotos` (in the request, not queued) | product/brand/category photo upload | One WebP file, longest side 1600 px (logos 800), quality 80, turned upright. Photos above 40 megapixels are refused. The original is not kept. A replaced photo is deleted after the save, and only when no other product, category, brand, picture or order still shows it (`CatalogPhotos::forget`). Check photos and certificates are never changed |
 | `orders:process-holds` | every 15 min | Ask Stripe about unpaid card orders older than 60 min: mark paid, or cancel and release stock |
 | `WarnStockHoldsExpiring` | hourly | Email the buyer and admins 1 business day before a Zelle/check hold ends |
 | `ReleaseExpiredStockHolds` | hourly | Release reserved stock when the hold has expired; flag the order *Hold expired* for admin review |
@@ -257,7 +260,7 @@ Offer status (Scheduled/Active/Ended) is **computed at read time** from dates an
 | Two at the same moment | Orders, carts, payments, applications, invitations, addresses and staff roles are changed under a row lock that is taken **before** any other read of the transaction |
 | Suspicious activity | `App\Support\Suspicious` writes `suspicious.*` lines to `audit_logs`: many wrong passwords from one address, a store in the back office, the number of something of another store, a changed signed link, an unsigned Stripe message, too many requests. Never what was typed. `php artisan security:report` shows them |
 | CSRF / XSS | Laravel CSRF middleware; React escapes output by default; no raw HTML from admins (top bar text is plain text) |
-| What the browser keeps | `localStorage`: colors, menu and store details that everybody can see, and the ticks of the packing list. `sessionStorage`: the quick order list. "Sign out" removes the ticks and the list (`forgetDevice.ts`). Never a password, token or personal data. Answers to a signed-in person carry `Cache-Control: no-store` |
+| What the browser keeps | `localStorage`: colors, menu and store details that everybody can see, and the ticks of the packing list. `sessionStorage`: the quick order list, and when the site last loaded itself again (`lib/reload.ts`). "Sign out" removes the ticks and the list (`forgetDevice.ts`). Never a password, token or personal data. Answers to a signed-in person carry `Cache-Control: no-store` |
 | Headers | `SecurityHeaders` on every answer of the API: `nosniff`, no framing, no referrer, no camera, microphone or place, not for pages of other sites, HSTS in production. JSON may not load or run anything (`default-src 'none'`). The web server sets those of the React app (§10.1) |
 | Webhooks | Stripe signature verification (refused without a secret); status read back from Stripe; idempotency by event id |
 | Audit | `audit_logs` row for: approve/decline/request document, hold/reactivate, mark paid/received/cleared, order transitions, settings/theme/top bar/offer changes, team invites and role changes, changed email addresses. The notes of `order_events` go to staff only |

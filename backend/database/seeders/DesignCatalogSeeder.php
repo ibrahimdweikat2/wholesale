@@ -148,7 +148,7 @@ class DesignCatalogSeeder extends Seeder
 
         TopBarMessage::create(['text_desktop' => 'Now accepting Zelle and business checks · Card through Stripe', 'text_mobile' => 'Zelle, checks and cards accepted', 'color' => 'ink', 'link_target' => 'none', 'is_live' => true, 'published_at' => now()->subDays(40), 'unpublished_at' => now()->subDays(20)]);
         TopBarMessage::create(['text_desktop' => 'Holiday hair beads: 20% off until Dec 31 · Free shipping over $500', 'text_mobile' => 'Hair beads 20% off · Free shipping over $500', 'color' => 'blush', 'link_target' => 'sales', 'link_text' => 'See the sale', 'is_live' => true, 'published_at' => now()->subDays(9), 'unpublished_at' => now()->subDays(2)]);
-        TopBarMessage::create(['text_desktop' => 'Wholesale only, for retail stores and salons · Free shipping on orders over $500 · Minimum order $250', 'text_mobile' => 'Wholesale only · Free shipping over $500 · Min. order $250', 'color' => 'ink', 'link_target' => 'none', 'link_text' => 'See this month’s sales', 'is_live' => true, 'published_at' => now()->subDay()]);
+        TopBarMessage::create(['text_desktop' => 'Wholesale only, for retail stores and salons · Free shipping on orders over $500', 'text_mobile' => 'Wholesale only · Free shipping over $500', 'color' => 'ink', 'link_target' => 'none', 'link_text' => 'See this month’s sales', 'is_live' => true, 'published_at' => now()->subDay()]);
     }
 
     /** @param array<string, mixed> $d */

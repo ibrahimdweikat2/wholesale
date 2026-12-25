@@ -47,6 +47,55 @@ class EmailVerificationTest extends TestCase
         $response->assertRedirect('http://localhost:5173/account?verified=1');
     }
 
+    public function test_the_link_goes_on_after_signing_in(): void
+    {
+        $user = User::factory()->unverified()->create();
+        $link = fn (User $of) => URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), ['id' => $of->id, 'hash' => sha1($of->email)]);
+        $signIn = fn () => $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk();
+
+        // The link of somebody else, and other addresses, are not opened after signing in.
+        $this->get($link(User::factory()->unverified()->create()))->assertRedirect('http://localhost:5173/login');
+        $signIn()->assertJsonPath('redirect', '/account');
+        $this->postJson('/api/auth/logout');
+        $this->app['auth']->forgetGuards();
+
+        $this->get($url = $link($user))->assertRedirect('http://localhost:5173/login');
+        $signIn()->assertJsonPath('redirect', $url);
+        $this->get($url)->assertRedirect('http://localhost:5173/account?verified=1');
+        $this->assertTrue($user->fresh()->hasVerifiedEmail());
+
+        // For the app itself, not signed in stays an answer in JSON.
+        $this->postJson('/api/auth/logout');
+        $this->app['auth']->forgetGuards();
+        $this->getJson($url)->assertUnauthorized();
+    }
+
+    public function test_a_link_that_does_not_work_ends_on_a_page_that_says_why(): void
+    {
+        $page = 'http://localhost:5173/verify-email?link=';
+        $user = User::factory()->unverified()->create();
+        $link = fn (User $of, ?string $email = null) => URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), ['id' => $of->id, 'hash' => sha1($email ?? $of->email)]);
+        $mine = $link($user);
+        $other = $link(User::factory()->unverified()->create());
+
+        // Changed by hand, sent to an address the person had before, or of another account.
+        $this->actingAs($user)->get($mine.'0')->assertRedirect($page.'old');
+        $this->get($link($user, 'before@lumiere.test'))->assertRedirect($page.'old');
+        $this->get($other)->assertRedirect($page.'other');
+
+        $this->travel(61)->minutes();
+        $this->get($mine)->assertRedirect($page.'old');
+        $this->get($other)->assertRedirect($page.'other');
+        // For the app itself it stays an answer in JSON.
+        $this->getJson($mine)->assertForbidden()->assertJsonPath('message', 'Invalid signature.');
+
+        // 6 tries an hour (config/fortify.php), whatever is wrong with the link. These are 4 to 7.
+        foreach (['old', 'old', 'old', 'wait'] as $why) {
+            $this->get($mine)->assertRedirect($page.$why);
+        }
+        $this->assertFalse($user->fresh()->hasVerifiedEmail());
+    }
+
     public function test_email_is_not_verified_with_invalid_hash()
     {
         $user = User::factory()->unverified()->create();

@@ -18,6 +18,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Notifications\Mailer;
 use App\Support\BusinessCalendar;
+use App\Support\Money;
 use App\Support\Settings;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -51,11 +52,11 @@ final class PlaceOrder
         if (self::cardAvailable()) {
             $methods[] = PaymentMethod::Card;
         }
-        // Without a payee the buyer would not know where to send the money.
-        if (Settings::get('payments.zelle_enabled') && filled(Settings::get('payments.zelle_handle'))) {
+        // Without a payee, or with the sample one, the buyer would not know where to send the money.
+        if (Settings::get('payments.zelle_enabled') && Settings::filled('payments.zelle_handle')) {
             $methods[] = PaymentMethod::Zelle;
         }
-        if (Settings::get('payments.check_enabled') && filled(Settings::get('payments.check_payable_to'))) {
+        if (Settings::get('payments.check_enabled') && Settings::filled('payments.check_payable_to')) {
             $methods[] = PaymentMethod::Check;
         }
 
@@ -63,7 +64,7 @@ final class PlaceOrder
     }
 
     /**
-     * @param  array{address_id?: int|null, shipping_method: string, payment_method: string, po_number?: string|null, warehouse_note?: string|null, check_photo?: UploadedFile|null}  $input
+     * @param  array{address_id?: int|null, shipping_method: string, payment_method: string, po_number?: string|null, warehouse_note?: string|null, check_photo?: UploadedFile|null, expected_total?: int|null}  $input
      */
     public function handle(User $user, array $input): Order
     {
@@ -83,7 +84,7 @@ final class PlaceOrder
     /**
      * Runs inside a transaction that holds the cart: a second submit of the same cart waits here and then finds it empty.
      *
-     * @param  array{address_id?: int|null, shipping_method: string, payment_method: string, po_number?: string|null, warehouse_note?: string|null, check_photo?: UploadedFile|null}  $input
+     * @param  array{address_id?: int|null, shipping_method: string, payment_method: string, po_number?: string|null, warehouse_note?: string|null, check_photo?: UploadedFile|null, expected_total?: int|null}  $input
      */
     private function place(User $user, Cart $cart, array $input): Order
     {
@@ -97,7 +98,7 @@ final class PlaceOrder
         }
         $this->carts->assertOrderable($cart);
         if (! $summary->meetsMinimum()) {
-            throw new BusinessRuleViolation($summary->progress()['note']);
+            throw new BusinessRuleViolation($summary->missingText());
         }
 
         $method = PaymentMethod::from($input['payment_method']);
@@ -105,7 +106,8 @@ final class PlaceOrder
             throw new BusinessRuleViolation('That payment method is not available.');
         }
 
-        $shipping = ShippingMethod::from($input['shipping_method']);
+        // Nothing was asked for these orders, so whatever was sent along does not count.
+        $shipping = $summary->shipsFree ? ShippingMethod::Ground : ShippingMethod::from($input['shipping_method']);
         if (! Shipping::isAvailable($shipping, $summary->groundOnly)) {
             throw new BusinessRuleViolation($shipping === ShippingMethod::Express
                 ? 'Perfume ships by ground only. Choose Ground or Pickup.'
@@ -120,10 +122,15 @@ final class PlaceOrder
             }
         }
 
-        $shippingCents = Shipping::cost($shipping, $summary->subtotalCents);
+        $shippingCents = $summary->shippingCents($shipping);
         $tax = Tax::quote($company, $summary->subtotalCents, $address?->state);
         if ($tax['missing'] !== null) {
             throw new BusinessRuleViolation(Tax::missingText($tax['missing']));
+        }
+        $total = $summary->subtotalCents + $shippingCents + $tax['cents'];
+        // An offer that ended or a new price since the checkout opened: the buyer agrees to the number first.
+        if (isset($input['expected_total']) && $input['expected_total'] !== $total) {
+            throw new BusinessRuleViolation('The total has changed from '.Money::format($input['expected_total']).' to '.Money::format($total).'. Look at your order again. If it is fine, place it now.');
         }
         $holdUntil = $method->isOffline()
             ? BusinessCalendar::endOfBusinessDayAfter(now(), (int) Settings::get('order_rules.hold_business_days'))
@@ -143,7 +150,7 @@ final class PlaceOrder
             'tax_rate_bp' => $tax['rate_bp'],
             'tax_cents' => $tax['cents'],
             'tax_exempt' => $tax['exempt'],
-            'total_cents' => $summary->subtotalCents + $shippingCents + $tax['cents'],
+            'total_cents' => $total,
             'ship_to' => $address ? $address->snapshot() + ['store' => $company->display_name] : ['pickup' => true, 'location' => Settings::get('store.warehouse_location'), 'store' => $company->display_name],
             'po_number' => $input['po_number'] ?? null,
             'warehouse_note' => $input['warehouse_note'] ?? null,
@@ -217,6 +224,7 @@ final class PlaceOrder
             'detail' => $colors,
             'quantity' => $line->quantity,
             'base_qty_per_unit' => $unit->base_qty,
+            'lot_qty' => $unit->lot(),
             'unit_price_cents' => $price->unitPriceCents,
             'free_units' => $price->freeUnits,
             'line_regular_cents' => $price->regularCents,

@@ -2,9 +2,9 @@ import { Eye, Pencil, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Head } from '@/components/head';
 import { LazyImage } from '@/components/lazy-image';
-import { AdminTitle, MoveButtons } from '@/components/lw/admin';
+import { AdminTitle, MoveButtons, OfficeHelp } from '@/components/lw/admin';
 import { FormProblem } from '@/components/lw/admin-forms';
-import { Button, ButtonLink, Help, Status, SwitchRow } from '@/components/lw/kit';
+import { Button, ButtonLink, Status, SwitchRow } from '@/components/lw/kit';
 import { saveHomePage } from '@/features/admin/adminThunks';
 import { useThunkForm } from '@/hooks/use-thunk-form';
 import { cn } from '@/lib/utils';
@@ -62,6 +62,8 @@ const newPicture = (): PictureDraft => ({
 
 /** Changes that are not saved yet stay here while the owner makes a poster or looks at another page. */
 let unsaved: Form | null = null;
+/** What is being saved. The page starts over with the saved data before the answer is here, so it is not "unsaved" any more. */
+let sent: Form | null = null;
 
 function unsavedChanges(p: Props): Form | undefined {
     if (!unsaved) {
@@ -99,12 +101,18 @@ export default function HomePageEditor(props: Props) {
 
     // After every change, not only on the way out: coming back shows the last data first and mounts again with the new one.
     useEffect(() => {
-        unsaved = form.isDirty ? form.data : null;
+        unsaved = form.isDirty && form.data !== sent ? form.data : null;
     });
 
-    const save = () =>
+    const save = () => {
+        const now = form.data;
+        sent = now;
         void form.submit(saveHomePage, {
             keep: true,
+            onError: () => {
+                sent = null;
+                unsaved = now;
+            },
             transform: (d) => ({
                 ...d,
                 look: d.look.path,
@@ -117,6 +125,7 @@ export default function HomePageEditor(props: Props) {
                 })),
             }),
         });
+    };
     const setPictures = (next: Picture[]) => form.setData('pictures', next);
 
     const on = posters.filter((p) => p.on && row(p.id)?.live).length;
@@ -439,24 +448,24 @@ export default function HomePageEditor(props: Props) {
                             </div>
                         </div>
                     </section>
-                    <Help title="Which posters should I put first?" white>
+                    <OfficeHelp title="Which posters should I put first?">
                         <p>
                             Put the offer you want to sell most at number 1. Many people see only the first one. Three
                             or four posters are enough.
                         </p>
-                    </Help>
-                    <Help title="Why two sizes for one picture?" white>
+                    </OfficeHelp>
+                    <OfficeHelp title="Why two sizes for one picture?">
                         <p>
                             A wide picture is too small to read on a phone. So phones get their own, taller picture. Put
                             all the words in the picture itself, and keep them away from the edges.
                         </p>
-                    </Help>
-                    <Help title="Why can’t I see my poster in the store?" white>
+                    </OfficeHelp>
+                    <OfficeHelp title="Why can’t I see my poster in the store?">
                         <p>
                             Check three things. The poster is On. Today is one of the days of its offer. You pressed
                             “Save and show in the store”.
                         </p>
-                    </Help>
+                    </OfficeHelp>
                 </aside>
             </div>
         </>

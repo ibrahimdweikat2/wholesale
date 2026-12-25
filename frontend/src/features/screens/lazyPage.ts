@@ -10,6 +10,14 @@ export type LazyPage<T extends AnyComponent = AnyComponent> = LazyExoticComponen
     loaded?: T;
 };
 
+/** The file with the code of a page did not arrive: no connection, or a newer release is online. */
+export class PageCodeError extends Error {
+    constructor(cause: unknown) {
+        super('The code of this page did not load', { cause });
+        this.name = 'PageCodeError';
+    }
+}
+
 /**
  * React.lazy with a preload(): <Screen> starts downloading the page's code at the
  * same time as its data, instead of after the data arrived. Once loaded, <Screen>
@@ -19,11 +27,16 @@ export type LazyPage<T extends AnyComponent = AnyComponent> = LazyExoticComponen
 export function lazyPage<T extends AnyComponent>(load: () => Promise<{ default: T }>): LazyPage<T> {
     let loading: Promise<{ default: T }> | null = null;
     const preload = () =>
-        (loading ??= load().then((module) => {
-            page.loaded = module.default;
+        (loading ??= load().then(
+            (module) => {
+                page.loaded = module.default;
 
-            return module;
-        }));
+                return module;
+            },
+            (cause: unknown) => {
+                throw new PageCodeError(cause);
+            },
+        ));
     const page = lazy(preload) as LazyPage<T>;
     page.preload = preload;
 

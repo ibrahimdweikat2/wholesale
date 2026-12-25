@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Suspense } from 'react';
-import { createBrowserRouter, Navigate, Outlet } from 'react-router';
+import type { RouteObject } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, useLocation, useSearchParams } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import {
     fetchAccount,
@@ -14,12 +15,14 @@ import * as admin from '@/features/admin/adminThunks';
 import { fetchApply, fetchInvitation } from '@/features/auth/authThunks';
 import { fetchCart } from '@/features/cart/cartThunks';
 import { fetchCheckout, fetchConfirmation, fetchPayment } from '@/features/checkout/checkoutThunks';
+import { PageError } from '@/features/screens/PageError';
 import { Screen, ScreenError } from '@/features/screens/Screen';
 import { lazyPage } from '@/features/screens/lazyPage';
 import { selectSessionKnown } from '@/features/session/sessionSlice';
 import type { ScreenThunk } from '@/features/screens/screenThunks';
 import { fetchProfile } from '@/features/settings/settingsThunks';
 import { fetchBrands, fetchCatalog, fetchHome, fetchProduct, fetchSales } from '@/features/storefront/storefrontThunks';
+import { afterSignIn, signInPath } from '@/lib/navigation';
 import AccountLayout from '@/layouts/account-layout';
 import AdminLayout from '@/layouts/admin-layout';
 import AuthLayout, { PlainLayout } from '@/layouts/auth-layout';
@@ -109,13 +112,16 @@ const form = (Page: ComponentType & { layout: { title: string; description: stri
 /** Signed-in people do not need the sign-in and apply screens. They go where signing in brings them (LoginResponse). */
 function GuestOnly() {
     const { auth, can } = useAppSelector((s) => s.session.data);
+    const [params] = useSearchParams();
     if (!auth.user) {
         return <Outlet />;
     }
     const approved = ['approved', 'on_hold'].includes(auth.user.company?.status ?? '');
     const office = can.packingOnly ? '/admin/orders' : '/admin';
 
-    return <Navigate to={can.staff ? office : approved ? '/' : '/account'} replace />;
+    return (
+        <Navigate to={afterSignIn(params.get('return'), can.staff ? office : approved ? '/' : '/account')} replace />
+    );
 }
 
 /** The apply screen is for visitors, and for the owner of a declined store who applies again. */
@@ -132,8 +138,9 @@ function MayApply() {
 function SignedIn() {
     const known = useAppSelector(selectSessionKnown);
     const user = useAppSelector((s) => s.session.data.auth.user);
+    const location = useLocation();
 
-    return user || !known ? <Outlet /> : <Navigate to="/login" replace />;
+    return user || !known ? <Outlet /> : <Navigate to={signInPath(location)} replace />;
 }
 
 function StaffOnly() {
@@ -146,10 +153,28 @@ function StaffOnly() {
     return <Outlet />;
 }
 
-export const router = createBrowserRouter([
+/** A page of the back office without data of its own, so no 403 of the API keeps other staff out. */
+function SuperAdminOnly({ children }: { children: ReactNode }) {
+    const known = useAppSelector(selectSessionKnown);
+    const can = useAppSelector((s) => s.session.data.can);
+    if (can.superAdmin) {
+        return children;
+    }
+
+    return known ? (
+        <Navigate to={can.packingOnly ? '/admin/orders' : '/admin'} replace />
+    ) : (
+        <AdminSkeleton stats={false} detail={false} />
+    );
+}
+
+/** When one of these pages cannot be shown, <PageError> takes its place and the layout around it stays. */
+const guarded = (pages: RouteObject[]): RouteObject[] => [{ ErrorBoundary: PageError, children: pages }];
+
+const routes: RouteObject[] = [
     {
         Component: StoreLayout,
-        children: [
+        children: guarded([
             { index: true, element: screen(fetchHome, Home, <HomeSkeleton />) },
             { path: 'catalog/:slug?', element: screen(fetchCatalog, Catalog, <CatalogSkeleton />) },
             { path: 'products/:slug', element: screen(fetchProduct, ProductPage, <ProductSkeleton />) },
@@ -172,7 +197,7 @@ export const router = createBrowserRouter([
                     },
                     {
                         Component: AccountLayout,
-                        children: [
+                        children: guarded([
                             { path: 'account', element: screen(fetchAccount, AccountPending, <AccountSkeleton />) },
                             {
                                 path: 'account/orders',
@@ -203,15 +228,15 @@ export const router = createBrowserRouter([
                                 path: 'settings/security',
                                 element: <Navigate to="/settings/profile" replace />,
                             },
-                        ],
+                        ]),
                     },
                 ],
             },
-        ],
+        ]),
     },
     {
         Component: PlainLayout,
-        children: [
+        children: guarded([
             {
                 Component: MayApply,
                 children: [{ path: 'apply', element: screen(fetchApply, Apply, <ApplySkeleton />) }],
@@ -241,7 +266,7 @@ export const router = createBrowserRouter([
                     { path: 'confirm-password', element: form(ConfirmPassword) },
                 ],
             },
-        ],
+        ]),
     },
     {
         Component: SignedIn,
@@ -252,7 +277,7 @@ export const router = createBrowserRouter([
                 children: [
                     {
                         Component: AdminLayout,
-                        children: [
+                        children: guarded([
                             {
                                 index: true,
                                 element: screen(admin.fetchOverview, AdminOverview, <AdminSkeleton />),
@@ -335,7 +360,14 @@ export const router = createBrowserRouter([
                                 path: 'home-page/poster/:poster?',
                                 element: screen(admin.fetchPoster, AdminPoster, <AdminFormSkeleton />),
                             },
-                            { path: 'help', element: plain(AdminHelp, <AdminSkeleton stats={false} detail={false} />) },
+                            {
+                                path: 'help',
+                                element: (
+                                    <SuperAdminOnly>
+                                        {plain(AdminHelp, <AdminSkeleton stats={false} detail={false} />)}
+                                    </SuperAdminOnly>
+                                ),
+                            },
                             {
                                 path: 'appearance',
                                 element: screen(
@@ -344,14 +376,17 @@ export const router = createBrowserRouter([
                                     <AdminSkeleton stats={false} detail={false} />,
                                 ),
                             },
-                        ],
+                        ]),
                     },
                 ],
             },
         ],
     },
     { path: '*', Component: StoreLayout, children: [{ path: '*', Component: NotFound }] },
-]);
+];
+
+// The outer one is for the layouts themselves.
+export const router = createBrowserRouter(guarded(routes));
 
 function NotFound() {
     return <ScreenError status={404} />;

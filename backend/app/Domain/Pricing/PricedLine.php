@@ -11,5 +11,6 @@ final readonly class PricedLine
         public LinePrice $price,
         public ?string $hint,
         public bool $groundOnly,
+        public bool $shipsFree,
     ) {}
 }
