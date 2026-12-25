@@ -196,7 +196,7 @@ export default function HelpPage() {
                                 </a>
                             </p>
                         )}
-                        <p className="text-mute">Have your order number ready if you have one. It starts with LW.</p>
+                        <p className="text-mute">Have your order number ready if you have one. It starts with AW.</p>
                     </aside>
                 )}
             </div>
